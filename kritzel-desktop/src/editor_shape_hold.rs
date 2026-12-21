@@ -335,6 +335,10 @@ impl Editor {
     /// `ink` is the stroke as drawn; it is kept briefly so the shape can be turned back into handwriting.
     pub(super) fn commit_held_shapes(&mut self, mut ink: Vec<f64>, now: u64) {
         let mut shapes = std::mem::take(&mut self.held_shapes);
+        let math_kind = match shapes.as_slice() {
+            [Element::Shape(shape)] => Some(shape.k.clone()),
+            _ => None,
+        };
         self.cancel_shape_hold();
         for shape in &mut shapes {
             self.next_id += 1;
@@ -379,6 +383,9 @@ impl Editor {
                 .push(kritzel_core::history::ElementEdit::RemoveSuffix(before).into());
             self.redo.clear();
             self.dirty = true;
+        }
+        if let Some(kind) = math_kind {
+            self.watch_sign(&kind, &ink);
         }
         self.offer_ink(ink);
     }

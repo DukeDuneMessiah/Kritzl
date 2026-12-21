@@ -782,6 +782,10 @@ pub struct Editor {
     /// `templates_src` by [`Editor::sync_templates`].
     pub templates: std::sync::Arc<kritzel_core::stroke_template::TemplateSet>,
     pub templates_src: String,
+    /// The last stroke that became a math sign: an undo right after it teaches a counter-example.
+    sign_watch: Option<teach::SignWatch>,
+    /// Examples learned from an undo, waiting to be handed to the host as a settings change.
+    templates_pending: Option<String>,
     /// Strokes from a connection become wires; wires follow moved components.
     pub schematic_mode: bool,
     /// While dragging a middle wire: the axis it must not move along (computed once on grab).
@@ -1449,6 +1453,8 @@ impl Editor {
             math_mode: false,
             templates: Default::default(),
             templates_src: String::new(),
+            sign_watch: None,
+            templates_pending: None,
             schematic_mode: false,
             move_locked_axis: None,
             live_wires: None,
@@ -2711,6 +2717,11 @@ impl Editor {
         if let Some(taught) = self.teach_dialog_ui(ui, th) {
             act = Some(taught);
         }
+        if act.is_none()
+            && let Some(json) = self.templates_pending.take()
+        {
+            act = Some(EdAction::MathTemplates(json));
+        }
         self.geometry_dialog_ui(ui, th);
         if let Some(error) = self.delete_page_dialog(ui, th) {
             act = Some(EdAction::Toast(error));
@@ -3436,6 +3447,7 @@ impl Editor {
             self.pending_toast = Some(read_only::READ_ONLY_HINT.into());
             return;
         }
+        self.learn_from_undo();
         self.finish_pending_dot();
         self.finish_erase();
         self.finish_text();

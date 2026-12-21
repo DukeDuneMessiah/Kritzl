@@ -270,6 +270,7 @@ impl Editor {
         use kritzel_core::model::{Shape, Stroke};
         self.snapshot();
         self.selection_scene = None;
+        let root_drawn = plan.outs.iter().any(|out| out.is_root);
         // Pen, color and width from the replaced stroke, otherwise from the new one.
         let style_of = |elements: &[Element], id: &str| -> (String, i64, f64) {
             elements
@@ -338,6 +339,9 @@ impl Editor {
         self.strip_repaint = true;
         self.invalidate_shapes();
         self.dirty = true;
+        if root_drawn {
+            self.watch_sign("ROOT", &s.p);
+        }
     }
 }
 
@@ -714,6 +718,58 @@ mod tests {
         assert_eq!(std::sync::Arc::as_ptr(&ed.templates), before);
         ed.sync_templates("");
         assert!(ed.templates.is_empty());
+    }
+
+    #[test]
+    fn undoing_a_recognized_root_teaches_a_counter_example() {
+        use kritzel_core::stroke_template::{Sample, TemplateSet};
+        let crooked = |id: &str, dy: f64, seed: u64| {
+            hand(
+                id,
+                &[0.0, 3.0, 14.0, 40.0, 26.0, 0.0, 70.0, 0.0],
+                100.0,
+                dy,
+                seed,
+            )
+        };
+        let taught = || {
+            let mut set = TemplateSet::new();
+            for (i, dy) in [100.0, 150.0, 200.0].into_iter().enumerate() {
+                let Element::Stroke(s) = crooked("t", dy, 30 + i as u64) else {
+                    unreachable!()
+                };
+                set.add("ROOT", &Sample::from_xyp_f64(&s.p).unwrap(), false);
+            }
+            set.to_json()
+        };
+
+        // Undo right after the cleanup: the handwriting becomes a counter-example and is queued for the settings.
+        let mut ed = editor();
+        ed.sync_templates(&taught());
+        assert!(ed.try_math(&crooked("b", 300.0, 2)));
+        assert_eq!(ed.templates.negatives("ROOT"), 0);
+        ed.do_undo();
+        assert_eq!(ed.templates.negatives("ROOT"), 1);
+        let json = ed
+            .templates_pending
+            .take()
+            .expect("queued for the settings");
+        assert_eq!(
+            kritzel_core::stroke_template::TemplateSet::from_json(&json).negatives("ROOT"),
+            1
+        );
+        // Undoing again learns nothing more.
+        ed.do_undo();
+        assert_eq!(ed.templates.negatives("ROOT"), 1);
+
+        // Something else happened in between: the undo is no verdict on the recognition.
+        let mut ed = editor();
+        ed.sync_templates(&taught());
+        assert!(ed.try_math(&crooked("c", 300.0, 3)));
+        ed.snapshot();
+        ed.do_undo();
+        assert_eq!(ed.templates.negatives("ROOT"), 0);
+        assert!(ed.templates_pending.is_none());
     }
 
     /// Hand stroke along pixel points (5 mm squares = 47 px = 14.2 points), with slight jitter.

@@ -80,7 +80,54 @@ impl TeachDialog {
     }
 }
 
+/// How long after a stroke became a math sign an undo still counts as "that was wrong".
+const WATCH_MS: i64 = 20_000;
+
+/// A stroke that was just turned into a math sign, kept so an undo right after it can teach a counter-example.
+pub(super) struct SignWatch {
+    label: &'static str,
+    /// The handwriting as drawn (x, y, pressure triples).
+    ink: Vec<f64>,
+    /// Undo depth right after the sign was committed: only valid while nothing else was done.
+    undo_len: usize,
+    until: i64,
+}
+
 impl Editor {
+    /// Remembers that the stroke `ink` just became the math sign `kind`. Other kinds are not teachable and are ignored.
+    pub(super) fn watch_sign(&mut self, kind: &str, ink: &[f64]) {
+        let Some((label, _)) = kritzel_core::geom::MATH_KINDS
+            .iter()
+            .find(|(k, _)| *k == kind)
+        else {
+            return;
+        };
+        self.sign_watch = (ink.len() >= 9).then(|| SignWatch {
+            label,
+            ink: ink.to_vec(),
+            undo_len: self.undo.len(),
+            until: now_ms() + WATCH_MS,
+        });
+    }
+
+    /// Called before an undo step: if it takes back the sign that was just recognized, the user says "that was not
+    /// this sign". The handwriting becomes a counter-example, saved through the settings like the teaching dialog.
+    pub(super) fn learn_from_undo(&mut self) {
+        let Some(watch) = self.sign_watch.take() else {
+            return;
+        };
+        if watch.undo_len != self.undo.len() || now_ms() > watch.until || self.read_only {
+            return;
+        }
+        let Some(sample) = Sample::from_xyp_f64(&watch.ink) else {
+            return;
+        };
+        let mut set = (*self.templates).clone();
+        set.add(watch.label, &sample, true);
+        self.templates_pending = Some(set.to_json());
+        self.templates = std::sync::Arc::new(set);
+    }
+
     /// Opens the dialog with the examples taught so far.
     pub(super) fn open_teach(&mut self) {
         self.teach = Some(TeachDialog::new((*self.templates).clone()));
