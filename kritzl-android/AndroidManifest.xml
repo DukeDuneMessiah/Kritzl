@@ -25,6 +25,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Serves a copied image to the app that pastes it from the clipboard -->
+        <provider
+            android:name="ch.kritzel.rust.ClipImageProvider"
+            android:authorities="ch.kritzel.rust.clip"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- Home screen widget "Zuletzt geöffnet" -->
         <receiver
             android:name="ch.kritzel.rust.RecentWidgetProvider"

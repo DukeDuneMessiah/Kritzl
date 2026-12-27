@@ -146,6 +146,7 @@ mod chart_ui;
 mod clip_bg;
 #[path = "editor_clipboard.rs"]
 mod clipboard;
+use clipboard::ClipStamp;
 #[path = "editor_comment_list.rs"]
 mod comment_list;
 #[path = "editor_comment_margin.rs"]
@@ -1147,10 +1148,11 @@ pub struct Editor {
     clipboard_image: Option<[usize; 2]>,
     /// The copy still has to go to the system clipboard.
     os_copy_pending: bool,
-    /// Tablet: a copied drawing stays inside the app (no system clipboard, so no "copied" pop-up). Holds the time stamp
-    /// the system clipboard had then; as long as it is unchanged, pasting takes the app's own copy.
+    /// Tablet: set when the app's own copy is what pasting should take: a drawing (stays inside the app, so no
+    /// "copied" pop-up) or an image written to the system clipboard. Holds the time stamp the system clipboard had
+    /// then; as long as it is unchanged, pasting takes the app's own copy. Empty while the image is still written.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-    internal_clip_stamp: Option<Option<i64>>,
+    internal_clip_stamp: Option<ClipStamp>,
     /// Requested paste from the system clipboard.
     paste_wait: Option<clipboard::PasteWait>,
     /// Message for the next notice (clipboard, open link).

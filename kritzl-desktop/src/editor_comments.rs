@@ -125,7 +125,7 @@ struct SharedClipboard {
     clipboard_plain: Option<String>,
     clipboard_image: Option<[usize; 2]>,
     os_copy_pending: bool,
-    internal_clip_stamp: Option<Option<i64>>,
+    internal_clip_stamp: Option<ClipStamp>,
     paste_wait: Option<super::clipboard::PasteWait>,
 }
 

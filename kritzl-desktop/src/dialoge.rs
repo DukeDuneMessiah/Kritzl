@@ -333,6 +333,43 @@ pub fn clipboard_set(text: &str) -> bool {
     result.is_ok()
 }
 
+/// Android: put an image (encoded PNG/JPEG/GIF/WebP) on the system clipboard, through the app's own content
+/// provider (`ClipImageProvider.java`). Writes a file: call it from a background thread only.
+#[cfg(target_os = "android")]
+pub fn clipboard_set_image(bytes: &[u8]) -> bool {
+    let extension = match image::guess_format(bytes) {
+        Ok(image::ImageFormat::Png) => "png",
+        Ok(image::ImageFormat::Jpeg) => "jpg",
+        Ok(image::ImageFormat::Gif) => "gif",
+        Ok(image::ImageFormat::WebP) => "webp",
+        _ => return false,
+    };
+    let Some(helper) = JAVA_HELPER.get() else {
+        return false;
+    };
+    let Ok(mut env) = helper.vm.attach_current_thread() else {
+        return false;
+    };
+    let result = (|| -> Result<bool, jni::errors::Error> {
+        use jni::objects::JValue;
+        let array = env.byte_array_from_slice(bytes)?;
+        let extension = env.new_string(extension)?;
+        // The class reference of the activity: `find_class` does not see app classes from a native thread.
+        let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+        env.call_static_method(
+            &class,
+            "copyImage",
+            "([BLjava/lang/String;)Z",
+            &[JValue::Object(&array), JValue::Object(&extension)],
+        )?
+        .z()
+    })();
+    result.unwrap_or_else(|_| {
+        let _ = env.exception_clear();
+        false
+    })
+}
+
 /// Android: request from the home screen widget (notebook ID, or `"NEW"` for a new notebook), taken once.
 /// Cheap static call, the caller throttles it.
 #[cfg(target_os = "android")]

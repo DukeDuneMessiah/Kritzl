@@ -58,6 +58,7 @@ fi
 # The Java classes keep their package; only the manifest's `package` attribute (the application id) changes.
 if [ -n "${KRITZL_APP_ID:-}" ]; then
   sed -e "s/package=\"ch.kritzel.rust\"/package=\"$KRITZL_APP_ID\"/" \
+      -e "s/android:authorities=\"ch.kritzel.rust.clip\"/android:authorities=\"$KRITZL_APP_ID.clip\"/" \
       -e 's/android:label="Kritzl Neu"/android:label="Kritzl Test"/' "$MANIFEST" > "$OUT/AndroidManifest.appid.xml"
   MANIFEST="$OUT/AndroidManifest.appid.xml"
 fi

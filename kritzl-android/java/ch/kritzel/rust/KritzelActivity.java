@@ -87,6 +87,12 @@ public class KritzelActivity extends NativeActivity {
         }
     }
 
+    /** Called from a Rust background thread: put this image on the system clipboard. */
+    public static boolean copyImage(byte[] image, String extension) {
+        KritzelActivity activity = instance;
+        return activity != null && ClipImageProvider.copy(activity, image, extension);
+    }
+
     /** Text of the on-screen keyboard that has no key events, until Rust takes it ({@link #takeTypedText}). */
     private static final StringBuilder TYPED_TEXT = new StringBuilder();
 
