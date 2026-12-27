@@ -1275,3 +1275,6 @@ Physical pen checks on each platform, connected handwriting and stacked fraction
 
 Details are in COORDINATE_SYSTEMS.md section 12. Open: steps for typed equations that are no signal form, partial
 fractions of higher order, hypothesis tests with other distributions, and vector fields and surfaces drawn by pen.
+
+**2026-12-27:** the classic view has the same timer menu as the Ribbon view (menu › "Fokus-Timer …" opens it as a card), so
+phases, to-dos and the connection settings are reachable in both views.

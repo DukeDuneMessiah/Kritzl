@@ -9,7 +9,7 @@ Client code: `kritzel-core/src/task_protocol.rs` (types, parsing, request bodies
 ## Connection
 
 The user enters the **server address** (`http://localhost:8080`, `https://todo.example.org`) and an optional **token** in
-the timer menu (Ribbon › Lernen › Fokus-Timer › "Timer-Einstellungen …"). Kritzel appends `/kritzel/v1` to the address. Every request carries
+the timer menu (Ribbon view: Lernen › Fokus-Timer; classic view: menu › "Fokus-Timer …"), entry "Timer-Einstellungen …". Kritzel appends `/kritzel/v1` to the address. Every request carries
 `Authorization: Bearer <token>` (omitted when no token is set) and `Accept: application/json`. Bodies are JSON (UTF-8).
 Times are RFC 3339 in UTC (`2026-12-17T09:30:00Z`); dates are `YYYY-MM-DD`.
 

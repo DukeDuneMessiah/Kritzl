@@ -1550,11 +1550,6 @@ impl Editor {
         } else {
             "Lernmodus starten"
         };
-        let timer_title = if self.active().focus_timer.is_some() {
-            "Fokus-Timer stoppen"
-        } else {
-            "Fokus-Timer (25 Min)"
-        };
         // "Zweites Heft daneben" (second notebook) and "Präsentation" are in the view menu of the header bar, PDF export
         // and "Seite als Bild teilen" (share page as image) under its share button (user request 2026-12-12). The tablet
         // has no share button in the header bar: there they stay here (see below).
@@ -1597,7 +1592,7 @@ impl Editor {
                 "ANSICHT",
                 vec![
                     (6, "a_school", study_title, true),
-                    (31, "r_study", timer_title, true),
+                    (31, "r_study", "Fokus-Timer …", true),
                     (5, "mi_VisibilityOff", "Abdecken", true),
                     (29, "a_addComment", "Alle Kommentare", true),
                     (
@@ -1721,12 +1716,8 @@ impl Editor {
             return None;
         }
         if action == 31 {
-            let active = self.active_mut();
-            if active.focus_timer.is_some() {
-                active.stop_focus_timer();
-            } else {
-                active.start_focus_timer(kritzel_core::focus_cycle::Phase::Focus, None);
-            }
+            // The same menu as in the Ribbon view (phases, to-dos, settings), shown as a card.
+            self.active_mut().focus_menu = true;
             return None;
         }
         if action == 19 {

@@ -766,6 +766,8 @@ pub struct Editor {
     focus_timer: Option<tools::FocusTimer>,
     /// Open settings dialog of the focus timer (cycle lengths, connection to the to-do app).
     focus_settings: Option<tools::FocusSettingsDraft>,
+    /// The focus timer menu as a card (classic view; the Ribbon view drops it down from its button).
+    focus_menu: bool,
     hold_adjustment: Option<(kritzel_core::shape_hold::Adjustment, Vec<Element>)>,
     pub chart_suggestions: bool,
     pub angle_suggestions: bool,
@@ -1442,6 +1444,7 @@ impl Editor {
             angle_confirmation: None,
             focus_timer: None,
             focus_settings: None,
+            focus_menu: false,
             hold_adjustment: None,
             chart_suggestions: true,
             angle_suggestions: true,

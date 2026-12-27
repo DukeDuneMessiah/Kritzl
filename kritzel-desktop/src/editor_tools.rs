@@ -628,8 +628,24 @@ impl Editor {
         }
     }
 
+    /// The focus timer menu as a card, opened by "Fokus-Timer …" in the menu of the classic view.
+    fn show_focus_menu_card(&mut self, ctx: &egui::Context, th: &Theme) {
+        if !self.focus_menu {
+            return;
+        }
+        let id = egui::Id::unique("focus_menu_card");
+        let modal = crate::material::card(ctx, th, id, 300.0, |ui| {
+            self.focus_timer_menu(ui, th);
+        });
+        // The rows call `ui.close()`, which a modal reports like Esc or a click outside.
+        if modal.should_close() {
+            self.focus_menu = false;
+        }
+    }
+
     /// Compact floating timer pill at top-right of canvas while a focus timer is active, plus the settings dialog.
     pub(super) fn show_focus_timer(&mut self, ui: &mut egui::Ui, rect: egui::Rect, th: &Theme) {
+        self.show_focus_menu_card(ui.ctx(), th);
         self.show_focus_settings(ui.ctx(), th);
         if self.focus_timer.is_some() {
             crate::tasks_host::set_repaint(ui.ctx());
@@ -952,6 +968,8 @@ impl Editor {
             || self.extra_pen_menu
             || self.endless_menu_open
             || self.media.menu
+            || self.focus_menu
+            || self.focus_settings.is_some()
             || self.pen_palette_menu
             || self.pen_mixer.is_some()
     }
@@ -3266,6 +3284,17 @@ Rechtecke, Dreiecke, Ellipsen, Rauten und Sterne rasten beim Aufziehen und an ih
         assert!(ed.tool == Tool::Pen("BALLPOINT"));
     }
 
+    #[test]
+    fn the_timer_menu_card_counts_as_open_popup() {
+        let mut ed = editor();
+        let ctx = egui::Context::default();
+        assert!(!ed.has_open_popup(&ctx), "nothing open at the start");
+        ed.focus_menu = true;
+        assert!(
+            ed.has_open_popup(&ctx),
+            "the pen must not write through the card"
+        );
+    }
     #[test]
     fn the_timer_follows_pause_resume_and_stop_from_the_to_do_app() {
         let mut ed = editor();
