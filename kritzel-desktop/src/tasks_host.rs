@@ -157,9 +157,9 @@ pub fn refresh() {
     };
     crate::host::spawn_job(move || {
         let result = fetch_all(&connection);
-        with(|s| {
+        let adopts = with(|s| {
             if s.connection != connection {
-                return; // the user switched servers meanwhile
+                return false; // the user switched servers meanwhile
             }
             s.loading = false;
             match result {
@@ -170,7 +170,12 @@ pub fn refresh() {
                 }
                 Err(error) => s.status = error,
             }
+            s.can(tp::cap::TIMERS) && s.can(tp::cap::TIMER_CURRENT)
         });
+        if adopts {
+            // Also starts the worker, which from then on looks by itself.
+            enqueue(Report::Check);
+        }
     });
 }
 
@@ -262,6 +267,8 @@ pub fn complete(task_id: &str) {
 
 /// Report to the to-do app, in order.
 enum Report {
+    /// Look for a timer already running in the to-do app.
+    Check,
     Start {
         task_id: Option<String>,
         kind: TimerKind,
@@ -313,6 +320,8 @@ fn now_secs() -> u64 {
 struct Worker {
     open_entry: Option<String>,
     known: tp::TimerState,
+    /// The entry Kritzel ended last: not taken over again, should the server still report it.
+    last_ended: Option<String>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -321,11 +330,13 @@ impl Worker {
         Self {
             open_entry: None,
             known: tp::TimerState::Stopped,
+            last_ended: None,
         }
     }
 
     fn handle(&mut self, connection: &Connection, report: Report) -> Result<(), String> {
         match report {
+            Report::Check => Ok(()),
             Report::Start {
                 task_id,
                 kind,
@@ -361,11 +372,30 @@ impl Worker {
                 let Some(id) = self.open_entry.take() else {
                     return Ok(());
                 };
+                self.last_ended = Some(id.clone());
                 let path = format!("timers/{}", tp::percent_encode_segment(&id));
                 let body = tp::timer_end_body(&ended_at, completed);
                 call(connection, "PATCH", &path, Some(body)).map(|_| ())
             }
         }
+    }
+
+    /// A timer started in the to-do app while Kritzel has no open entry: its entry becomes Kritzel's open one.
+    fn adopt_current(
+        &mut self,
+        connection: &Connection,
+    ) -> Result<Option<tp::RemoteTimer>, String> {
+        if self.open_entry.is_some() {
+            return Ok(None);
+        }
+        let (_, text) = call(connection, "GET", "timers/current", None)?;
+        let found = tp::parse_current_timer(&text)?
+            .filter(|timer| self.last_ended.as_ref() != Some(&timer.id));
+        if let Some(timer) = &found {
+            self.open_entry = Some(timer.id.clone());
+            self.known = timer.state;
+        }
+        Ok(found)
     }
 
     /// Asks the to-do app for the state of the open entry; `Some` when it differs from what Kritzel knows (the user
@@ -379,6 +409,38 @@ impl Worker {
         Ok(tp::parse_timer_state(&text)?
             .filter(|state| *state != self.known)
             .inspect(|state| self.known = *state))
+    }
+}
+
+/// Timer found in the to-do app, waiting for the UI ([`take_remote_timer`]).
+fn found_cell() -> &'static Mutex<Option<tp::RemoteTimer>> {
+    static CELL: OnceLock<Mutex<Option<tp::RemoteTimer>>> = OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(None))
+}
+
+/// A timer that was already running in the to-do app (`timer_current`), once.
+pub fn take_remote_timer() -> Option<tp::RemoteTimer> {
+    found_cell()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+}
+
+/// Loads the to-do app's capabilities once after the start of Kritzel, so a timer running there shows up without
+/// opening the menu first. Cheap on every later call; does nothing without a connection.
+pub fn start_once(ctx: &eframe::egui::Context) {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        set_repaint(ctx);
+        refresh();
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn publish_found(timer: tp::RemoteTimer) {
+    *found_cell().lock().unwrap_or_else(|e| e.into_inner()) = Some(timer);
+    if let Some(ctx) = repaint_cell().get() {
+        ctx.request_repaint();
     }
 }
 
@@ -438,15 +500,32 @@ fn enqueue(report: Report) {
         let (tx, rx) = channel::<Report>();
         std::thread::spawn(move || {
             let mut worker = Worker::new();
+            let mut server = Connection::default();
+            let mut looked = std::time::Instant::now();
             loop {
-                // Reports first; when nothing came for a while, ask the to-do app whether it changed the timer.
+                // Reports first; when nothing came for a while, ask the to-do app what happened over there.
                 let report = match rx.recv_timeout(Duration::from_secs(tp::STATE_POLL_SECS)) {
                     Ok(report) => Some(report),
                     Err(RecvTimeoutError::Timeout) => None,
                     Err(RecvTimeoutError::Disconnected) => break,
                 };
                 let connection = with(|s| s.connection.clone());
+                if connection != server {
+                    // Another to-do app: the entries of the old one mean nothing here.
+                    worker = Worker::new();
+                    server = connection.clone();
+                }
+                let can_adopt = with(|s| s.can(tp::cap::TIMERS) && s.can(tp::cap::TIMER_CURRENT));
+                let due = looked.elapsed() >= Duration::from_secs(tp::CURRENT_POLL_SECS);
                 let result = match report {
+                    Some(Report::Check) if can_adopt => {
+                        looked = std::time::Instant::now();
+                        worker.adopt_current(&connection).map(|found| {
+                            if let Some(timer) = found {
+                                publish_found(timer);
+                            }
+                        })
+                    }
                     Some(report) => worker.handle(&connection, report),
                     None if worker.open_entry.is_some()
                         && with(|s| s.can(tp::cap::TIMER_CONTROL)) =>
@@ -454,6 +533,14 @@ fn enqueue(report: Report) {
                         worker.poll(&connection).map(|changed| {
                             if let Some(state) = changed {
                                 publish_remote(state);
+                            }
+                        })
+                    }
+                    None if worker.open_entry.is_none() && can_adopt && due => {
+                        looked = std::time::Instant::now();
+                        worker.adopt_current(&connection).map(|found| {
+                            if let Some(timer) = found {
+                                publish_found(timer);
                             }
                         })
                     }
@@ -908,6 +995,38 @@ mod tests {
         assert!(snap.configured());
         assert!(set_connection(Backend::Todoist, "", "  ").is_err());
         assert!(set_connection(Backend::Kritzel, "ftp://x", "").is_err());
+    }
+
+    #[test]
+    fn takes_over_a_running_timer_once_and_goes_on_with_its_entry() {
+        let (server, handle) = serve_script(vec![
+            "{}",                                                                   // nothing runs
+            r#"{"id":"e7","kind":"focus","state":"running","remaining_secs":900}"#, // found
+            "{}",                                                                   // PATCH: end
+            r#"{"id":"e7","kind":"focus","state":"running","remaining_secs":900}"#, // still reported
+        ]);
+        let connection = Connection {
+            server,
+            ..Connection::default()
+        };
+        let mut worker = Worker::new();
+        assert_eq!(worker.adopt_current(&connection).unwrap(), None);
+        let found = worker.adopt_current(&connection).unwrap().expect("running");
+        assert_eq!((found.id.as_str(), found.remaining_secs), ("e7", 900));
+        assert_eq!(
+            worker.adopt_current(&connection).unwrap(),
+            None,
+            "has it now"
+        );
+        let end = Report::End {
+            ended_at: "t".to_owned(),
+            completed: true,
+        };
+        worker.handle(&connection, end).unwrap();
+        assert_eq!(worker.adopt_current(&connection).unwrap(), None, "ended");
+        let lines = handle.join().unwrap();
+        assert!(lines[0].starts_with("GET /kritzel/v1/timers/current"));
+        assert!(lines[2].starts_with("PATCH /kritzel/v1/timers/e7"));
     }
     #[test]
     fn reports_a_refusing_server_in_german() {

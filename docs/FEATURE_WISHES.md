@@ -1278,3 +1278,6 @@ fractions of higher order, hypothesis tests with other distributions, and vector
 
 **2026-12-27:** the classic view has the same timer menu as the Ribbon view (menu › "Fokus-Timer …" opens it as a card), so
 phases, to-dos and the connection settings are reachable in both views.
+
+**2026-12-27 (later):** a timer already running in the to-do app shows up in Kritzel (`timer_current`,
+`GET /timers/current`).

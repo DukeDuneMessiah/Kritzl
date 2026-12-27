@@ -601,6 +601,47 @@ impl Editor {
         }
     }
 
+    /// Shows a timer that was already running in the to-do app, without reporting it back (its entry exists). A phase
+    /// Kritzel itself has started stays; only a missing timer or one waiting for its start gives way.
+    fn adopt_remote_timer(&mut self, found: tp::RemoteTimer) {
+        if self.focus_timer.as_ref().is_some_and(|t| !t.cycle.waiting) {
+            return;
+        }
+        let config = crate::tasks_host::cycle_config();
+        let phase = match found.kind {
+            TimerKind::Focus => FocusPhase::Focus,
+            TimerKind::Break if found.planned_secs >= u64::from(config.long_break_minutes) * 60 => {
+                FocusPhase::LongBreak
+            }
+            TimerKind::Break => FocusPhase::ShortBreak,
+        };
+        let mut cycle = Cycle::start_phase(config, phase, 1);
+        cycle.planned_secs = found.planned_secs;
+        cycle.remaining_secs = found.remaining_secs;
+        if let Some(old) = &self.focus_timer {
+            cycle.round = old.cycle.round;
+        }
+        if found.state == tp::TimerState::Paused {
+            cycle.pause();
+        }
+        let task = found.task_id.map(|id| {
+            let title = found.task_title.unwrap_or_else(|| {
+                let tasks = crate::tasks_host::snapshot().tasks;
+                tasks
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.title.clone())
+                    .unwrap_or_default()
+            });
+            (id, title)
+        });
+        self.focus_timer = Some(FocusTimer {
+            cycle,
+            task,
+            last_tick: web_time::Instant::now(),
+        });
+    }
+
     /// The user paused, resumed or stopped the timer in their own to-do app (`timer_control`): follow it without
     /// reporting back what the to-do app already knows.
     fn apply_remote_timer_state(&mut self, state: tp::TimerState) {
@@ -647,6 +688,10 @@ impl Editor {
     pub(super) fn show_focus_timer(&mut self, ui: &mut egui::Ui, rect: egui::Rect, th: &Theme) {
         self.show_focus_menu_card(ui.ctx(), th);
         self.show_focus_settings(ui.ctx(), th);
+        crate::tasks_host::start_once(ui.ctx());
+        if let Some(found) = crate::tasks_host::take_remote_timer() {
+            self.adopt_remote_timer(found);
+        }
         if self.focus_timer.is_some() {
             crate::tasks_host::set_repaint(ui.ctx());
             if let Some(state) = crate::tasks_host::take_remote_state() {
@@ -3284,6 +3329,27 @@ Rechtecke, Dreiecke, Ellipsen, Rauten und Sterne rasten beim Aufziehen und an ih
         assert!(ed.tool == Tool::Pen("BALLPOINT"));
     }
 
+    #[test]
+    fn a_timer_running_in_the_to_do_app_is_taken_over() {
+        let found = |remaining, state| tp::RemoteTimer {
+            id: "e1".to_owned(),
+            task_id: Some("1".to_owned()),
+            task_title: Some("Report".to_owned()),
+            kind: TimerKind::Focus,
+            state,
+            planned_secs: 1500,
+            remaining_secs: remaining,
+        };
+        let mut ed = editor();
+        ed.adopt_remote_timer(found(840, tp::TimerState::Paused));
+        let timer = ed.focus_timer.as_ref().expect("shown");
+        assert_eq!(timer.cycle.formatted(), "14:00");
+        assert!(!timer.cycle.running && !timer.cycle.waiting);
+        assert_eq!(timer.task.as_ref().map(|t| t.1.as_str()), Some("Report"));
+        // A timer Kritzel already has stays.
+        ed.adopt_remote_timer(found(60, tp::TimerState::Running));
+        assert_eq!(ed.focus_timer.as_ref().unwrap().cycle.formatted(), "14:00");
+    }
     #[test]
     fn the_timer_menu_card_counts_as_open_popup() {
         let mut ed = editor();

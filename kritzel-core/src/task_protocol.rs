@@ -27,6 +27,8 @@ pub mod cap {
     pub const WRITE: &str = "write";
     /// Two-way control of the running timer: Kritzel reports pause/resume and polls `GET /timers/{id}` for `state`.
     pub const TIMER_CONTROL: &str = "timer_control";
+    /// Kritzel picks up a timer already running in the to-do app (`GET /timers/current`).
+    pub const TIMER_CURRENT: &str = "timer_current";
 }
 
 /// Answer of `GET /kritzel/v1/info`.
@@ -282,6 +284,60 @@ pub fn parse_timer_id(body: &str) -> Result<String, String> {
     text(&v["id"]).ok_or_else(|| "Antwort ohne „id“".to_owned())
 }
 
+/// How often Kritzel looks for a timer started in the to-do app while it has none itself (seconds).
+pub const CURRENT_POLL_SECS: u64 = 15;
+
+/// A timer running (or paused) in the to-do app, the answer of `GET /timers/current`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteTimer {
+    /// Id of the timer entry; Kritzel goes on with it instead of creating one.
+    pub id: String,
+    pub task_id: Option<String>,
+    pub task_title: Option<String>,
+    pub kind: TimerKind,
+    pub state: TimerState,
+    pub planned_secs: u64,
+    pub remaining_secs: u64,
+}
+
+/// Longest time Kritzel takes over (a day); longer values are a mistake of the server.
+const MAX_REMOTE_SECS: u64 = 24 * 60 * 60;
+
+/// Parses the answer of `GET /timers/current`. `Ok(None)` when nothing runs: `{}`, `null`, a stopped or used up
+/// timer. A running timer needs `id` and `remaining_secs`.
+pub fn parse_current_timer(body: &str) -> Result<Option<RemoteTimer>, String> {
+    let v: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    let Some(id) = text(&v["id"]) else {
+        return Ok(None);
+    };
+    let state = v["state"]
+        .as_str()
+        .map_or(Some(TimerState::Running), TimerState::parse);
+    let remaining = v["remaining_secs"]
+        .as_u64()
+        .unwrap_or(0)
+        .min(MAX_REMOTE_SECS);
+    let Some(state) = state.filter(|s| *s != TimerState::Stopped && remaining > 0) else {
+        return Ok(None);
+    };
+    Ok(Some(RemoteTimer {
+        id,
+        task_id: text(&v["task_id"]),
+        task_title: v["task_title"].as_str().map(str::to_owned),
+        kind: if v["kind"].as_str() == Some("break") {
+            TimerKind::Break
+        } else {
+            TimerKind::Focus
+        },
+        state,
+        planned_secs: v["planned_secs"]
+            .as_u64()
+            .unwrap_or(remaining)
+            .clamp(remaining, MAX_REMOTE_SECS),
+        remaining_secs: remaining,
+    }))
+}
+
 /// Seconds since 1970-01-01 as `YYYY-MM-DDTHH:MM:SSZ` (UTC), the time format of the protocol.
 pub fn rfc3339_utc(unix_secs: u64) -> String {
     let days = i64::try_from(unix_secs / 86_400).unwrap_or(0);
@@ -432,6 +488,29 @@ mod tests {
         assert_eq!(start["state"], "running");
         let end: Value = serde_json::from_str(&timer_end_body("t", true)).unwrap();
         assert_eq!(end["state"], "stopped");
+    }
+
+    #[test]
+    fn reads_a_timer_running_in_the_to_do_app() {
+        let body = r#"{"id":42,"task_id":"1","kind":"focus","state":"paused","planned_secs":1500,"remaining_secs":840}"#;
+        let t = parse_current_timer(body).unwrap().unwrap();
+        assert_eq!((t.id.as_str(), t.task_id.as_deref()), ("42", Some("1")));
+        assert_eq!((t.kind, t.state), (TimerKind::Focus, TimerState::Paused));
+        assert_eq!((t.planned_secs, t.remaining_secs), (1500, 840));
+        let short = parse_current_timer(r#"{"id":"a","kind":"break","remaining_secs":60}"#)
+            .unwrap()
+            .unwrap();
+        assert_eq!((short.state, short.planned_secs), (TimerState::Running, 60));
+        for nothing in [
+            "{}",
+            "null",
+            r#"{"id":"a","state":"stopped","remaining_secs":5}"#,
+            r#"{"id":"a","remaining_secs":0}"#,
+            r#"{"id":"a","state":"sleeping","remaining_secs":5}"#,
+        ] {
+            assert_eq!(parse_current_timer(nothing).unwrap(), None, "{nothing}");
+        }
+        assert!(parse_current_timer("nonsense").is_err());
     }
 
     #[test]
