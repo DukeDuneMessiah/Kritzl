@@ -1,0 +1,13 @@
+[package]
+name = "kritzl-android"
+version = "2.0.0-beta.0"
+edition = "2024"
+description = "Kritzl Neu: Android-Host der gemeinsamen Rust-Oberfläche (applicationId ch.kritzel.rust)"
+
+[lib]
+name = "kritzl_android"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+kritzl-desktop = { path = "../kritzl-desktop" }
+android-activity = { version = "0.6", features = ["native-activity"] }

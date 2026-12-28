@@ -11,7 +11,7 @@ website/
 ├── src/en/*.html     English page bodies (short header: title, description, nav; then ---)
 ├── src/de/*.html     German page bodies, same file names
 └── public/           the finished site, deployed as it is
-    ├── assets/       site.css, site.js, boot.js, app icon, Inter and Caveat fonts (from kritzel-desktop/assets)
+    ├── assets/       site.css, site.js, boot.js, app icon, Inter and Caveat fonts (from kritzl-desktop/assets)
     ├── media/        screen recordings (copied from docs/media)
     ├── _headers      Cloudflare Pages security and cache headers
     ├── *.md, llms*   generated: Markdown copies, llms.txt and llms-full.txt for language models
@@ -35,7 +35,7 @@ repository is set once, in `REPO` in `build.py`.
 
 ## Look
 
-The site follows the app's design (`docs/UI_STYLE.md`): colors from `kritzel-desktop/src/theme.rs` ("Ruhiges Papier",
+The site follows the app's design (`docs/UI_STYLE.md`): colors from `kritzl-desktop/src/theme.rs` ("Ruhiges Papier",
 light and OLED dark), Inter for text, Caveat for handwritten accents, pill buttons, cards with hairline borders, and
 the squared paper of the page templates. Dark or light follows the system; the sun/moon button overrides it.
 New sections reuse the classes in `site.css` (`card`, `show`, `values`, `notice`, `tip`, `steps`, …).

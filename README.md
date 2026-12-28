@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="kritzel-desktop/assets/icon.png" width="112" alt="Kritzl icon">
+<img src="kritzl-desktop/assets/icon.png" width="112" alt="Kritzl icon">
 
 # Kritzl
 
-*(formerly known as Kritzel)*
+*(formerly known as Kritzl)*
 
-**[kritzl.org](https://kritzl.org)** · [Download](https://github.com/DukeDuneMessiah/Kritzel/releases) · [Switch from OneNote or Goodnotes](https://kritzl.org/switch)
+**[kritzl.org](https://kritzl.org)** · [Download](https://github.com/DukeDuneMessiah/Kritzl/releases) · [Switch from OneNote or Goodnotes](https://kritzl.org/switch)
 
 **Handwritten notes, exercise sheets and endless whiteboards — made by students, for students.**<br>
 *Von Studierenden für Studierende: dein Heft für Vorlesung, Übungsblatt und Lernplan.*
@@ -27,8 +27,8 @@ the solution right onto it, keep your lecture notes on lined or squared pages, p
 the stroke appears under the pen as fast as the hardware allows. No account, no cloud lock-in: your notebooks are files in a
 folder you choose, synced with your own Nextcloud or OneDrive if you like.
 
-> The project is being renamed from **Kritzel** to **Kritzl**. The app, file names (`.kritzel`), packages and this
-> repository still carry the former name.
+> Kritzl was called **Kritzel** until version 0.8.0. Notebooks keep the file ending `.kritzel`, and existing notebooks, settings
+> and cloud folders stay where they are.
 
 ## The best of OneNote and GoodNotes
 
@@ -156,7 +156,7 @@ examples under *Math › Teach signs* and Kritzl recognizes your own handwriting
 
 Cover the answers with tape, quiz yourself, and reveal them one by one, page by page or all at once. A **focus timer**
 runs Pomodoro rounds (focus, short and long breaks) and can take its tasks from Todoist or from any to-do app that speaks
-the open [Kritzel Tasks Protocol](docs/TASK_PROTOCOL.md).
+the open [Kritzl Tasks Protocol](docs/TASK_PROTOCOL.md).
 
 <img src="docs/media/study.gif" width="860" alt="Green tape over the solutions of an exercise, then revealed">
 
@@ -281,26 +281,26 @@ A pen app lives or dies by how close the ink stays to the pen tip. Kritzl treats
 ## Get Kritzl
 
 **Ready-made programs:** download the Windows installer (or portable executable), the Linux AppImage, Flatpak bundle or
-archive, or the Android ARM64 APK from [GitHub Releases](https://github.com/DukeDuneMessiah/Kritzel/releases). Open the
-APK on your tablet to install it. On Arch Linux, install `kritzel` or `kritzel-git` from the AUR
+archive, or the Android ARM64 APK from [GitHub Releases](https://github.com/DukeDuneMessiah/Kritzl/releases). Open the
+APK on your tablet to install it. On Arch Linux, install `kritzl` or `kritzl-git` from the AUR
 ([packaging](packaging/README.md)).
 
 **Build it yourself** (Rust stable):
 
 ```bash
-cargo run --release -p kritzel-desktop                      # Windows / Linux app
-kritzel-desktop/linux/install-desktop-entry.sh              # Linux: start menu entry + icon
-bash kritzel-android/build-apk.sh                           # Android tablet app, see docs/ANDROID.md
-node kritzel-desktop/web/build.mjs                          # browser version, see kritzel-desktop/web/README.md
+cargo run --release -p kritzl-desktop                      # Windows / Linux app
+kritzl-desktop/linux/install-desktop-entry.sh              # Linux: start menu entry + icon
+bash kritzl-android/build-apk.sh                           # Android tablet app, see docs/ANDROID.md
+node kritzl-desktop/web/build.mjs                          # browser version, see kritzl-desktop/web/README.md
 ```
 
-Pen diagnostics (F12), WSL and Windows builds from WSL: [kritzel-desktop/README.md](kritzel-desktop/README.md).
+Pen diagnostics (F12), WSL and Windows builds from WSL: [kritzl-desktop/README.md](kritzl-desktop/README.md).
 
 | Platform | Status |
 |---|---|
 | Windows 10/11 | native, Windows Ink pen with pressure, eraser end and pen buttons |
 | Linux | native, Wayland tablet protocol and X11; optional direct hidraw path; AppImage, Flatpak and AUR |
-| Android tablets | native app "Kritzel Neu" from the same Rust code |
+| Android tablets | native app "Kritzl Neu" from the same Rust code |
 | iPad | experimental native build with Apple Pencil from the same Rust code ([install](docs/IPAD_INSTALLATION.md)) |
 | Browser | the same app as WebAssembly |
 
@@ -310,25 +310,25 @@ student project; we are working on it. Until then you can build and install it y
 
 ## For developers
 
-Kritzl is **one Rust codebase**: a shared core (`kritzel-core`: format, geometry, PDF, sync, prediction) and one shared UI
-(`kritzel-desktop`, egui + wgpu) for every platform. Anyone working on the code (human or AI agent) reads
+Kritzl is **one Rust codebase**: a shared core (`kritzl-core`: format, geometry, PDF, sync, prediction) and one shared UI
+(`kritzl-desktop`, egui + wgpu) for every platform. Anyone working on the code (human or AI agent) reads
 [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md) first.
 
 | Folder | Contents |
 |---|---|
-| `kritzel-core/` | Rust core without UI: format `.kritzel` v1, geometry, selection, clip, merge/conflicts, sync rules (OneDrive, Nextcloud), PDF, print frames, pen prediction |
-| `kritzel-desktop/` | Shared UI `kritzel_ui`: native app (`src/main.rs`), browser host (`src/web.rs`, `web/`), Android host; English catalog in `i18n/en.tsv`. Patched `winit`, `egui-wgpu`, `octotablet` under `vendor/` |
-| `kritzel-android/` | Android app: launcher for the shared UI, APK build without Gradle |
-| `kritzel-ffi/` | UniFFI bindings of the core for Kotlin and Swift |
-| `kritzel-ios/` | iPad app bundle settings; the host code is in `kritzel-desktop/src/ios.rs`, the build in `codemagic.yaml` ([Apple platforms](docs/APPLE_PLATFORMS.md)) |
+| `kritzl-core/` | Rust core without UI: format `.kritzel` v1, geometry, selection, clip, merge/conflicts, sync rules (OneDrive, Nextcloud), PDF, print frames, pen prediction |
+| `kritzl-desktop/` | Shared UI `kritzl_ui`: native app (`src/main.rs`), browser host (`src/web.rs`, `web/`), Android host; English catalog in `i18n/en.tsv`. Patched `winit`, `egui-wgpu`, `octotablet` under `vendor/` |
+| `kritzl-android/` | Android app: launcher for the shared UI, APK build without Gradle |
+| `kritzl-ffi/` | UniFFI bindings of the core for Kotlin and Swift |
+| `kritzl-ios/` | iPad app bundle settings; the host code is in `kritzl-desktop/src/ios.rs`, the build in `codemagic.yaml` ([Apple platforms](docs/APPLE_PLATFORMS.md)) |
 | `packaging/` | AUR packages and Flatpak manifest |
 | `docs/` | Documentation; README pictures in `docs/media/` |
 | `tools/`, `trainingsdaten/` | Measurement, training and README recording tools; pen recordings stay local |
 | `claude/` | Example notebooks for every visible feature (`beispiele/`) |
 
 ```bash
-cargo test -p kritzel-core && cargo test -p kritzel-desktop
-cargo clippy -p kritzel-core -p kritzel-ffi -p kritzel-desktop --all-targets -- -D warnings
+cargo test -p kritzl-core && cargo test -p kritzl-desktop
+cargo clippy -p kritzl-core -p kritzl-ffi -p kritzl-desktop --all-targets -- -D warnings
 ```
 
 The pictures and animations in this README are recorded from the real app without a window, with made-up notebooks and an
@@ -344,4 +344,4 @@ empty configuration (`tools/readme/record.sh`, see [tools/readme](tools/readme/R
 ## License
 
 Kritzl is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-only). Vendored third-party code keeps its own license:
-`kritzel-desktop/vendor/` (`winit`, `egui-wgpu`, `octotablet`) and `kritzel-core/vendor/hayro`, see the license files there.
+`kritzl-desktop/vendor/` (`winit`, `egui-wgpu`, `octotablet`) and `kritzl-core/vendor/hayro`, see the license files there.

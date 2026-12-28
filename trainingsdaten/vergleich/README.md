@@ -12,7 +12,7 @@ windows/  YYYYMMDD-HHMMSS-name.log and .csv
 
 Per report, `.log` contains the raw data (`HID`, the format of the training recordings) and per frame the times (`PC` present,
 `PS` visible, `PD` replaced, `PT` tip); on Linux also the compositor events (`WL`), the cursor tip (`CC`, `CS`) and the fallback
-of the VRR pacing (`VP`), on Windows the raw DXGI values (`PR`). `.csv` is the `KRITZEL_TRACE` output per UI pass. Windows
+of the VRR pacing (`VP`), on Windows the raw DXGI values (`PR`). `.csv` is the `KRITZL_TRACE` output per UI pass. Windows
 recordings from before the evening of 2026-11-12 have wrong `PS` times, see
 [cursor plane](../../docs/stift-latenz/LINUX_CURSOR_PLANE_2026-11-12.md).
 

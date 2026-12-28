@@ -32,7 +32,7 @@ jobs:
           export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcodebuild -version
           rustc --version
-          cargo check --locked -p kritzel-desktop --bin kritzel-desktop --target aarch64-apple-ios 2>&1 | tee ios-check.log
+          cargo check --locked -p kritzl-desktop --bin kritzl-desktop --target aarch64-apple-ios 2>&1 | tee ios-check.log
       - name: Keep compiler diagnostics
         if: always()
         uses: actions/upload-artifact@v4

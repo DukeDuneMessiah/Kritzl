@@ -1,31 +1,31 @@
 # Packaging
 
-Two ways to install Kritzel on Linux besides the download:
+Two ways to install Kritzl on Linux besides the download:
 
 | | Pen path | Where |
 |---|---|---|
-| **AUR** (`kritzel`, `kritzel-git`) | Native, with the udev rule: the shortest pen path | `packaging/arch/` |
+| **AUR** (`kritzl`, `kritzl-git`) | Native, with the udev rule: the shortest pen path | `packaging/arch/` |
 | **Flathub** (`io.github.DukeDuneMessiah.Kritzel`) | Sandboxed: the pen comes through the compositor, a bit slower | `packaging/flatpak/` |
 
 The settings show a hint in Flatpak (Settings › Schreiben und Radieren › Anzeige) that the AUR build writes faster.
-The detection is `run_in_flatpak()` in `kritzel-desktop/src/settings_ui.rs` (looked up once, no cost per frame).
+The detection is `run_in_flatpak()` in `kritzl-desktop/src/settings_ui.rs` (looked up once, no cost per frame).
 
-Both share `kritzel-desktop/linux/io.github.DukeDuneMessiah.Kritzel.desktop` (`@BIN@` is replaced) and
-`kritzel-desktop/linux/io.github.DukeDuneMessiah.Kritzel.metainfo.xml`. **With every release** add a `<release>` there next to the
-`CHANGELOG.md` section, bump `pkgver` in `packaging/arch/kritzel/PKGBUILD` and `tag`/`commit`/`KRITZEL_VERSION` in the
+Both share `kritzl-desktop/linux/io.github.DukeDuneMessiah.Kritzel.desktop` (`@BIN@` is replaced) and
+`kritzl-desktop/linux/io.github.DukeDuneMessiah.Kritzel.metainfo.xml`. **With every release** add a `<release>` there next to the
+`CHANGELOG.md` section, bump `pkgver` in `packaging/arch/kritzl/PKGBUILD` and `tag`/`commit`/`KRITZL_VERSION` in the
 Flatpak manifest.
 
 ## AUR
 
 ```bash
-cd packaging/arch/kritzel && makepkg -si        # release (needs the tag vX.Y.Z on GitHub)
-cd packaging/arch/kritzel-git && makepkg -si    # builds `dev`
+cd packaging/arch/kritzl && makepkg -si        # release (needs the tag vX.Y.Z on GitHub)
+cd packaging/arch/kritzl-git && makepkg -si    # builds `dev`
 ```
 
 Publish: create the packages on aur.archlinux.org (account and SSH key are yours), push the PKGBUILD and
-`makepkg --printsrcinfo > .SRCINFO` to `ssh://aur@aur.archlinux.org/kritzel.git`. Fill in the `Maintainer:` line first.
-The package installs `70-kritzel-stift.rules` to `/usr/lib/udev/rules.d/`; the pacman hook of systemd reloads udev.
-The rule matches only the Wacom WCOM4A00 (056A:4A00), like the direct reader. Without it, Kritzel uses the compositor path.
+`makepkg --printsrcinfo > .SRCINFO` to `ssh://aur@aur.archlinux.org/kritzl.git`. Fill in the `Maintainer:` line first.
+The package installs `70-kritzl-stift.rules` to `/usr/lib/udev/rules.d/`; the pacman hook of systemd reloads udev.
+The rule matches only the Wacom WCOM4A00 (056A:4A00), like the direct reader. Without it, Kritzl uses the compositor path.
 
 ## Flatpak / Flathub
 
@@ -44,7 +44,7 @@ flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.
    built offline and started in the sandbox on 2026-12-13)
 4. `flatpak run io.github.DukeDuneMessiah.Kritzel`, then check: file dialog, saving, pen input, the hint in the settings.
 5. Lint: `flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest io.github.DukeDuneMessiah.Kritzel.yml` and
-   `appstreamcli validate --pedantic --no-net kritzel-desktop/linux/io.github.DukeDuneMessiah.Kritzel.metainfo.xml`.
+   `appstreamcli validate --pedantic --no-net kritzl-desktop/linux/io.github.DukeDuneMessiah.Kritzel.metainfo.xml`.
 6. Submit: pull request to <https://github.com/flathub/flathub> (branch `new-pr`) with the manifest and
    `cargo-sources.json`, see <https://docs.flathub.org/docs/for-app-authors/submission>.
 

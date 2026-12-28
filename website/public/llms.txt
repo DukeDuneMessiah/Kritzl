@@ -5,8 +5,8 @@
 > OneNote and Goodnotes with importers for both, PDF annotation, an endless canvas, and tools for
 > engineering and mathematics: hand-drawn plots with formulas, integrals, transforms and Bode diagrams.
 
-No account or subscription. Notebooks are files in a folder the user chooses. The app, its file names and
-the source repository still use the former spelling "Kritzel" while the rename is in progress.
+No account or subscription. Notebooks are files in a folder the user chooses. Notebooks keep
+the file ending .kritzel from the former name, which the app used up to version 0.8.0.
 
 ## Pages
 
@@ -32,6 +32,6 @@ the source repository still use the former spelling "Kritzel" while the rename i
 
 ## Project
 
-- [Source code and README](https://github.com/DukeDuneMessiah/Kritzel)
-- [Releases and downloads](https://github.com/DukeDuneMessiah/Kritzel/releases)
+- [Source code and README](https://github.com/DukeDuneMessiah/Kritzl)
+- [Releases and downloads](https://github.com/DukeDuneMessiah/Kritzl/releases)
 - [Everything in one file](https://kritzl.org/llms-full.txt): all English pages

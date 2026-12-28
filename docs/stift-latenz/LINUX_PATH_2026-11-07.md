@@ -18,7 +18,7 @@ smoothing is switched off via `/etc/libinput/local-overrides.quirks`.
 
 ## Does the same data arrive?
 
-Yes. `KRITZEL_PEN_LOG` records raw reports and compositor events on the same clock (recording 1: 260 s, 21,812 raw reports,
+Yes. `KRITZL_PEN_LOG` records raw reports and compositor events on the same clock (recording 1: 260 s, 21,812 raw reports,
 164 strokes, `tools/ink/pen_log_compare.py`). The pressure-0 packet before lift-off shows up in both sources.
 
 | | Windows recording, raw | Linux, raw | Linux, via KWin |
@@ -102,9 +102,9 @@ to frame. This is not a measurement error of the app; the cause in the composito
 Without system changes:
 
 - **No waiting for the frame callback** while a pen is near, a finger is down or the mouse button is pressed. Fallback:
-  `KRITZEL_COMPOSITOR_PACING=1`.
+  `KRITZL_COMPOSITOR_PACING=1`.
 - **`wp_presentation`** instead of the assumption, with `PresentTracker`, frame phase and scanline as on Windows. The replies run
-  through the tablet thread, no further reading thread on the same connection. `KRITZEL_INK_LATENCY_MS` fixes the value.
+  through the tablet thread, no further reading thread on the same connection. `KRITZL_INK_LATENCY_MS` fixes the value.
 - **Deadline from the smallest visible value.**
 - **Kernel time as age** on the compositor path.
 - **Five images in the swapchain.** With four, acquiring blocked 1.6–1.8 ms in every tenth frame, 3–4 ms at P99, at most
@@ -117,7 +117,7 @@ Without system changes:
   `deadline_ms`.
 - The pressure-0 packet before lift-off is no longer a stroke point. The raw path does not know it in this form anyway.
 
-With the [udev rule](../../kritzel-desktop/tools/70-kritzel-stift.rules), additionally the **raw path in a window**:
+With the [udev rule](../../kritzl-desktop/tools/70-kritzl-stift.rules), additionally the **raw path in a window**:
 
 - `WindowOrigin` determines the window position from slow reports of both sources: median of five, rounded to whole pixels.
 - After that, every Wayland position must match one of the newest raw points, by location, not time. This holds even at high
@@ -131,7 +131,7 @@ With the [udev rule](../../kritzel-desktop/tools/70-kritzel-stift.rules), additi
 
 ## Checked
 
-- `cargo test -p kritzel-desktop --lib`: 162 passed. `cargo test -p kritzel-core` passed, Clippy for core and bindings without
+- `cargo test -p kritzl-desktop --lib`: 162 passed. `cargo test -p kritzl-core` passed, Clippy for core and bindings without
   warnings.
 - `the_real_compositor_answers_on_a_foreign_connection_without_a_window` against KWin 6.8.2, without a window.
 - Windowless GPU tests on Vulkan and Iris Xe, one per process.
@@ -169,7 +169,7 @@ writes raw reports and frame times; it compiles but has not run there yet.
 - Why KWin does not use tearing in fullscreen although the app requests a mode without waiting.
 - After that, a common deadline rule for both systems.
 - Why the deadline is sometimes twice as large: recording `20261107-2124` has a median of 15.9 instead of 8.1 ms, i.e. about
-  7 ms more light, consistently and even without a compositor copy. At the time a second Kritzel window was open, which however
+  7 ms more light, consistently and even without a compositor copy. At the time a second Kritzl window was open, which however
   uses no CPU when idle, and the device was probably on mains power. Check both separately. The lead rises to 30 ms with it, and
   the overshoot accordingly. This could be part of the "worse than Windows" impression.
 - Hardware plane vs. compositor: in recording `20261112-130445` the deadline for frames via the compositor was 6.5 ms, for

@@ -2,7 +2,7 @@
 """Trains the shipped model on all recordings and writes it together with the manifest.
 
 py -3.12 tools/ink/train_final.py --seeds 1 3 5 --epochs 100
-Beforehand: cargo run --release -p kritzel-core --features ink-calibration --example ink_frames (see trainingsdaten/README.md)
+Beforehand: cargo run --release -p kritzl-core --features ink-calibration --example ink_frames (see trainingsdaten/README.md)
 and tools/ink/export_rows.sh for the features.
 """
 import argparse
@@ -43,7 +43,7 @@ def main():
     rows = hovered + [p.replace("-h.f32", "-n.f32") for p in hovered]
     with cf.ThreadPoolExecutor(len(args.seeds)) as pool:
         nets = list(pool.map(lambda seed: train(seed, args, rows), args.seeds))
-    target = ROOT / "kritzel-core/src/ink_model.bin"
+    target = ROOT / "kritzl-core/src/ink_model.bin"
     subprocess.run(
         ["py", "-3.12", str(ROOT / "docs/stift-latenz/fit_ink_head.py"), "--rows", *hovered,
          "--nets", *[str(n) for n in nets], "--out", str(target)],

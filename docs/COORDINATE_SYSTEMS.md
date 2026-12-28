@@ -7,11 +7,11 @@ system instead of several; hand-drawn look; move and change signals by dragging,
 
 | Piece | Where | Problem |
 |---|---|---|
-| Function chart (`g` element: x/y, x/y/z, complex plane, Bode) | `kritzel_core::diagram`, `editor_diagram.rs` | Insert asks to record ten digits first (modal), then a modal dialog with number fields; a floating bar with modes ("Ziehen", "Werte", "Glätten") that scans the page every frame; drawn lines are plain ink that only "Glätten" fits afterwards |
+| Function chart (`g` element: x/y, x/y/z, complex plane, Bode) | `kritzl_core::diagram`, `editor_diagram.rs` | Insert asks to record ten digits first (modal), then a modal dialog with number fields; a floating bar with modes ("Ziehen", "Werte", "Glätten") that scans the page every frame; drawn lines are plain ink that only "Glätten" fits afterwards |
 | Sine shape | `shapes::sine_points`, shape menu "Sinus" | A wave without axes |
-| Wave panel "Welle …" | `editor_geometry.rs`, `kritzel_core::wave` | Numbers in millimetres, typed into a floating panel; no axes, no dragging |
+| Wave panel "Welle …" | `editor_geometry.rs`, `kritzl_core::wave` | Numbers in millimetres, typed into a floating panel; no axes, no dragging |
 | Curve fit in charts | `diagram_edit::smooth_curves` (lines, parabolas, cubics, sines) | Only on request, result is plain ink again, no parameters kept |
-| Charts from tables | `kritzel_core::chart` | Data charts (Excel-like), a different thing; they stay as they are |
+| Charts from tables | `kritzl_core::chart` | Data charts (Excel-like), a different thing; they stay as they are |
 
 ## 2. Goal in one sentence
 
@@ -147,7 +147,7 @@ Strategy: **scope first, then only what makes sense in that scope, every value b
    chart, then each signal with its color dot. The active segment is filled. Tapping a segment selects it; there is no
    hidden cycle button any more. On the page the selected signal gets a soft accent halo, the selected chart a faint
    tint of its plot area, so the canvas says the same as the bar.
-2. **One domain per chart** (`kritzel_core::signal_domain`): time x(t), function y(x), sequence x[k], spectrum |X(f)|,
+2. **One domain per chart** (`kritzl_core::signal_domain`): time x(t), function y(x), sequence x[k], spectrum |X(f)|,
    normalized spectrum |X(Ω)| on −π…π, z-plane, Bode. The core answers per domain which chart kinds it may be
    re-labelled to (with content only the compatible ones: x(t) ↔ y(x), |X(f)| ↔ free spectrum; others are greyed with
    "Nur bei leerem Koordinatensystem – sonst Umwandeln"), which signal forms can be inserted or switched to
@@ -180,7 +180,7 @@ frequency response) was checked against the coordinate systems. In order of how 
 
 | Need | Example | State |
 |---|---|---|
-| Type a transfer function H(s) / H(z) | `10^3·s/(s^2+100s+10^6)`, `(z^2+z/2-1/2)/(z^2+z+1/2)` | done: `H(s) = …` / `H(z) = …` in the bar with a keypad (s, s², z⁻¹, 10^ keys); poles and zeros follow, the gain is kept (`kritzel_core::transfer`) |
+| Type a transfer function H(s) / H(z) | `10^3·s/(s^2+100s+10^6)`, `(z^2+z/2-1/2)/(z^2+z+1/2)` | done: `H(s) = …` / `H(z) = …` in the bar with a keypad (s, s², z⁻¹, 10^ keys); poles and zeros follow, the gain is kept (`kritzl_core::transfer`) |
 | Pole-zero plot in the s-plane | poles −1, −3, zero −2, stable left half-plane | done: "s-Ebene" kind, × / ○ drawn or typed, Stabil badge, → Bode, → h(t) |
 | Bode in Hz | f from 1 Hz to 10 kHz, −40 dB/decade | done for a typed H(s) (decades around the corners); markers at corner/peak next |
 | Phase as well as magnitude | ∠H(Ω) on −π…π, ∠X(f) | done for the z-plane (`Phasengang ∠H(Ω)`); spectra next |
@@ -200,7 +200,7 @@ quickly" and "scribble a little and it paints the rest, cleverly, and writes the
   integral of a hatched range `∫ₐᵇ x₁ dt = …`, each filled area `∫ₐᵇ (x₁ − x₃) dt = …` (or `min(x₁, x₂)` across
   crossing curves) and, in s-plane, z-plane and Bode charts, `H(s) = …` / `H(z) = …`.
 - **Smart fill.** A scribble (back and forth, including horizontal strokes inside narrow peaks or with the highlighter)
-  inside a coordinate system traces the full enclosed 2D face (`kritzel_core::signal_region`): upper and lower boundary
+  inside a coordinate system traces the full enclosed 2D face (`kritzl_core::signal_region`): upper and lower boundary
   curves switch seamlessly where curves cross (signals, drawn `LINE` shapes, the t axis), closing where upper meets
   lower, at a vertical line drawn into the chart (or an impulse) or at the end of the axis. The whole face is filled in
   the scribble's color, as a bucket fill shape just above the chart, and its integral appears in the formula box.
@@ -226,7 +226,7 @@ tap had to land within 6.5 px of an axis line to select the chart; moving needed
 generic scale handles of a selection sat on top of the axis ends; axis ends moved only in whole steps, so a short
 drag did nothing and a missed drag selected instead; the move and resize spots were outside the focus zone.
 
-- **Dedicated chart grips** (`kritzel_core::chart_grips`): a move grip (four-way arrows) just outside the top left
+- **Dedicated chart grips** (`kritzl_core::chart_grips`): a move grip (four-way arrows) just outside the top left
   corner, a resize grip (diagonal arrows) just outside the bottom right corner, and a pill with a double arrow on
   each axis end. They show faintly on hover (focus) and fully when selected; the generic scale handles are left out
   for charts. The axis end is a capsule from the tip 22 screen points towards the origin, so the pen grabs the arrow
@@ -244,7 +244,7 @@ drag did nothing and a missed drag selected instead; the move and resize spots w
   the bar's buttons carry a picture or icon with a short name (`x(t) ▾`, `ƒ(x) Formeln`, `Signal ▾`, `Umwandeln ▾`,
   `Ansicht ▾`, `Achsen`); "Ansicht" shows the grid as one segmented row and numbers and look as switches; the hints
   under the bar are short.
-- **Phasors and H(jω) from two sines** (`kritzel_core::phasor`, `kritzel_core::control::phasor_diagram`): when two or
+- **Phasors and H(jω) from two sines** (`kritzl_core::phasor`, `kritzl_core::control::phasor_diagram`): when two or
   more periodic signals of one chart share a frequency, "Umwandeln ▾" offers `H(jω) = Y/X: x₁ → x₂` (instead of a
   Bode plot that would know only one frequency) and `Zeigerdiagramm`. A complex plane at equal scale appears beside
   the chart with the phasors as arrows in their signals' colors (`X = A·e^{jφ}`, sine reference, so
@@ -252,7 +252,7 @@ drag did nothing and a missed drag selected instead; the move and resize spots w
   form (`0,707∠−45°`), exponential form (`0,707·e^(−jπ/4)`), cartesian form (`0,5 − j0,5`), the gain in dB, whether
   the output leads or lags and by how much time `Δt = Δφ/ω`, and each phasor with its time form. Other periodic forms
   (rectangle, triangle, sawtooth, impulse train) use their fundamental and are marked `≈`.
-- **Control engineering on H(s)** (`kritzel_core::control`): an s-plane with a typed `H(s)` (or poles and zeros)
+- **Control engineering on H(s)** (`kritzl_core::control`): an s-plane with a typed `H(s)` (or poles and zeros)
   offers besides Bode and h(t): **Ortskurve (Nyquist)** — `H(jω)` for ω ≥ 0 with a direction arrow, its mirror for
   ω < 0 dashed, the critical point −1 in red, and in the formula box the phase margin φR, the gain margin AR (dB, with
   their ω) and whether the closed loop is stable; **Sprungantwort y(t)** — with final value `H(0)`, overshoot, rise
@@ -365,7 +365,7 @@ spectrum and phasor plane stop being "different"):
 
 What became of the eight principles of section 3.11:
 
-1. **Live link.** `kritzel_core::chart_link`: a chart made by "Umwandeln" stores `ln` = {source chart, transform,
+1. **Live link.** `kritzl_core::chart_link`: a chart made by "Umwandeln" stores `ln` = {source chart, transform,
    source signal ids (empty = all), the pair for H(jω) and Bode, which part of a multi-chart result, and a
    fingerprint}. The fingerprint (FNV-1a) covers only what the result depends on: the source's axes, scales,
    poles, zeros, transfer function, axis names and its signals' models, formulas and samples, not positions,
@@ -599,15 +599,15 @@ characteristic polynomial. Nothing runs per frame or while writing; the menu onl
 
 ## 4. Architecture
 
-- `kritzel_core::signal` (new): the signal model in axis units (kind, t₀, width, height, offset, period, range),
+- `kritzl_core::signal` (new): the signal model in axis units (kind, t₀, width, height, offset, period, range),
   stored on a shape of kind `SIGNAL` under `sig`. Its points `p` are the drawn polyline in page points (what older
   versions draw); impulses add arrow heads through `geom::paths_of`, so screen, PDF, SVG, eraser and the hand-drawn
   look work unchanged. Functions: `paths`, `polyline`, `grips`, `hit` and `dragged` (handles), `follow` (after a
   move or scale: redraw signals on their chart's new axes, or take a signal's own move as a shift), `resync`.
-  `kritzel_core::signal_recognition::recognize` turns a stroke into a signal.
-- `kritzel_core::diagram`: built-in handwritten digits and axis names, hand-drawn axes (`sk` like shapes' `sketch`),
+  `kritzl_core::signal_recognition::recognize` turns a stroke into a signal.
+- `kritzl_core::diagram`: built-in handwritten digits and axis names, hand-drawn axes (`sk` like shapes' `sketch`),
   the "Signal" preset, `frame_of` (axis mapping for every x/y system, also "axes only").
-- `kritzel-desktop/src/editor_signal.rs` (new): focus, recognition on lift (replacing a signal drawn over), tap to
+- `kritzl-desktop/src/editor_signal.rs` (new): focus, recognition on lift (replacing a signal drawn over), tap to
   select, handle dragging with live values and helper lines, axis handles, selection bar buttons, wave → coordinate
   system; `editor_diagram.rs` loses the floating bar and the insert dialog (the "Achsen" dialog for exact values
   stays for now).
@@ -790,7 +790,7 @@ the bar of the selected object, and one small strip at the bottom of the canvas.
 
 ### Formulas beside a chart
 
-The formulas are part of the chart's drawing (`kritzel_core::chart_legend`, drawn by `diagram::build` like the axis
+The formulas are part of the chart's drawing (`kritzl_core::chart_legend`, drawn by `diagram::build` like the axis
 names). They zoom, pan, print and adapt to the paper with it, and appear in thumbnails, PDF and SVG. The rows are
 derived from the curves and areas in the chart. They are stored with the chart so that every drawing path can write
 them, and brought up to date when the page changes (`refreshed`), without an undo step. Deleting a curve therefore
@@ -836,7 +836,7 @@ the circuit tools on and on squared paper. Components and wires are excluded. Of
 
 ### Hatching
 
-`kritzel_core::signal_hatch` is the only reader. It looks at the last strokes on pen lift and answers whether they hatch
+`kritzl_core::signal_hatch` is the only reader. It looks at the last strokes on pen lift and answers whether they hatch
 a face of the chart: one stroke back and forth, or at least three parallel ones side by side, as in a textbook. A scribble
 needs several turns and a good part of the face's height, so that an m or w beside a curve stays writing. The first
 slanted line inside a face stays ink until the next ones show what it was. `signal_region::find` then gives the face,
@@ -883,10 +883,10 @@ page strip, 900 simulated hatchings, and letters written beside a curve. Replay 
 commands. Set the first seed and the number of rounds independently to isolate a failing case.
 
 ```sh
-KRITZEL_CHART_FIRST=0 KRITZEL_CHART_ROUNDS=240 cargo test -p kritzel-desktop --lib chart_pen_layout_matrix -- --ignored
-KRITZEL_FUZZ_FIRST=16 KRITZEL_FUZZ_STEPS=192 cargo test -p kritzel-desktop --lib random_input_of_every_kind
-KRITZEL_TEST_PAGE_EDGE=1 KRITZEL_PAGES=4 cargo test -p kritzel-desktop --lib example_signals_snapshot -- --ignored
-cargo test --release -p kritzel-desktop --lib chart_lift_bench -- --ignored --nocapture
+KRITZL_CHART_FIRST=0 KRITZL_CHART_ROUNDS=240 cargo test -p kritzl-desktop --lib chart_pen_layout_matrix -- --ignored
+KRITZL_FUZZ_FIRST=16 KRITZL_FUZZ_STEPS=192 cargo test -p kritzl-desktop --lib random_input_of_every_kind
+KRITZL_TEST_PAGE_EDGE=1 KRITZL_PAGES=4 cargo test -p kritzl-desktop --lib example_signals_snapshot -- --ignored
+cargo test --release -p kritzl-desktop --lib chart_lift_bench -- --ignored --nocapture
 ```
 
 The third command renders a transparent chart across the edge of white paper on a dark workspace to
@@ -899,7 +899,7 @@ scribble 0.63 ms, a line 0.46 ms, writing 0.03 ms).
 ### Looks drawn by hand
 
 Axes, ticks, curves and fills of a chart with handwriting swing a little, like lines drawn without a ruler
-(`kritzel_core::hand_line`), the same in the app, thumbnails, PDF and SVG. They all swing through one field fixed to the
+(`kritzl_core::hand_line`), the same in the app, thumbnails, PDF and SVG. They all swing through one field fixed to the
 crossing of the axes, so a curve still meets the axis where it crosses it and nothing trembles while dragging. Only the
 drawing changes: values, handles and integrals use the exact curve. `Aa` switches the whole chart back to clean lines and
 print.

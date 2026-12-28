@@ -2,7 +2,7 @@
 # Compares the Linux pacing before and after the rework of 2026-11-07 on the test bench, each with the deadline position measured on the device.
 # The model knows these recordings: retest, not a holdout. Panel and compositor are simulated.
 #
-#   CARGO_TARGET_DIR=target/ink-lab cargo build --release -p kritzel-core --example ink_frames
+#   CARGO_TARGET_DIR=target/ink-lab cargo build --release -p kritzl-core --example ink_frames
 #   bash tools/ink/linux_frames.sh
 set -euo pipefail
 LOGS=$(python3 -c "import json;print(' '.join(r['file'] for r in json.load(open('trainingsdaten/corpus.json'))['recordings'] if r.get('status')=='included'))")

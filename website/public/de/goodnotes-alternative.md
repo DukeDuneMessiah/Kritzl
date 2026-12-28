@@ -62,7 +62,7 @@ Ja. Handschrift, Textmarker, Formen, Bilder und Textfelder werden beim Import be
 
 ### Gibt es Kritzl für das iPad?
 
-Auf dem iPad läuft Kritzl schon, der App Store ist für ein freies Studierendenprojekt aber teuer, deshalb ist es dort nicht gelistet. Du kannst es nach der [iPad-Anleitung](https://github.com/DukeDuneMessiah/Kritzel/blob/main/docs/IPAD_INSTALLATION.md) selbst bauen und installieren. Es ist noch experimentell.
+Auf dem iPad läuft Kritzl schon, der App Store ist für ein freies Studierendenprojekt aber teuer, deshalb ist es dort nicht gelistet. Du kannst es nach der [iPad-Anleitung](https://github.com/DukeDuneMessiah/Kritzl/blob/main/docs/IPAD_INSTALLATION.md) selbst bauen und installieren. Es ist noch experimentell.
 
 bereit, wenn du es bist ✎
 

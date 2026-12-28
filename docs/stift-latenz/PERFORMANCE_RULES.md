@@ -1,7 +1,7 @@
 # Performance rules (binding for all sessions and developers)
 
 State: 2026-11-10. **Read before any change to the editor, canvas, saving, header bar or window options.**
-Kritzel is a pen app: the stroke must appear under the pen as fast as possible, on Windows and Linux (Wayland). Every new
+Kritzl is a pen app: the stroke must appear under the pen as fast as possible, on Windows and Linux (Wayland). Every new
 feature has to respect this. A feature that makes the stroke slower is a bug, even if it otherwise works correctly.
 
 Background: on 2026-11-09/10, well-intended changes to other features let the stroke fall up to 2 cm behind the pen (section
@@ -10,7 +10,7 @@ Background: on 2026-11-09/10, well-intended changes to other features let the st
 ## 1. The UI thread never blocks
 
 The present thread draws new pen points late into the frame that the UI thread delivers. **If the UI thread stalls, the stroke
-stalls on screen** (the present thread only produces frames of its own with `KRITZEL_INK_REPLAY=1`). Therefore nothing that can
+stalls on screen** (the present thread only produces frames of its own with `KRITZL_INK_REPLAY=1`). Therefore nothing that can
 take longer than about 1 ms belongs in the UI thread:
 
 - **No saving, reading or `fsync` of notebooks, PDFs or images in the frame.** Intermediate states are saved by
@@ -37,7 +37,7 @@ take longer than about 1 ms belongs in the UI thread:
 - User choice: Settings → Schreiben und Radieren (writing and erasing) → Anzeige (display) → "Bildwechsel (gilt nach Neustart)"
   (frame flip, applies after restart): Schnellste (fastest, default), Ohne Reissen (without tearing; `Mailbox`: no tearing, the
   newest frame wins; against brief black frames in fullscreen), Bildsynchronisierung (frame synchronization).
-  For measurements `--vsync`, `--mailbox`, `--no-vsync` or `KRITZEL_PRESENT=vsync|mailbox|immediate`.
+  For measurements `--vsync`, `--mailbox`, `--no-vsync` or `KRITZL_PRESENT=vsync|mailbox|immediate`.
 - A mode the surface does not support falls back to `AutoNoVsync` in `vendor/egui-wgpu`.
 
 ## 3. No continuous loops
@@ -62,7 +62,7 @@ processing. Headless tests cover palm-held widget pointer takeover and short
 taps; on-device latency and toolbar selection still need verification.
 
 These files belong to the measured pen path. Change them only with before/after measurements on the device (F12,
-`KRITZEL_TRACE`, `KRITZEL_PEN_LOG`, `tools/ink/`) and an entry here:
+`KRITZL_TRACE`, `KRITZL_PEN_LOG`, `tools/ink/`) and an entry here:
 
 `native_latency.rs`, `native_present_linux.rs`, `cursor_tip_linux.rs`, `native_wet.rs`, `pen.rs` (routing, `quiet_pass`),
 `pen_direct*.rs`, `pen_tablet.rs`, `pen_windows.rs`, `ink_trail.rs`, `ink.rs` (wet ink meshes), `render.rs` (`ShapeLayer`,
@@ -79,7 +79,7 @@ thread per frame while writing, p50): OneNote view 0.169 → 0.165 ms, classic v
 writing in either. Still open: F12 on the device in a window, maximized and in fullscreen (the frameless window changes how
 DWM composes it); if the stroke lags there, "Systemrahmen verwenden" is the comparison.
 
-The predictor (`kritzel-core/src/predict*`, `ink_model.bin`) only changes through the training procedure in
+The predictor (`kritzl-core/src/predict*`, `ink_model.bin`) only changes through the training procedure in
 `trainingsdaten/README.md`.
 
 2026-11-23: the Raw Input reader (`pen_direct_windows.rs`) registers with `RIDEV_INPUTSINK`, so that the side buttons can
@@ -90,7 +90,7 @@ start a screen clip while another program is in front. Background reports (`wPar
 2026-11-24: resizing on Windows (maximize, restore, minimize, dragging an edge) left the window stretched for about
 1.5 s. Cause: the present thread acquires the next image ahead; on a resize `pause` dropped it unpresented, and on DX12
 only a present gives the frame latency wait back, so the first acquire after the reconfigure waited for the full 1 s
-timeout (`KRITZEL_TRACE`: `last_acquire_ms` 1004–1011 after every maximize/restore/minimize, and once at startup). Now
+timeout (`KRITZL_TRACE`: `last_acquire_ms` 1004–1011 after every maximize/restore/minimize, and once at startup). Now
 `pause` hands the parked image to the UI, which presents the last drawn picture (`retained`) into it before configuring
 (`present_parked` in `vendor/egui-wgpu/src/winit.rs`). Measured after: acquire 1–3 ms, the new picture about 10 ms
 after the resize. Writing is unaffected: this only runs when the surface is reconfigured. The frameless window's
@@ -127,25 +127,25 @@ before → after, writing p50: lined paper 0.121 → 0.128, PDF 0.130 → 0.132,
   change, new textures).
 - Since 2026-11-16, highlighters live in a second page layer below PDF text and ink (`Editor::under_layer`). A new highlighter
   stroke is appended there (only its area is redrawn); in return, lifting a highlighter runs the full pass over the page's
-  elements once (`paint_finished`), not the short path of the pens. Measure with `KRITZEL_BENCH_PEN=HIGHLIGHTER`.
+  elements once (`paint_finished`), not the short path of the pens. Measure with `KRITZL_BENCH_PEN=HIGHLIGHTER`.
 - Measure new stroke renderings (stroke style, shapes, effects) with `marker_bench`/`write_bench` first.
 - Page background (2026-11-12): the core computes paper template patterns once per format (`render::paper_marks`); dot papers
   are cached as a finished mesh (`render::cached_dots`, key including zoom, position and visible area). While writing the view
   is still and every frame takes the finished mesh: "Gepunktet" (dotted) 2.50 → 0.65 ms, "Punktraster" (dot grid) 3.2 ms
   without the cache, 0.84 ms with it (`write_bench`, paper, median writing). Template for measurements:
-  `KRITZEL_BENCH_TPL=DOTTED`; background only: `paper_frame_bench` (`paper_picker.rs`).
+  `KRITZL_BENCH_TPL=DOTTED`; background only: `paper_frame_bench` (`paper_picker.rs`).
 
 ## 5a. Real pen data for testing
 
-`app_write_bench` replays a real recording with `KRITZEL_BENCH_LOG=trainingsdaten/predict/<recording>.log` (report 20,
-133 Hz, real stroke lengths, pauses and hovering), and the highlighter with `KRITZEL_BENCH_PEN=HIGHLIGHTER`.
-`KRITZEL_BENCH_CLASSIC=1` measures the classic view instead of the OneNote view (there the bars float over the canvas; the
+`app_write_bench` replays a real recording with `KRITZL_BENCH_LOG=trainingsdaten/predict/<recording>.log` (report 20,
+133 Hz, real stroke lengths, pauses and hovering), and the highlighter with `KRITZL_BENCH_PEN=HIGHLIGHTER`.
+`KRITZL_BENCH_CLASSIC=1` measures the classic view instead of the OneNote view (there the bars float over the canvas; the
 page sidebar therefore only takes over a new stroke in the frame after lift-off, `Editor::strip`). The recordings are
 local-only (see `trainingsdaten/README.md`); use one of your own. Example:
 
 ```bash
-KRITZEL_BENCH_LOG=trainingsdaten/predict/stift-onenote-alltag-10min-20261105-102309.log KRITZEL_BENCH_FRAMES=8000 \
-  cargo test -p kritzel-desktop --release --lib app_write_bench -- --ignored --nocapture
+KRITZL_BENCH_LOG=trainingsdaten/predict/stift-onenote-alltag-10min-20261105-102309.log KRITZL_BENCH_FRAMES=8000 \
+  cargo test -p kritzl-desktop --release --lib app_write_bench -- --ignored --nocapture
 ```
 
 ## 6. Measure before checking in
@@ -159,7 +159,7 @@ writing. Largest quiet frame: 5.412 / 5.739 / 5.312 ms. The new view reuses shar
 commands and respects the selected theme. Device Pencil latency remains unmeasured.
 
 2026-12-17, later: Workspace folded back into the classic view (third layout tile "Werkzeugzeile oben"). Same machine
-and build flags, on mains power; the top tool row measured with `KRITZEL_BENCH_TOP_ROW=1`, before and after run
+and build flags, on mains power; the top tool row measured with `KRITZL_BENCH_TOP_ROW=1`, before and after run
 alternately. Writing p50 before 0.216 / 0.223 ms, after 0.219 / 0.224 ms; lift-off p50 0.271 / 0.284 against
 0.278 / 0.288 ms; no full redraws while writing. Unchanged: the top tool row runs the same code as before, only
 Workspace branches were removed. (On battery the same machine measured about three times slower in every view, so
@@ -170,11 +170,11 @@ Windowless benchmarks (CPU of the UI thread; with a software GPU in WSL, GPU tim
 ```bash
 # without LTO, faster to build, results comparable
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-cargo test -p kritzel-desktop --release --lib write_bench -- --ignored --nocapture --test-threads=1   # editor frame, saving
-cargo test -p kritzel-desktop --release --lib app_write_bench -- --ignored --nocapture                # whole app frame
-cargo test -p kritzel-desktop --release --lib marker_bench -- --ignored --nocapture                   # running highlighter
-cargo test -p kritzel-desktop --release --lib marker_layer_matches -- --ignored --nocapture           # highlighter layer = area
-cargo test -p kritzel-desktop --release --lib frame_cost -- --ignored --nocapture                     # GPU per frame (real GPU)
+cargo test -p kritzl-desktop --release --lib write_bench -- --ignored --nocapture --test-threads=1   # editor frame, saving
+cargo test -p kritzl-desktop --release --lib app_write_bench -- --ignored --nocapture                # whole app frame
+cargo test -p kritzl-desktop --release --lib marker_bench -- --ignored --nocapture                   # running highlighter
+cargo test -p kritzl-desktop --release --lib marker_layer_matches -- --ignored --nocapture           # highlighter layer = area
+cargo test -p kritzl-desktop --release --lib frame_cost -- --ignored --nocapture                     # GPU per frame (real GPU)
 ```
 
 Reference values on 2026-11-10 (WSL, i7, software GPU), notebook with 12 pages of 600 strokes and a PDF:
@@ -189,7 +189,7 @@ Reference values on 2026-11-10 (WSL, i7, software GPU), notebook with 12 pages o
 
 Every commit message with changes to the UI or the core contains a line "Tempo: …" (speed): measured (with value),
 "unchanged, because …" or "uncritical, because …". Anyone exceeding a limit justifies it there or reworks it. A benchmark
-covering a new kind of work goes into `kritzel-desktop/src/render/write_bench.rs`.
+covering a new kind of work goes into `kritzl-desktop/src/render/write_bench.rs`.
 
 ## What broke on 2026-11-09/10
 

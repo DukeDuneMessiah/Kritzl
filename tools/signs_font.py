@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Draws the few signs the bundled Inter lacks and a fallback font shows badly (kritzel-desktop/assets/signs.ttf).
+"""Draws the few signs the bundled Inter lacks and a fallback font shows badly (kritzl-desktop/assets/signs.ttf).
 
 π: the fallback draws it with two straight legs, which reads like an "n" on a key. ₛ (`Tₛ`): no bundled font has it, it
-showed as an empty box. Both are drawn for Kritzel (no other font is involved) to sit beside Inter: 2048 units, x height
+showed as an empty box. Both are drawn for Kritzl (no other font is involved) to sit beside Inter: 2048 units, x height
 1118.
 Usage: python3 tools/signs_font.py
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-OUT = Path(__file__).resolve().parent.parent / "kritzel-desktop/assets/signs.ttf"
+OUT = Path(__file__).resolve().parent.parent / "kritzl-desktop/assets/signs.ttf"
 
 # One closed outline, clockwise: "L" a straight line to a point, "Q" a curve (control point, end point).
 PI = [
@@ -83,7 +83,7 @@ fb.setupGlyf({".notdef": empty, "pi": draw(PI), "s.sub": draw(pen_line(S_LINE, S
 fb.setupHorizontalMetrics({".notdef": (1024, 0), "pi": (1320, 70), "s.sub": (640, 29)})
 # The vertical metrics of Inter, so a line with a π is as high as one without.
 fb.setupHorizontalHeader(ascent=1984, descent=-494)
-fb.setupNameTable({"familyName": "Kritzel Signs", "styleName": "Regular"})
+fb.setupNameTable({"familyName": "Kritzl Signs", "styleName": "Regular"})
 fb.setupOS2(sTypoAscender=1984, sTypoDescender=-494, usWinAscent=1984, usWinDescent=494, sxHeight=1118)
 fb.setupPost()
 fb.save(OUT)

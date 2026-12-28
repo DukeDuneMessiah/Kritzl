@@ -225,7 +225,7 @@ def mitschnitt(liste, dauer, log):
     wc = WNDCLASSW()
     wc.lpfnWndProc = proc
     wc.hInstance = inst
-    wc.lpszClassName = "KritzelStiftMitschnitt"
+    wc.lpszClassName = "KritzlStiftMitschnitt"
     if not u32.RegisterClassW(ctypes.byref(wc)):
         sys.exit(f"RegisterClass: {ctypes.get_last_error()}")
     hwnd = u32.CreateWindowExW(0, wc.lpszClassName, "stift", 0, 0, 0, 0, 0, None, None, inst, None)

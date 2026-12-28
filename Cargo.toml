@@ -1,8 +1,8 @@
-# Kritzel's Rust workspace (see ARCHITECTURE.md).
+# Kritzl's Rust workspace (see ARCHITECTURE.md).
 [workspace]
 resolver = "2"
-members = ["kritzel-core", "kritzel-ffi", "kritzel-desktop", "kritzel-android"]
-exclude = ["kritzel-desktop/vendor/egui-wgpu"]
+members = ["kritzl-core", "kritzl-ffi", "kritzl-desktop", "kritzl-android"]
+exclude = ["kritzl-desktop/vendor/egui-wgpu"]
 
 [profile.release]
 lto = true
@@ -19,9 +19,9 @@ debug = false
 
 # Own copy: binds the Wayland tablet protocol at most in version 1 (otherwise crashes on newer compositors)
 [patch.crates-io]
-octotablet = { path = "kritzel-desktop/vendor/octotablet" }
-# Region rendering for sharp PDF text when zooming, see kritzel-core/vendor/hayro/KRITZEL_PATCH.md
-hayro = { path = "kritzel-core/vendor/hayro" }
-egui-wgpu = { path = "kritzel-desktop/vendor/egui-wgpu" }
-# Android: passes the tool type (pen/eraser/finger) on in the touch ID, see KRITZEL_PATCH in platform_impl/android/mod.rs
-winit = { path = "kritzel-desktop/vendor/winit" }
+octotablet = { path = "kritzl-desktop/vendor/octotablet" }
+# Region rendering for sharp PDF text when zooming, see kritzl-core/vendor/hayro/KRITZL_PATCH.md
+hayro = { path = "kritzl-core/vendor/hayro" }
+egui-wgpu = { path = "kritzl-desktop/vendor/egui-wgpu" }
+# Android: passes the tool type (pen/eraser/finger) on in the touch ID, see KRITZL_PATCH in platform_impl/android/mod.rs
+winit = { path = "kritzl-desktop/vendor/winit" }

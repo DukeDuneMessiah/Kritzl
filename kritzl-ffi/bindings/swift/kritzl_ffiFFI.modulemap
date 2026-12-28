@@ -1,0 +1,7 @@
+module kritzl_ffiFFI {
+    header "kritzl_ffiFFI.h"
+    export *
+    use "Darwin"
+    use "_Builtin_stdbool"
+    use "_Builtin_stdint"
+}

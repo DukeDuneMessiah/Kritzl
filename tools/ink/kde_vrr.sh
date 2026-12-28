@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# KDE Plasma (KWin): variable refresh rate (VRR, "Adaptive Sync") only for Kritzel in a normal window.
+# KDE Plasma (KWin): variable refresh rate (VRR, "Adaptive Sync") only for Kritzl in a normal window.
 #
 #   bash tools/ink/kde_vrr.sh an      # window rule for io.github.DukeDuneMessiah.Kritzel, outputs with VRR set to "Automatic"
 #   bash tools/ink/kde_vrr.sh aus     # remove the window rule, outputs back as before
 #   bash tools/ink/kde_vrr.sh status
 #
 # Why: with a fixed refresh, KWin takes a window's frame about 7–9 ms before the frame flip. With VRR the panel flips
-# as soon as Kritzel's frame is there. Kritzel detects VRR itself and submits its frames accordingly (docs/stift-latenz/LINUX_VRR_2026-11-14.md).
+# as soon as Kritzl's frame is there. Kritzl detects VRR itself and submits its frames accordingly (docs/stift-latenz/LINUX_VRR_2026-11-14.md).
 # "Automatic" in KWin means: VRR only for windows that want it. Without a rule only a fullscreen game wants it; with the rule
-# also Kritzel in a window, and only while Kritzel is the active window. Other programs keep the fixed refresh.
+# also Kritzl in a window, and only while Kritzl is the active window. Other programs keep the fixed refresh.
 set -euo pipefail
 
 RULES="${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc"
@@ -39,7 +39,7 @@ case "${1:-status}" in
   an)
     mkdir -p "$(dirname "$STATE")"
     [ -f "$STATE" ] || outputs > "$STATE"
-    kwriteconfig6 --file "$RULES" --group "$GROUP" --key Description "Kritzel: Adaptive Sync im Fenster"
+    kwriteconfig6 --file "$RULES" --group "$GROUP" --key Description "Kritzl: Adaptive Sync im Fenster"
     kwriteconfig6 --file "$RULES" --group "$GROUP" --key wmclass "io.github.DukeDuneMessiah.Kritzel"
     kwriteconfig6 --file "$RULES" --group "$GROUP" --key wmclassmatch 1
     kwriteconfig6 --file "$RULES" --group "$GROUP" --key adaptivesync true
@@ -50,7 +50,7 @@ case "${1:-status}" in
       [ "$policy" = "Never" ] && kscreen-doctor "output.$name.vrrpolicy.automatic" >/dev/null
     done < <(outputs)
     qdbus_cmd org.kde.KWin /KWin reconfigure >/dev/null
-    echo "VRR für Kritzel eingeschaltet."
+    echo "VRR für Kritzl eingeschaltet."
     ;;
   aus)
     kwriteconfig6 --file "$RULES" --group "$GROUP" --key Description --delete
@@ -69,14 +69,14 @@ case "${1:-status}" in
       rm -f "$STATE"
     fi
     qdbus_cmd org.kde.KWin /KWin reconfigure >/dev/null
-    echo "VRR für Kritzel ausgeschaltet."
+    echo "VRR für Kritzl ausgeschaltet."
     ;;
   status)
     outputs | sed 's/^/Ausgabe: /'
     if [ "$(kreadconfig6 --file "$RULES" --group "$GROUP" --key adaptivesyncrule)" = "2" ]; then
-      echo "Fensterregel für Kritzel: an"
+      echo "Fensterregel für Kritzl: an"
     else
-      echo "Fensterregel für Kritzel: aus"
+      echo "Fensterregel für Kritzl: aus"
     fi
     ;;
   *)

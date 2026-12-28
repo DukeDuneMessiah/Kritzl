@@ -42,7 +42,7 @@ at all (lead 0 to 1 ms), now 21 ms. Lag P95 in this phase 11.1 → 9.1 mm, witho
   next: that is where shortening happens; in the other 80 % the full length remains. The fixed range rule is gone.
 - **Two-part tip.** Opaque up to the cautious trajectory, then faint (down to 20 %) up to the likely position of the pen.
   If the prediction is right, the tip reaches under the pen. If it is off, this is barely noticeable at this opacity.
-  Can only be checked visually on the device. `KRITZEL_TAIL_GHOST=0` switches the faint part off.
+  Can only be checked visually on the device. `KRITZL_TAIL_GHOST=0` switches the faint part off.
 
 ### Bugs in the pen path
 
@@ -105,7 +105,7 @@ The median lag on the 15-minute recording is higher than on 2026-11-06. The old 
 Without lower latency there is a limit here: at 26 ms the movement is only predictable to a limited extent.
 
 **With 12 ms to light**, i.e. Delegated Ink or a direct frame flip: lag median 0.37 mm, overshoot P95 about 0.01 mm, flicker
-4.27 mm. That is why F11 and `KRITZEL_INK_TRAIL=1` are the most important next device tests.
+4.27 mm. That is why F11 and `KRITZL_INK_TRAIL=1` are the most important next device tests.
 
 ## Findings from the first pass
 
@@ -185,23 +185,23 @@ testing.
 
 ### Windows only
 
-- **Raw path on by default.** Previously `KRITZEL_RAW_PEN=1` had to be set. It stays safeguarded: raw points only count once
-  they have been confirmed against WM_POINTER while hovering. `KRITZEL_RAW_PEN=0` switches it off.
+- **Raw path on by default.** Previously `KRITZL_RAW_PEN=1` had to be set. It stays safeguarded: raw points only count once
+  they have been confirmed against WM_POINTER while hovering. `KRITZL_RAW_PEN=0` switches it off.
 - **DX12 on the GPU attached to the panel.** Under `LowPower`, Vulkan on the Iris Xe was probably chosen. The flip model can
   manage without a compositor copy and delivers display times. `WGPU_BACKEND` still chooses freely.
 - **Measured latency.** `GetFrameStatistics` tells when a frame really became visible. The lead adapts, e.g. in fullscreen. F12
-  shows the value and whether it is measured or assumed. `KRITZEL_INK_LATENCY_MS` fixes it.
+  shows the value and whether it is measured or assumed. `KRITZL_INK_LATENCY_MS` fixes it.
 - **Priorities.** The i7-1355U has 2 P-cores and 8 E-cores. Input, present and UI opt out of power saving. Input and present
   additionally run under MMCSS, the input at `TIME_CRITICAL`, the process at `ABOVE_NORMAL`.
-- **Delegated Ink, optional:** `KRITZEL_INK_TRAIL=1`. The windowless test confirms that this system offers the interface and
+- **Delegated Ink, optional:** `KRITZL_INK_TRAIL=1`. The windowless test confirms that this system offers the interface and
   accepts the calls. **It has not been checked visually**, so it stays switched off for now.
 
 ### Linux only
 
 - Input thread with `SCHED_FIFO` if `RLIMIT_RTPRIO` allows it, otherwise nice −15. Present nice −10, UI nice −4.
-- `KRITZEL_HIDRAW_PEN` no longer needs `KRITZEL_HID_AXES` for WCOM4A00.
+- `KRITZL_HIDRAW_PEN` no longer needs `KRITZL_HID_AXES` for WCOM4A00.
 - Cadence filter and fixed target time also apply on the Wayland path. The cadence error was expected to be strongest there.
-- The latency remains assumed (26 ms). `KRITZEL_INK_LATENCY_MS` overrides it.
+- The latency remains assumed (26 ms). `KRITZL_INK_LATENCY_MS` overrides it.
 
 ### Second pen button
 
@@ -211,7 +211,7 @@ action takes precedence. A real eraser end on the pen triggers the same signal.
 
 ## Measurement
 
-New test bench [`examples/ink_frames.rs`](../../kritzel-core/examples/ink_frames.rs): replays the recordings with their real
+New test bench [`examples/ink_frames.rs`](../../kritzl-core/examples/ink_frames.rs): replays the recordings with their real
 arrival times, simulates a 60 Hz panel and evaluates the visible tip **per frame** against the true pen position at light time.
 The previous replays evaluated per sample and could not see items 1 to 3.
 
@@ -264,7 +264,7 @@ The shipped model knows all of this data. The full corpus is therefore only a re
 ## Check on the device
 
 ```powershell
-.\target\ink-release\release\kritzel-desktop.exe
+.\target\ink-release\release\kritzl-desktop.exe
 ```
 
 1. Turn on F12: does it show "Licht in … ms (gemessen, Compositor)" (light in … ms, measured, compositor)? Then F11: does it
@@ -275,16 +275,16 @@ The shipped model knows all of this data. The full corpus is therefore only a re
 4. Delegated Ink for comparison. It has not been checked visually yet; watch for double tips and leftovers:
 
 ```powershell
-$env:KRITZEL_INK_TRAIL = '1'; .\target\ink-release\release\kritzel-desktop.exe
+$env:KRITZL_INK_TRAIL = '1'; .\target\ink-release\release\kritzl-desktop.exe
 ```
 
-If there are problems: `KRITZEL_RAW_PEN=0` (back to WM_POINTER), `WGPU_BACKEND=vulkan` (back to Vulkan),
-`KRITZEL_TAIL_GHOST=0` (without the faint lead).
+If there are problems: `KRITZL_RAW_PEN=0` (back to WM_POINTER), `WGPU_BACKEND=vulkan` (back to Vulkan),
+`KRITZL_TAIL_GHOST=0` (without the faint lead).
 
 For a detailed evaluation, make a recording and then run `py -3.12 tools/ink/trace_stats.py target/stift-traces/x.csv`:
 
 ```powershell
-$env:KRITZEL_TRACE = "$PWD/target/stift-traces/x.csv"; .\target\ink-release\release\kritzel-desktop.exe
+$env:KRITZL_TRACE = "$PWD/target/stift-traces/x.csv"; .\target\ink-release\release\kritzl-desktop.exe
 ```
 
 ## Performance: idle while the pen is near
@@ -298,7 +298,7 @@ every event. The test `resting_pen_lets_egui_go_idle` pins this down.
   one frame interval minus 4 ms (about 12.7 ms at 60 Hz), while hovering after 33 ms. This keeps the tip current when there are
   gaps in the reports, and a skipped frame never sticks. If a pass got no frame, the next one draws in any case (`unshown` in the
   painter).
-- The present thread's own frames only with `KRITZEL_INK_REPLAY=1`. They almost never ran on the device (3 of 64,067 frames),
+- The present thread's own frames only with `KRITZL_INK_REPLAY=1`. They almost never ran on the device (3 of 64,067 frames),
   but would have kicked in without the loop, and they cost one full-frame copy per UI frame.
 - Tooltips wait with a timer instead of in a loop.
 - Crash on closing (`SurfaceId` not present): the worker now releases its pending image before the surface.
@@ -332,16 +332,16 @@ indices. The result is then copied into the surface image, and the late drawing 
 changed share is a median of under 0.1 % of the window.
 
 - `frame_cost_on_the_gpu` continuously compares both paths pixel by pixel, without a window:
-  `cargo test -p kritzel-desktop --lib frame_cost -- --ignored --nocapture`.
+  `cargo test -p kritzl-desktop --lib frame_cost -- --ignored --nocapture`.
 - Pixels that change without new primitives are reported with `retained::invalidate`: redrawn layers in `render.rs`, new
   textures and reconfiguration trigger it.
 - If nothing changed, the present is skipped, because the compositor keeps the last frame. Outside Windows exactly one follows
   after a 250 ms pause, because an exposed window without a compositor can depend on it.
-- Linux uses the same path. The GPU comparison also runs on Vulkan (`KRITZEL_COST_VULKAN=1`), though under Windows. Hovering via
+- Linux uses the same path. The GPU comparison also runs on Vulkan (`KRITZL_COST_VULKAN=1`), though under Windows. Hovering via
   the compositor wakes the UI once per panel frame; touch-down, lift-off and points in contact immediately. One frame per panel
   frame while writing exists on no system; on Linux the measured frame phase is also missing for that.
 - Fallback to the full frame: capture, MSAA, depth buffer, surface without copy permission, deviating surface image.
-  `KRITZEL_FULL_FRAMES=1` switches the path off entirely.
+  `KRITZL_FULL_FRAMES=1` switches the path off entirely.
 - The present thread's own frames require both copy directions (`retained::replay_possible`). The fact that the finished frame
   sets `COPY_DST` initially enabled them wrongly and caused a crash while writing. The test
   `late_ink_never_reads_from_a_surface_image_without_copy_source` pins this down.
@@ -353,7 +353,7 @@ With your own local corpus (see [trainingsdaten/README.md](../../trainingsdaten/
 ```powershell
 $logs = @((Get-Content trainingsdaten/corpus.json -Raw | ConvertFrom-Json).recordings |
   Where-Object status -eq included | ForEach-Object file)
-cargo run --release -p kritzel-core --example ink_frames -- --latency 26 --json ergebnis.json @logs
+cargo run --release -p kritzl-core --example ink_frames -- --latency 26 --json ergebnis.json @logs
 ```
 
 Training: see [trainingsdaten/README.md](../../trainingsdaten/README.md). Sensible next steps are in

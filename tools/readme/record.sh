@@ -19,10 +19,10 @@ if [ $# -eq 0 ]; then
     rm -rf "$repo/target/readme-media"
 fi
 cd "$repo"
-# The made-up notebooks go to /tmp/kritzel-readme-<scene>/Studies, a path that may show up in dialogs.
+# The made-up notebooks go to /tmp/kritzl-readme-<scene>/Studies, a path that may show up in dialogs.
 CARGO_HOME="$cargo_home" RUSTUP_HOME="$rustup_home" HOME="$clean/home" XDG_CONFIG_HOME="$clean/config" \
     APPDATA="$clean/config" TMPDIR=/tmp \
-    cargo test -p kritzel-desktop --lib "readme_media_${1:-}" -- --ignored --test-threads=1
+    cargo test -p kritzl-desktop --lib "readme_media_${1:-}" -- --ignored --test-threads=1
 "$repo/tools/readme/make_media.sh"
 # Texts on the pictures that still look German (the README is English): translate them, then record again.
 for report in "$repo"/target/readme-media/*/german.txt; do

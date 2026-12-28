@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Evaluates ~/kritzel-latenz.log: offset between the raw pen and the cursor plane."""
+"""Evaluates ~/kritzl-latenz.log: offset between the raw pen and the cursor plane."""
 import bisect, math, os, re
 
 raw = []; cur = []
-for l in open(os.path.expanduser("~/kritzel-latenz.log"), errors="ignore"):
+for l in open(os.path.expanduser("~/kritzl-latenz.log"), errors="ignore"):
     if l.startswith("RAW"):
         a = l.split(); raw.append((float(a[1]), float(a[2]), float(a[3])))
     elif "cursor A" in l and "plane_update_arm" in l:

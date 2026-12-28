@@ -2,7 +2,7 @@
 
 The shared UI offers a two-step guide on a fresh installation. Existing installations keep their preferences and can open it under Settings > General > Quick setup. Selecting a profile only changes a draft; Finish saves it. Cancel keeps the original preferences and dismisses automatic setup. A failed save leaves the guide open for retry.
 
-Profiles are ordinary settings applied by `kritzel_core::setup::Profile`, not separate editors or feature gates. Every option remains independently editable. Existing notebooks are not converted.
+Profiles are ordinary settings applied by `kritzl_core::setup::Profile`, not separate editors or feature gates. Every option remains independently editable. Existing notebooks are not converted.
 
 | Setting | Ribbon starting point | Top tool row starting point |
 | --- | --- | --- |
@@ -13,14 +13,14 @@ Profiles are ordinary settings applied by `kritzel_core::setup::Profile`, not se
 | Library | List, uniform previews | Cards, page-format previews |
 | Saved pens | Shown | Hidden initially |
 
-Step two exposes notebook type, canvas bounds or page navigation, toolbar/navigation visibility, saved pens and pen-only drawing. Pen-only drawing retains the user's current default rather than forcing a tablet setting on desktop users. Both profiles retain Kritzel's drawing, text, selection, PDF and learning tools.
+Step two exposes notebook type, canvas bounds or page navigation, toolbar/navigation visibility, saved pens and pen-only drawing. Pen-only drawing retains the user's current default rather than forcing a tablet setting on desktop users. Both profiles retain Kritzl's drawing, text, selection, PDF and learning tools.
 
 ## Reference behavior
 
 - [Microsoft OneNote navigation](https://support.microsoft.com/en-us/onenote/onenote-help-and-learning/navigate-your-notes-with-onenote): notebooks, sections and pages inform the Ribbon profile's navigation.
 - [Goodnotes interface](https://support.goodnotes.com/hc/en-us/articles/13682253498767-Improved-User-Interface): writing toolbar, tool options and contextual selection inform the paper-oriented profile.
 
-These are familiar starting workflows using Kritzel's existing features; they do not promise feature parity with either product.
+These are familiar starting workflows using Kritzl's existing features; they do not promise feature parity with either product.
 
 ## Persistence and validation
 

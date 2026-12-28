@@ -45,7 +45,7 @@ def main():
                    raw_file=raw.relative_to(ROOT).as_posix(), usage='Normale Handschrift in OneNote',
                    source_commit=source_commit,
                    user_feedback=args.feedback,
-                   model_sha256=hashlib.sha256((ROOT / 'kritzel-core/src/ink_model.bin').read_bytes()).hexdigest(),
+                   model_sha256=hashlib.sha256((ROOT / 'kritzl-core/src/ink_model.bin').read_bytes()).hexdigest(),
                    features=False)
     write(session_file, session)
     with (diagnostics / 'stdout.txt').open('w', encoding='utf-8') as stdout, (diagnostics / 'stderr.txt').open('w', encoding='utf-8') as stderr:
@@ -59,7 +59,7 @@ def main():
         try:
             returncode = child.wait(timeout=args.seconds + 30)
         except subprocess.TimeoutExpired:
-            # Only stop the recorder started here, never Kritzel or OneNote.
+            # Only stop the recorder started here, never Kritzl or OneNote.
             child.kill()
             returncode = child.wait()
             session['watchdog_timeout'] = True

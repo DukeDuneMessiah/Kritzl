@@ -24,8 +24,8 @@ workflows:
           set -euo pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/kritzel-rustup-init.sh
-            sh /tmp/kritzel-rustup-init.sh -y --profile minimal --default-toolchain stable
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/kritzl-rustup-init.sh
+            sh /tmp/kritzl-rustup-init.sh -y --profile minimal --default-toolchain stable
           fi
           rustup toolchain install stable --profile minimal
           rustup target add --toolchain stable aarch64-apple-ios
@@ -41,21 +41,21 @@ workflows:
             *) echo "Expected iPhoneOS SDK 26.x, got $sdk_version"; exit 1 ;;
           esac
           rustc +stable --version
-          cargo +stable build --locked -p kritzel-desktop --bin kritzel-desktop --target aarch64-apple-ios 2>&1 | tee ios-build.log
+          cargo +stable build --locked -p kritzl-desktop --bin kritzl-desktop --target aarch64-apple-ios 2>&1 | tee ios-build.log
       - name: Package unsigned iPad app
         script: |
           set -euo pipefail
-          executable="$CARGO_TARGET_DIR/aarch64-apple-ios/debug/kritzel-desktop"
+          executable="$CARGO_TARGET_DIR/aarch64-apple-ios/debug/kritzl-desktop"
           xcrun lipo "$executable" -verify_arch arm64
           xcrun vtool -show-build "$executable"
           stage="$(mktemp -d)"
-          app="$stage/Payload/Kritzel.app"
+          app="$stage/Payload/Kritzl.app"
           mkdir -p "$app"
-          install -m 755 "$executable" "$app/Kritzel"
-          cp kritzel-ios/Info.plist "$app/Info.plist"
+          install -m 755 "$executable" "$app/Kritzl"
+          cp kritzl-ios/Info.plist "$app/Info.plist"
           plutil -lint "$app/Info.plist"
-          ditto -c -k --norsrc --keepParent "$stage/Payload" "$PWD/Kritzel-unsigned.ipa"
-          unzip -tq Kritzel-unsigned.ipa
+          ditto -c -k --norsrc --keepParent "$stage/Payload" "$PWD/Kritzl-unsigned.ipa"
+          unzip -tq Kritzl-unsigned.ipa
     artifacts:
-      - Kritzel-unsigned.ipa
+      - Kritzl-unsigned.ipa
       - ios-build.log

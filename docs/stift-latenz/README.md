@@ -113,7 +113,7 @@ tip, not from the metadata (which says 30):
 |---|---|---|
 | OneNote, Windows | 11–15 ms | only 6 values |
 
-Not filmed: Kritzel and the crosshair. The videos are not in the repo.
+Not filmed: Kritzl and the crosshair. The videos are not in the repo.
 
 ### Ruled out
 
@@ -127,7 +127,7 @@ Not filmed: Kritzel and the crosshair. The videos are not in the repo.
 - **Tearing:** fullscreen with `Immediate` stayed at 60 frames. That says little about tearing itself, because KWin turns off
   the hardware cursor for it and probably throttles the frame signal.
 
-### Graphics settings in Kritzel
+### Graphics settings in Kritzl
 
 - `desired_maximum_frame_latency: 1` sometimes led to 20–38 frames; with `Mailbox` and latency 2, Intel ran stably at 55–60
   while drawing. NVIDIA ran at 30 in two runs and at 60 in one; the cause is unclear.
@@ -138,16 +138,16 @@ Not filmed: Kritzel and the crosshair. The videos are not in the repo.
 An earlier experimental patch (not tested on Windows, not part of the code) tried:
 
 - Frame output `Mailbox`, latency 2, Intel as default. `Mailbox` could fail on Windows if the mode is missing.
-- Pick up the pen only 8 ms after frame start (`KRITZEL_LATCH_MS`).
-- Hide the crosshair over the Kritzel window (`set_cursor` with an empty surface).
+- Pick up the pen only 8 ms after frame start (`KRITZL_LATCH_MS`).
+- Hide the crosshair over the Kritzl window (`set_cursor` with an empty surface).
 - Print the selected GPU, file dialogs in a thread.
 
 According to the tester, none of this is enough.
 
 ## Assessment
 
-On Linux the crosshair is already the shortest path, and according to the tester Kritzel draws exactly there. Without
-prediction, Kritzel can hardly be faster. The remaining chain (pen, waiting until the kernel, 60 Hz, panel) is roughly 20 to
+On Linux the crosshair is already the shortest path, and according to the tester Kritzl draws exactly there. Without
+prediction, Kritzl can hardly be faster. The remaining chain (pen, waiting until the kernel, 60 Hz, panel) is roughly 20 to
 40 ms; that is an estimate, not measured.
 
 Why Windows is better is **not established**. Candidates:

@@ -435,7 +435,7 @@
       "frameId": null,
       "roundness": null,
       "isDeleted": false,
-      "text": "Formen, Pfeile, Freihand und Text sind in Kritzel editierbar.\nDer Rahmen ist ein Druckrahmen.",
+      "text": "Formen, Pfeile, Freihand und Text sind in Kritzl editierbar.\nDer Rahmen ist ein Druckrahmen.",
       "fontSize": 14,
       "fontFamily": 2,
       "textAlign": "left"

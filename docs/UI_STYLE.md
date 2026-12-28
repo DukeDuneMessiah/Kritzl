@@ -1,13 +1,13 @@
 # UI style: how menus, dialogs and controls look
 
-Everything the user clicks in Kritzel shares one look. A new feature builds its menus, dialogs and controls from the shared
+Everything the user clicks in Kritzl shares one look. A new feature builds its menus, dialogs and controls from the shared
 helpers listed here, never from egui's default widgets. Those come out small and very round next to the rest of the app, and
 until 2026-12-11 every feature built with them added another old-looking menu that had to be restyled by hand afterwards
 (the snippet gallery, the selection's size dialog, the wire end symbols menu).
 
-**Rule:** before writing UI, pick the helper from the table below. If none fits, add one to `kritzel-desktop/src/widgets.rs`
+**Rule:** before writing UI, pick the helper from the table below. If none fits, add one to `kritzl-desktop/src/widgets.rs`
 (or extend the editor's menu helpers) and use it, instead of painting a one-off chip or calling `ui.button`.
-`kritzel-desktop/tests/ui_style.rs` fails when a file gains egui default widgets.
+`kritzl-desktop/tests/ui_style.rs` fails when a file gains egui default widgets.
 
 ## The look
 
@@ -74,15 +74,15 @@ Snapshot tests that show them: `snippet_gallery_snapshots`, `tab_menu_snapshot`,
 
 ## Guard test
 
-`cargo test -p kritzel-desktop --test ui_style` counts egui default widgets per file under `kritzel-desktop/src` and compares
-them with `kritzel-desktop/tests/ui_style_baseline.tsv`. A file with more than recorded fails. A file with fewer (it was
+`cargo test -p kritzl-desktop --test ui_style` counts egui default widgets per file under `kritzl-desktop/src` and compares
+them with `kritzl-desktop/tests/ui_style_baseline.tsv`. A file with more than recorded fails. A file with fewer (it was
 restyled) also fails until the record is lowered with
-`KRITZEL_UI_BASELINE=lower cargo test -p kritzel-desktop --test ui_style`, which never raises a count.
+`KRITZL_UI_BASELINE=lower cargo test -p kritzl-desktop --test ui_style`, which never raises a count.
 
 ## Scrolling
 
-Every scrolling surface uses Kritzel's own wheel and touchpad scrolling (`kritzel_core::scroll_view`,
-`kritzel-desktop/src/wheel_scroll.rs`), never egui's own wheel handling:
+Every scrolling surface uses Kritzl's own wheel and touchpad scrolling (`kritzl_core::scroll_view`,
+`kritzl-desktop/src/wheel_scroll.rs`), never egui's own wheel handling:
 
 - Lists and panes: show the `egui::ScrollArea` through `wheel_scroll::vertical`, `vertical_rows` (for `show_rows`) or
   `horizontal`; a pane that needs its own state (Markdown views) keeps a `PaneScroll` and calls `drive` before and
@@ -92,12 +92,12 @@ Every scrolling surface uses Kritzel's own wheel and touchpad scrolling (`kritze
 - Why: Windows sends touchpads as classic wheel messages without momentum. egui smooths each step over several frames,
   so the view lagged behind the fingers, stood still, and then hopped on when Windows sent its own momentum as one
   lone, large message about 250 ms after the swipe (user reports 2026-12-14/15: PDF view, Markdown notes, the
-  "Zuletzt geöffnet" row). `TouchpadScroll` drops that message while Kritzel's momentum runs.
-- When something still feels wrong: measure before changing anything. `KRITZEL_TRACE=<file>.csv` logs per frame the
+  "Zuletzt geöffnet" row). `TouchpadScroll` drops that message while Kritzl's momentum runs.
+- When something still feels wrong: measure before changing anything. `KRITZL_TRACE=<file>.csv` logs per frame the
   scroll position and motion state, and on Windows `<file>.wheel.csv` every wheel message with its arrival time
   (`docs/stift-latenz/NEXT_STEPS.md`). Reproduce what the log shows in a test with the same step sizes and times.
 
-`cargo test -p kritzel-desktop --test scroll_style` fails when a file gains a plain egui scroll area
+`cargo test -p kritzl-desktop --test scroll_style` fails when a file gains a plain egui scroll area
 (`tests/scroll_style_baseline.tsv` holds the ones that are left, mostly small popups); after converting old code, lower
 the record as the test message says.
 

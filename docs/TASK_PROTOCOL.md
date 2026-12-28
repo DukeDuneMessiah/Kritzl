@@ -1,20 +1,20 @@
-# Kritzel Tasks Protocol v1
+# Kritzl Tasks Protocol v1
 
-An open interface between Kritzel's focus timer and **any** to-do app. Kritzel is the client; your app is the server. You
-implement only what your app can do and announce it in `info`; Kritzel greys out the rest.
+An open interface between Kritzl's focus timer and **any** to-do app. Kritzl is the client; your app is the server. You
+implement only what your app can do and announce it in `info`; Kritzl greys out the rest.
 
-Client code: `kritzel-core/src/task_protocol.rs` (types, parsing, request bodies), `kritzel-desktop/src/tasks_host.rs`
-(HTTP in background threads). Pomodoro cycle: `kritzel-core/src/focus_cycle.rs`.
+Client code: `kritzl-core/src/task_protocol.rs` (types, parsing, request bodies), `kritzl-desktop/src/tasks_host.rs`
+(HTTP in background threads). Pomodoro cycle: `kritzl-core/src/focus_cycle.rs`.
 
 ## Connection
 
 The user enters the **server address** (`http://localhost:8080`, `https://todo.example.org`) and an optional **token** in
-the timer menu (Ribbon view: Lernen › Fokus-Timer; classic view: menu › "Fokus-Timer …"), entry "Timer-Einstellungen …". Kritzel appends `/kritzel/v1` to the address. Every request carries
+the timer menu (Ribbon view: Lernen › Fokus-Timer; classic view: menu › "Fokus-Timer …"), entry "Timer-Einstellungen …". Kritzl appends `/kritzel/v1` to the address. Every request carries
 `Authorization: Bearer <token>` (omitted when no token is set) and `Accept: application/json`. Bodies are JSON (UTF-8).
 Times are RFC 3339 in UTC (`2026-12-17T09:30:00Z`); dates are `YYYY-MM-DD`.
 
 Use `https://` for any server that is not on the same machine or network: the token travels in the `Authorization` header.
-The token stays on the device in a file only the owner can read, never in a notebook. Kritzel sends no notebook content:
+The token stays on the device in a file only the owner can read, never in a notebook. Kritzl sends no notebook content:
 only task ids and timer times.
 
 ## Endpoints
@@ -26,8 +26,8 @@ only task ids and timer times.
 | `GET /kritzel/v1/tags` | `tags` | tags |
 | `POST /kritzel/v1/tasks/{id}/complete` | `tasks`, `write` | tick a task off (only after the user confirms) |
 | `POST /kritzel/v1/timers` | `timers` | a focus or break phase starts; answer contains the entry `id` |
-| `PATCH /kritzel/v1/timers/{id}` | `timers` | the phase ended, or (with `timer_control`) the user paused or resumed in Kritzel |
-| `GET /kritzel/v1/timers/{id}` | `timers`, `timer_control` | Kritzel polls the `state` of the open entry every 5 seconds |
+| `PATCH /kritzel/v1/timers/{id}` | `timers` | the phase ended, or (with `timer_control`) the user paused or resumed in Kritzl |
+| `GET /kritzel/v1/timers/{id}` | `timers`, `timer_control` | Kritzl polls the `state` of the open entry every 5 seconds |
 | `GET /kritzel/v1/timers/current` | `timers`, `timer_current` | a timer already running in your app |
 
 ### `GET /info`
@@ -62,7 +62,7 @@ A bare array or `{"tasks": [...]}`:
 
 ### `POST /tasks/{id}/complete`
 
-Empty body; any 2xx answer means done. Kritzel offers this when a focus phase ends and asks the user first.
+Empty body; any 2xx answer means done. Kritzl offers this when a focus phase ends and asks the user first.
 
 ### `POST /timers`
 
@@ -87,19 +87,19 @@ phase including any pause; with "+5 Minuten" it can exceed `planned_secs`.
 With the capability `timer_control` the timer can be paused, resumed and stopped from your app, and the other way round.
 Every timer entry has a `state`: `running`, `paused` or `stopped` (`POST /timers` starts it as `running`).
 
-- **Kritzel → your app:** when the user pauses or resumes in Kritzel, it sends
+- **Kritzl → your app:** when the user pauses or resumes in Kritzl, it sends
   `PATCH /timers/{id}` with `{ "state": "paused", "updated_at": "2026-12-17T09:10:00Z" }` (or `"running"`).
-- **Your app → Kritzel:** while an entry is open, Kritzel asks `GET /timers/{id}` every 5 seconds and reads `state`.
+- **Your app → Kritzl:** while an entry is open, Kritzl asks `GET /timers/{id}` every 5 seconds and reads `state`.
   Answer with the entry as JSON, for example `{ "id": "e42", "state": "paused" }`. When `state` differs from what
-  Kritzel last reported, Kritzel follows it: `paused` pauses, `running` continues (or starts a waiting phase), `stopped`
+  Kritzl last reported, Kritzl follows it: `paused` pauses, `running` continues (or starts a waiting phase), `stopped`
   stops the timer. To pause the timer from your app, set `state` to `paused` on the open entry; to continue, set `running`.
-- Unknown or missing `state` values are ignored. A change reaches Kritzel after at most 5 seconds. Kritzel does not
+- Unknown or missing `state` values are ignored. A change reaches Kritzl after at most 5 seconds. Kritzl does not
   report back what it just took over from you, so there is no ping-pong.
 - State polling runs only while an entry is open.
 
 ### A timer started in your app (`timer_current`)
 
-With the capabilities `timers` and `timer_current` Kritzel picks up a timer that already runs in your app and shows it
+With the capabilities `timers` and `timer_current` Kritzl picks up a timer that already runs in your app and shows it
 like its own.
 
 ```json
@@ -109,27 +109,27 @@ like its own.
 
 - Answer `{}` when no timer runs.
 - `id` and `remaining_secs` are required. `state` is `running` (default) or `paused`; `kind` is `focus` (default) or
-  `break`. `task_title` is optional (without it Kritzel looks `task_id` up in the task list). Send the remaining time
+  `break`. `task_title` is optional (without it Kritzl looks `task_id` up in the task list). Send the remaining time
   yourself: your app knows its pauses.
-- Kritzel creates no second entry: it goes on with your `id` (end of the phase with `PATCH`, and with `timer_control`
-  pause, resume and stop in both directions; without it a stop in your app does not reach Kritzel).
-- Kritzel asks after its start, when the task menu opens, and every 15 seconds while it has no timer itself. A timer
-  started in Kritzel is not replaced. If your app was not reachable at the start, open the timer menu once.
+- Kritzl creates no second entry: it goes on with your `id` (end of the phase with `PATCH`, and with `timer_control`
+  pause, resume and stop in both directions; without it a stop in your app does not reach Kritzl).
+- Kritzl asks after its start, when the task menu opens, and every 15 seconds while it has no timer itself. A timer
+  started in Kritzl is not replaced. If your app was not reachable at the start, open the timer menu once.
 
 ## Rules for servers
 
-- Answer errors with a non-2xx status; Kritzel shows the status and keeps working with its local timer.
+- Answer errors with a non-2xx status; Kritzl shows the status and keeps working with its local timer.
 - Ignore unknown request fields; add new optional response fields freely. A new **required** field or a changed meaning
   needs `protocol: 2`.
-- Kritzel calls only in the background and rarely: when the task menu opens, and at phase start/end. With `timer_control` additionally every 5 seconds while a timer entry is open, with `timer_current` every 15 seconds while none is.
+- Kritzl calls only in the background and rarely: when the task menu opens, and at phase start/end. With `timer_control` additionally every 5 seconds while a timer entry is open, with `timer_current` every 15 seconds while none is.
 
 ## Built-in adapter: Todoist
 
 Todoist needs no server of yours. In the timer settings choose **Todoist** as the to-do service and paste your personal
-API token (Todoist › Settings › Integrations › Developer). Kritzel then talks to Todoist's REST API v1
-(`https://api.todoist.com/api/v1`, adapter in `kritzel-core/src/todoist.rs`) and maps it onto the same types:
+API token (Todoist › Settings › Integrations › Developer). Kritzl then talks to Todoist's REST API v1
+(`https://api.todoist.com/api/v1`, adapter in `kritzl-core/src/todoist.rs`) and maps it onto the same types:
 
-| Kritzel | Todoist |
+| Kritzl | Todoist |
 |---|---|
 | tasks | `GET /tasks/filter?query=today | overdue | no date` (nearest due date first, at most 1000 tasks) |
 | `title`, `due`, `tags` | `content`, `due.date`, `labels` |
@@ -151,4 +151,4 @@ curl -X POST http://localhost:8080/kritzel/v1/timers -H "Content-Type: applicati
 ## Limits
 
 - Not available in the browser version (no direct network access; the browser also enforces CORS).
-- No push from the server; Kritzel pulls (a change from your app reaches the timer within 5 seconds).
+- No push from the server; Kritzl pulls (a change from your app reaches the timer within 5 seconds).

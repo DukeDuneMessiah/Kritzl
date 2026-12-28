@@ -1,7 +1,7 @@
 # Import and export of other apps' formats
 
-Kritzel reads and writes other note apps' files through one small framework in the core,
-`kritzel-core/src/interchange/`. Each format lives in its own module and is registered with one line. The archive, the
+Kritzl reads and writes other note apps' files through one small framework in the core,
+`kritzl-core/src/interchange/`. Each format lives in its own module and is registered with one line. The archive, the
 data model and the UI stay unchanged: a new format appears automatically in every import menu, in the file picker, and in
 the "Exportieren als …" (export as) dialog.
 
@@ -13,7 +13,7 @@ the "Exportieren als …" (export as) dialog.
 | Excalidraw, Obsidian Excalidraw | `.excalidraw`, `.excalidraw.md`, `.excalidraw.json` | yes | yes (`.excalidraw`) | `interchange/excalidraw/` | `excalidraw` |
 | SVG | `.svg` | no | yes, one file per page | `interchange/svg/` | `svg` |
 | InkML (W3C) | `.inkml` | yes | yes | `interchange/inkml/` | `inkml` |
-| PNG | `.png` | no | yes, one picture per page, drawn by the app as on screen (not in the browser) | `kritzel-desktop`: `pdf_export.rs` (`png`), listed by `export_as_dialog.rs` | – |
+| PNG | `.png` | no | yes, one picture per page, drawn by the app as on screen (not in the browser) | `kritzl-desktop`: `pdf_export.rs` (`png`), listed by `export_as_dialog.rs` | – |
 | Goodnotes | `.goodnotes`, folders | yes: PDF pages and paper templates, pen and highlighter ink with widths, shapes with fill, pictures, text boxes, infinite boards as endless pages, page order and deleted/erased content; whole folder trees in the OneNote dialog (`folder_import.rs`, `Kind::Goodnotes`). Not yet: comments, template colors | no | `interchange/notebook_archive/` (format notes in `mod.rs`) | `goodnotes` |
 | PDF, incl. editable exports of Goodnotes, Firefox, Edge, Acrobat | `.pdf`, folders | yes ("PDF öffnen": handwriting from `/Ink` annotations, notes as comments, `/FreeText` as editable text boxes); whole folder trees via "PDF-Ordner importieren" (`folder_import.rs`, `Kind::Pdf`) | own dialog "Als PDF exportieren" (`pdf_export`) | `interchange/pdf.rs` (adapter around `assets::pdf_notebook`) | `pdf` |
 | OneNote | `.one`, `.onetoc2`, folders | yes, own dialog (`folder_import.rs`) | no | `sectioned_notebook/` | `onenote` |
@@ -32,19 +32,19 @@ are never committed; tests use small files we make ourselves.
 | SVG | `.svg` | import | e.g. the page-by-page SVG export of Xournal++; vector paths as strokes/shapes |
 
 The import menus list Rnote, Saber, Supernote, Notability and reMarkable greyed out ("Kommt bald"; `PLANNED` in
-`kritzel-desktop/src/library.rs`).
+`kritzl-desktop/src/library.rs`).
 
 ## Adding a format
 
-1. **Create a module** `kritzel-core/src/interchange/<format>/` (or a single `<format>.rs`). Put a mapping table in the
-   module comment (see `xournal/mod.rs`): which foreign element becomes what in Kritzel, and what is lost.
+1. **Create a module** `kritzl-core/src/interchange/<format>/` (or a single `<format>.rs`). Put a mapping table in the
+   module comment (see `xournal/mod.rs`): which foreign element becomes what in Kritzl, and what is lost.
 2. **Describe it** with a `static FormatInfo` (stable `id`, proper `name`, lowercase `extensions` with the written one
    first, German `hint`).
 3. **Implement `Importer`** (`interchange/format.rs`):
    - `sniff(name, bytes)` returns a `Confidence`. Check magic bytes, not just the extension, so detection works for
      dropped or renamed files and for formats that share an extension.
    - `import(input, context)` builds the notebook only through `builder::NotebookBuilder`: `paper_page`,
-     `endless_page`, `pdf_source` + `pdf_page`, `stroke` (give per-point widths; the builder picks the Kritzel pen and
+     `endless_page`, `pdf_source` + `pdf_page`, `stroke` (give per-point widths; the builder picks the Kritzl pen and
      pressure), `text`, `image`, and `element` for anything else. Report conversions and losses with
      `builder.report().note(…)` (German, one complete sentence).
    - Files referenced from outside the file (background PDFs, images) come through `input.companions`. The browser and
@@ -59,14 +59,14 @@ The import menus list Rnote, Saber, Supernote, Notability and reMarkable greyed 
    - `export` calls `flatten::flatten`, which applies those choices once for all formats (shapes → strokes, charts →
      strokes, endless pages → pages per print frame, …), and writes the `FlatNotebook`. Extra files (e.g. a
      background PDF) go into `Exported::files` with a suffix; the UI writes them next to the main file.
-5. **Register it** in `interchange/mod.rs` (`importers()` / `exporters()`) behind a feature in `kritzel-core/Cargo.toml`,
-   and enable the feature in `kritzel-desktop/Cargo.toml`. If it was in the greyed-out list `PLANNED`
-   (`kritzel-desktop/src/library.rs`), remove it there. If the format usually comes as whole folder trees (as Goodnotes
-   exports do), add a `Kind` to the folder dialog (`kritzel-desktop/src/folder_import.rs`): file type, texts and the
+5. **Register it** in `interchange/mod.rs` (`importers()` / `exporters()`) behind a feature in `kritzl-core/Cargo.toml`,
+   and enable the feature in `kritzl-desktop/Cargo.toml`. If it was in the greyed-out list `PLANNED`
+   (`kritzl-desktop/src/library.rs`), remove it there. If the format usually comes as whole folder trees (as Goodnotes
+   exports do), add a `Kind` to the folder dialog (`kritzl-desktop/src/folder_import.rs`): file type, texts and the
    importer id are all it needs.
 6. **Test it** in `<format>/tests.rs`: a small synthetic sample, import, the export → import round trip, `sniff`. Add an
    example under `claude/beispiele/` (generator as an `#[ignore]` test).
-7. **Translate** every new German string (hint, notes, errors) in `kritzel-desktop/i18n/en.tsv`.
+7. **Translate** every new German string (hint, notes, errors) in `kritzl-desktop/i18n/en.tsv`.
 
 Rules:
 
@@ -78,9 +78,9 @@ Rules:
 
 ## Xournal++ (`.xopp`, `.xoj`)
 
-Gzip-compressed XML (sometimes uncompressed, or a ZIP container in recent versions), in page points like Kritzel.
+Gzip-compressed XML (sometimes uncompressed, or a ZIP container in recent versions), in page points like Kritzl.
 
-| Xournal++ | Kritzel import | Kritzel export |
+| Xournal++ | Kritzl import | Kritzl export |
 |---|---|---|
 | page size | paper page of the same size | page size; endless pages: one page per print frame, otherwise one around the content (36 pt margin) |
 | background `solid`, style plain / lined, ruled / graph / dotted / isodotted, isograph / staves | BLANK / LINED / GRID / DOTS / ISOMETRIC / MUSIC with paper color | the closest style; Cornell, legal, checklist, handwriting lines → lined; squared, mm paper → graph; guitar tab → staves |
@@ -103,9 +103,9 @@ a PDF it shows everything, but nothing is editable; import the `.xopp`.
 ## Goodnotes (`.goodnotes`)
 
 Undocumented ZIP with protobuf records, read from real exports (schema 26, 2026); the format notes are in
-`kritzel-core/src/interchange/notebook_archive/mod.rs`. Coordinates are in units of 1/132 inch (points × 11/6).
+`kritzl-core/src/interchange/notebook_archive/mod.rs`. Coordinates are in units of 1/132 inch (points × 11/6).
 
-| Goodnotes | Kritzel |
+| Goodnotes | Kritzl |
 |---|---|
 | page with PDF background (imported documents, also the paper templates, which are PDFs) | PDF page; one PDF is stored once |
 | page order (fractional keys), deleted pages, erased elements (they stay in the file) | order kept, deleted and erased left out |
@@ -124,10 +124,10 @@ structure, Goodnotes' PDF copies in the same folders are left alone.
 ## PDF (`.pdf`)
 
 "PDF öffnen" (and "PDF-Ordner importieren" for folder trees) turns a PDF into a notebook with its pages as background
-(`assets::pdf_notebook`). Annotations that Kritzel can edit leave the background PDF in an appended update, so nothing
+(`assets::pdf_notebook`). Annotations that Kritzl can edit leave the background PDF in an appended update, so nothing
 is drawn twice:
 
-| PDF annotation | Kritzel |
+| PDF annotation | Kritzl |
 |---|---|
 | `/Ink` (Goodnotes, Acrobat, PDFium, Firefox, Edge) | stroke; highlighter if transparent (`/CA` below 0.9 on the annotation or in its appearance), named `/IT /InkHighlight` (pdf.js, Edge) or drawn with `/BM /Multiply` (Firefox draws it opaque) |
 | `/FreeText` (Goodnotes text box, Firefox, Edge typewriter) | text box at its place with box width, color and size; the size comes from the appearance as drawn (Goodnotes writes its own units into `/DA`), otherwise from `/DA`; rich text (`/RC`) as plain text |
@@ -154,7 +154,7 @@ Files edited in several programs (Firefox, then Edge on top) arrive with all ann
 JSON scene on one unbounded canvas in CSS pixels; one scene pixel becomes one page point. Obsidian notes keep the scene
 in a "```compressed-json" block (LZ-String, `excalidraw/lz.rs`) or a plain "```json" block.
 
-| Excalidraw | Kritzel import | Kritzel export |
+| Excalidraw | Kritzl import | Kritzl export |
 |---|---|---|
 | scene | one endless page; `viewBackgroundColor` → paper color, grid on → grid paper | paper pages one below the other, each a frame "Seite n" with a locked sheet in its paper color (marked in `customData`, so a re-import skips it); an endless page keeps its coordinates |
 | `freedraw` with `pressures` | stroke; width `strokeWidth · 4.25 · (0.4 + 1.2 · pressure)`, like Excalidraw's outline | `freedraw` with pressures from the widths; highlighter as a translucent stroke |
@@ -174,7 +174,7 @@ in a "```compressed-json" block (LZ-String, `excalidraw/lz.rs`) or a plain "```j
 One file per page: the first under the chosen name, the others `<name>-2.svg`, … Sizes in `pt`, so the page prints at
 its real size.
 
-| Kritzel | SVG |
+| Kritzl | SVG |
 |---|---|
 | paper page | page size, the paper color as a rectangle, the template's lines and dots (`paper::pattern`, also the older lined, grid and dot paper) |
 | endless page | one file per print frame, or one around the content (36 pt margin) |
@@ -188,7 +188,7 @@ its real size.
 
 The W3C handwriting format: traces with channels, brushes, groups; no pages, text or pictures.
 
-| InkML | Kritzel import | Kritzel export |
+| InkML | Kritzl import | Kritzl export |
 |---|---|---|
 | `trace` with X, Y and force F | stroke; force scales the brush width per point | X, Y in mm and F = width / brush width |
 | values `!`, `'`, `"` (explicit, first and second differences, per channel until changed), numbers separated by signs | decoded | explicit values |
