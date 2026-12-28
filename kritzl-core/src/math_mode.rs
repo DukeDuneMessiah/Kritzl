@@ -20,6 +20,14 @@ const BAR_MAX_ADJ: f32 = 10.0; // the same when the writing sits right at the st
 const MIN_ROOT_H: f32 = 4.0;
 const OVERBAR_JITTER: f32 = 0.15; // share of the overbar's jitter that is kept
 const OVERBAR_BOW_MAX: f32 = 0.03; // largest arc of the overbar relative to its length
+/// Share of its height a stroke must reach on both sides of a horizontal stroke to count as cutting through it.
+const CROSS_SHARE: f32 = 0.25;
+/// The same as a floor in page points, so jitter at the line is never a cut.
+const CROSS_MIN: f32 = 2.0;
+/// A flat stroke beside a fraction bar and at most this far from its height is an operator (=, -), not its writing.
+const BESIDE_AXIS: f32 = 10.0;
+/// Share of the height of a root that writing must start above its baseline to belong under it.
+const ROOT_LINE: f32 = 0.2;
 /// Largest extent (page points) of an i/j dot.
 const TINY_DOT: f32 = 4.0;
 const UL_MIN_GAP: f32 = 1.5; // minimum distance between the two lines
@@ -438,9 +446,23 @@ fn fit_bar(
 ) -> Option<[f32; 3]> {
     let len = bar[1] - bar[0];
     let y = bar[2];
+    // A stroke that other writing runs through is part of a sign (*, ≠, +), not a fraction bar.
+    if check_over && crossed(bar, ink, self_id) {
+        return None;
+    }
     let gap = 60f32.min(22f32.max(0.6 * len));
-    let ups = side_clusters(bar[0], bar[1], y, ink, self_id, true, gap);
-    let dns = side_clusters(bar[0], bar[1], y, ink, self_id, false, gap);
+    // Writing that lies completely beside the stroke does not lengthen it: a label, a term or the next fraction on
+    // the same line are no numerator. A bar grows only with what is written over or under it afterwards (`must`).
+    let keep = |c: &Ink| {
+        let under = c.r >= bar[0] && c.l <= bar[1];
+        let operator = c.b - c.t <= 3.5 && (c.cy() - y).abs() <= BESIDE_AXIS;
+        if operator || (c.t < y - CROSS_MIN && c.b > y + CROSS_MIN) {
+            return c.cx() >= bar[0] && c.cx() <= bar[1];
+        }
+        under || (c.id == must.id && must.id != self_id)
+    };
+    let ups = side_clusters(bar[0], bar[1], y, ink, self_id, true, gap, &keep);
+    let dns = side_clusters(bar[0], bar[1], y, ink, self_id, false, gap, &keep);
     if ups.is_empty() || dns.is_empty() {
         return None;
     }
@@ -484,8 +506,35 @@ fn fit_bar(
     Some([x1 - pad, y, x2 + pad])
 }
 
+/// Does another stroke cut through the horizontal stroke `bar` (x left, x right, y)? Only a real cut counts: the other
+/// stroke must reach a good part of its height (at least [`CROSS_SHARE`]) both above and below, so a descender or a
+/// stem that merely touches the line does not.
+fn crossed(bar: &[f32], ink: &[Ink], self_id: &str) -> bool {
+    let (x1, x2, y) = (bar[0], bar[1], bar[2]);
+    ink.iter().any(|c| {
+        if c.id == self_id || c.r < x1 || c.l > x2 {
+            return false;
+        }
+        let reach = CROSS_MIN.max(CROSS_SHARE * (c.b - c.t));
+        if c.t > y - reach || c.b < y + reach {
+            return false;
+        }
+        // Where a segment passes the height `y`, it must do so within the stroke. A sample lying exactly on the
+        // line counts too.
+        c.pts.as_chunks::<3>().0.windows(2).any(|w| {
+            let (a, b) = (w[0], w[1]);
+            if (a[1] - y) * (b[1] - y) > 0.0 || a[1] == b[1] {
+                return false;
+            }
+            let x = a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            x >= x1 && x <= x2
+        })
+    })
+}
+
 /// Writing on one side of the stroke: only the directly adjacent line, split into connected groups.
 /// Each group: x left, x right, distance to the stroke, line height.
+#[allow(clippy::too_many_arguments)]
 fn side_clusters(
     bx1: f32,
     bx2: f32,
@@ -494,6 +543,7 @@ fn side_clusters(
     self_id: &str,
     above: bool,
     gap: f32,
+    keep: &dyn Fn(&Ink) -> bool,
 ) -> Vec<[f32; 4]> {
     // A "j" (or "i") next to the fraction: the dot sits in the numerator line, the stem starts at the fraction bar and
     // reaches into the denominator line (bug list 2026-11-12). Neither belongs to the numerator or denominator.
@@ -532,7 +582,7 @@ fn side_clusters(
         if c.b - c.t <= 3.5 && (c.cy() - y).abs() <= ON_AXIS && c.r - c.l >= 5.0 {
             return false;
         }
-        if j_part(c) {
+        if j_part(c) || !keep(c) {
             return false;
         }
         if above {
@@ -648,7 +698,7 @@ fn side(
     above: bool,
     gap: f32,
 ) -> Option<[f32; 4]> {
-    let cs = side_clusters(bx1, bx2, y, ink, self_id, above, gap);
+    let cs = side_clusters(bx1, bx2, y, ink, self_id, above, gap, &|_| true);
     let first = cs.first()?;
     let l = cs.iter().map(|c| c[0]).fold(f32::MAX, f32::min);
     let r = cs.iter().map(|c| c[1]).fold(-f32::MAX, f32::max);
@@ -1071,6 +1121,9 @@ fn radicand<'a>(
         .filter(|c| !skipped(c))
         .filter(|c| c.l >= tx - 0.15 * h && c.cx() <= end_x + 0.1 * h)
         .filter(|c| c.cy() >= top - 0.1 * h && c.cy() <= base + 0.25 * h)
+        // Writing that starts at the baseline or below is the next line: taking it in would make the root taller,
+        // which lets it reach the line after that.
+        .filter(|c| c.t <= base - ROOT_LINE * h)
         .collect()
 }
 
@@ -2216,6 +2269,104 @@ mod tests {
         let lone = bar("l", 105., 478., 263., &mut rnd);
         let (p, note) = process(&lone, std::slice::from_ref(&lone), &[], &[], &none());
         assert!(p.is_none() && note.unwrap().contains("weder oben noch unten"));
+    }
+
+    /// A straight stroke from `a` to `b`.
+    fn segment(id: &str, a: (f32, f32), b: (f32, f32)) -> Ink {
+        let pts = (0..=10)
+            .flat_map(|i| {
+                let t = i as f32 / 10.0;
+                [a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1), 0.5]
+            })
+            .collect();
+        Ink::new(id, pts)
+    }
+
+    #[test]
+    fn writing_beside_a_drawn_fraction_bar_does_not_lengthen_it() {
+        let bar = segment("bar", (100.0, 100.0), (120.0, 100.0));
+        let ink = [
+            // a label like "b)" left of the fraction, and a term on the same line
+            segment("label", (82.0, 80.0), (86.0, 96.0)),
+            segment("term", (92.0, 88.0), (96.0, 97.0)),
+            segment("num", (104.0, 82.0), (116.0, 97.0)),
+            segment("den", (104.0, 104.0), (116.0, 118.0)),
+            bar.clone(),
+        ];
+        let (plan, _) = process(&bar, &ink, &[], &[], &none());
+        let out = &plan.expect("a bar").outs[0].pts;
+        assert!(out[0] > 96.0 && out[2] < 125.0, "{out:?}");
+    }
+
+    #[test]
+    fn an_equals_sign_written_after_a_fraction_does_not_lengthen_its_bar() {
+        let line = segment("bar", (97.0, 100.0), (123.0, 100.0));
+        let bars = [BarRef {
+            id: "bar".into(),
+            x1: 97.0,
+            x2: 123.0,
+            y: 100.0,
+        }];
+        let upper = segment("upper", (128.0, 97.0), (133.0, 97.0));
+        let lower = segment("lower", (128.0, 102.0), (133.0, 102.0));
+        let mut ink = vec![
+            segment("num", (104.0, 82.0), (116.0, 97.0)),
+            segment("den", (104.0, 104.0), (116.0, 118.0)),
+            line,
+        ];
+        for s in [upper, lower] {
+            ink.push(s.clone());
+            let (plan, _) = process(&s, &ink, &bars, &[], &none());
+            // The two strokes may become a clean equals sign; the bar itself is left as it is.
+            let outs = plan.map(|p| p.outs).unwrap_or_default();
+            assert!(
+                outs.iter().all(|o| o.replaces.as_deref() != Some("bar")),
+                "{outs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_root_does_not_take_in_the_next_line() {
+        // Sign from x = 100 with its top at 100 and baseline at 130; "tan" of the next line starts just above it.
+        let inside = segment("inside", (110.0, 108.0), (118.0, 126.0));
+        let below = segment("below", (125.0, 127.0), (133.0, 142.0));
+        let ink = [inside, below];
+        let rad = radicand(100.0, 100.0, 130.0, 160.0, &ink, None, None);
+        let ids: Vec<&str> = rad.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["inside"]);
+    }
+
+    #[test]
+    fn a_stroke_that_other_writing_cuts_through_is_no_fraction_bar() {
+        let line = |id: &str, a: (f32, f32), b: (f32, f32)| {
+            let pts = (0..=10)
+                .flat_map(|i| {
+                    let t = i as f32 / 10.0;
+                    [a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1), 0.5]
+                })
+                .collect();
+            Ink::new(id, pts)
+        };
+        let bar = line("bar", (100.0, 100.0), (140.0, 100.0));
+        let up = line("up", (115.0, 80.0), (125.0, 95.0));
+        let down = line("down", (115.0, 105.0), (125.0, 120.0));
+        let ink = [up.clone(), down.clone(), bar.clone()];
+        let (plan, _) = process(&bar, &ink, &[], &[], &none());
+        assert!(
+            plan.is_some(),
+            "premise: with writing on both sides it is a bar"
+        );
+        // The slash of "≠" or the arms of "*" run through the stroke.
+        let slash = line("slash", (108.0, 115.0), (132.0, 85.0));
+        let ink = [up.clone(), down.clone(), slash, bar.clone()];
+        let (plan, _) = process(&bar, &ink, &[], &[], &none());
+        assert!(plan.is_none(), "a crossed stroke stays ink");
+        // A stem that starts on the line only touches it.
+        let stem = line("stem", (135.0, 99.0), (135.0, 120.0));
+        let ink = [up, down, stem, bar.clone()];
+        let (plan, _) = process(&bar, &ink, &[], &[], &none());
+        assert!(plan.is_some(), "touching is not cutting");
     }
 
     #[test]
