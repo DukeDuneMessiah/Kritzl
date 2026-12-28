@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Collects the German interface texts of kritzel-desktop and kritzel-core (string literals outside of tests and
-debug output) and lists those that a catalog kritzel-desktop/i18n/<lang>.tsv does not translate yet.
+"""Collects the German interface texts of kritzl-desktop and kritzl-core (string literals outside of tests and
+debug output) and lists those that a catalog kritzl-desktop/i18n/<lang>.tsv does not translate yet.
 
     python3 -I tools/i18n/extract.py              # missing in en.tsv (one per line, escaped like the catalog)
     python3 -I tools/i18n/extract.py --lang fr    # missing in fr.tsv (those fall back to English in the app)
@@ -9,7 +9,7 @@ debug output) and lists those that a catalog kritzel-desktop/i18n/<lang>.tsv doe
     python3 -I tools/i18n/extract.py --plural-hacks  # catalog texts that still write "Heft(e)" instead of plural()
 
 format! strings become templates: every placeholder is written as {}. Calls of i18n::plural(n, "one", "other")
-become the key "plural:one|other". How to add a language: kritzel-desktop/i18n/README.md.
+become the key "plural:one|other". How to add a language: kritzl-desktop/i18n/README.md.
 """
 import glob, os, re, sys
 
@@ -19,7 +19,7 @@ NOISE_CALLS = re.compile(r"(eprintln!|println!|panic!|\.expect\(|unreachable!|as
 GERMAN = re.compile(r"[äöüÄÖÜß]|\bz\. ?B\.|\b(der|die|das|und|oder|nicht|kein|keine|ein|eine|einen|mit|für|auf|aus|im|in|ist|sind|wird|werden|zu|zum|zur|von|vom|bei|nach|vor|über|unter|bitte|noch|schon|als|wie|alle|alles|neu|neue|Seite|Seiten|Heft|Hefte|Stift|Datei|Bild|Ordner|Text|Abbrechen|Öffnen|Speichern|Löschen|Einfügen|Kopieren|Rückgängig|Wiederholen|Hell|Dunkel|Aus|Ein|Ganz|Hälfte|Endlos|Fläche|Rahmen|Formen|Lineal|Kommentar|Lernen|Zeichnen|Lasso|Radierer|Farbe|Farben|Papier|Vorlage|Tabelle|Diagramm|Ansicht|Ablage|Sicherung|Hilfe|Allgemein|Tasten|Schreiben|Fach|Fächer|Bibliothek|Favoriten|Notiz|Notizen|Klebeband|Abdecken|Aufgabe|Lösung|Zurück|Weiter|Fertig|Schliessen|Teilen|Exportieren|Importieren|Leer|Liniert|Kariert|Gepunktet|Füller|Kugelschreiber|Bleistift|Textmarker|Pinsel|Kalligrafie|Buntstift|Linie|Pfeil|Doppelpfeil|Rechteck|Ellipse|Dreieck|Raute|Stern|Mathe|Einrasten|Hand|Vollansicht|Suche|Suchen|Kopf|Gross|Klein|Breite|Höhe|Grösse|Hoch|Quer|Originalgrösse|Monat|Umsatz|Kosten|Reihe|Gitter|Kein|Grob|Fein|Achsen|Punkte|Säulen|Kreis|Name|Titel|Wochen?|heute|gestern)\b", re.I)
 # Single capitalized words that are no UI text (HTTP headers, systems, fonts, ids, same in English).
 NOT_UI = set("""Aa Accept Android Arrow Auto Authorization Cloud Content-Range Content-Type Depth Destination Deutsch
-Diamond English Finger Format Games Hack If-Match Inter Kritzel Line Link Linux Nextcloud Overwrite Palette Pixel Px
+Diamond English Finger Format Games Hack If-Match Inter Kritzl Line Link Linux Nextcloud Overwrite Palette Pixel Px
 Rect Star Touch Triangle Version Windows Markierung Strich Standardfamilie Relationship Id Target Calibri Credentials
 Accounts Folders Multifolders Columns Test Legal Letter Set Marker Integral Orange Mint Cornell Neon Dests Names Kids
 Outlines First Dest Title Next Annots Subtype Helvetica Helvetica-Bold Helvetica-Oblique Helvetica-BoldOblique""".split())
@@ -76,7 +76,7 @@ def escape(s):
 def texts():
     found = []
     seen = set()
-    for crate in ("kritzel-desktop/src", "kritzel-core/src"):
+    for crate in ("kritzl-desktop/src", "kritzl-core/src"):
         for path in sorted(glob.glob(os.path.join(ROOT, crate, "**/*.rs"), recursive=True)):
             if SKIP.search(path) or "/vendor/" in path or "/tests/" in path:
                 continue
@@ -124,7 +124,7 @@ def language():
     return "en"
 
 def catalog():
-    path = os.path.join(ROOT, "kritzel-desktop/i18n", language() + ".tsv")
+    path = os.path.join(ROOT, "kritzl-desktop/i18n", language() + ".tsv")
     if not os.path.exists(path):
         return {}
     have = {}

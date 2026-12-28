@@ -30,7 +30,7 @@ empty test notebooks. Finished strokes and thumbnails now live in textures (`ren
 (The trace files are local-only, not published.) The earlier statement "the frame rate is no longer the bottleneck" in the
 addendum further down was wrong.
 
-**New prediction** (`kritzel-core/src/predict.rs`, training `vorhersage_training.py`): four speed ranges, 24 points of history,
+**New prediction** (`kritzl-core/src/predict.rs`, training `vorhersage_training.py`): four speed ranges, 24 points of history,
 learns while drawing, no temporal smoothing and no damping any more. The smoothing and the assumption of pixel-rasterized
 positions had roughly doubled the error; winit delivers himetric, i.e. more precise than a pixel. The "prediction model" table
 further down is outdated.
@@ -60,12 +60,12 @@ needed has not been measured.
    stroke, length and speed of the last strokes. Adapt prediction time and model to these, not just to speed.
    **Online learning stays and should become stronger.** `predict.rs` already learns while drawing (memory about 5 s); the table
    above only measures the state without this learning. Observation in OneNote: with many small, fast strokes, the first stroke
-   overshoots, the second one no longer does. Kritzel should be able to do exactly that too, i.e. learn from the last strokes
+   overshoots, the second one no longer does. Kritzl should be able to do exactly that too, i.e. learn from the last strokes
    which kind of stroke is likely to come next. Principle: collect as much data and as many features as possible.
 3. **Retrain.** `stift-aufnahme100f` (a lot of medium speed) is not yet in `predict_prior.bin`. With
    `vorhersage_training.py --pruefen --schreiben`; hold back one recording as a test set.
 4. **Measure the remaining lag.** `windows_stift_vergleich.py` compares the raw pen report and `WM_POINTER` and draws both via
-   GDI. It has **never run yet**. If the raw report is ahead, it belongs directly in Kritzel.
+   GDI. It has **never run yet**. If the raw report is ahead, it belongs directly in Kritzl.
 5. **Delegated Ink**, see below: would be the real path to less prediction.
 
 ## Earlier state
@@ -79,7 +79,7 @@ needed has not been measured.
 - The app's pen point and egui's hover point are identical in every frame (distance 0). The pointer that "runs away" from the
   stroke is the Windows system pointer, which is drawn outside the app.
 - Earlier entries on the "frame rate" in `WINDOWS_FINDINGS.md` should be reread in the light of this finding.
-- The learning predictor (`kritzel-core/src/predict.rs`) is clearly better than the physics variant on the test set of the test
+- The learning predictor (`kritzl-core/src/predict.rs`) is clearly better than the physics variant on the test set of the test
   bench (`examples/predict_lab.rs`). In the app it has not yet been confirmed on the pen.
 
 ## Open, by priority
@@ -99,7 +99,7 @@ needed has not been measured.
    5/10/15 ms). On the test bench, flicker drops clearly without rasterization (`LAB_NOQUANT=1`).
 5. **More training data and a separate test set.** Recordings with `windows_stift_mitschnitt.py --dauer 100 --label ...`, with
    as many different hands, speeds and handwriting as possible. Regenerate the shipped weights (`predict_prior.rs`) with every
-   new recording using `predict_lab -- ... --export kritzel-core/src/predict_prior.rs` and note the test numbers from the
+   new recording using `predict_lab -- ... --export kritzl-core/src/predict_prior.rs` and note the test numbers from the
    separate run.
 6. **Cost per stroke.** Frame time grows with the number of strokes (100 strokes 3.8 ms, 400 strokes 17 ms, before point
    reduction; afterwards 1.6 and 6.1 ms). Further steps: draw only visible strokes, put the static page into a texture.
@@ -107,12 +107,12 @@ needed has not been measured.
 
 ## Measurement tools
 
-- `KRITZEL_TRACE=file.csv`: one line per frame (time, frame time, points, pen/hover position, editor time, frame interval,
+- `KRITZL_TRACE=file.csv`: one line per frame (time, frame time, points, pen/hover position, editor time, frame interval,
   and the scroll state: view offset, notebook position `doc_y`, wheel events, touchpad/notch movement, `motion`, momentum
   speed, time step). On Windows also `file.wheel.csv`: one line per `WM_MOUSEWHEEL` message on the same clock (arrival,
   time in the queue, raw delta), to tell uneven input, slow frames and momentum tuning apart when scrolling hitches.
-- `KRITZEL_PREDICT_MS=0`: prediction off. `KRITZEL_BUSY=1`: redraw continuously (only useful with a visible window).
-- `WGPU_POWER_PREF=low|high`, `--vsync` / `--mailbox` / `--no-vsync`, `KRITZEL_PRESENT`. The default everywhere is without frame
+- `KRITZL_PREDICT_MS=0`: prediction off. `KRITZL_BUSY=1`: redraw continuously (only useful with a visible window).
+- `WGPU_POWER_PREF=low|high`, `--vsync` / `--mailbox` / `--no-vsync`, `KRITZL_PRESENT`. The default everywhere is without frame
   synchronization; the Windows default "Vsync" of 2026-11-09 was reverted on 2026-11-10 (the stroke lagged), see
   [performance rules](PERFORMANCE_RULES.md). Against black frames in fullscreen: setting "Bildwechsel" (frame flip) →
   "Ohne Reissen" (without tearing).

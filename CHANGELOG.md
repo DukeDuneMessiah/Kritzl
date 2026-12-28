@@ -3,6 +3,30 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## v0.8.1
+
+### New name
+
+- **Kritzel is now Kritzl**, in the app, the downloads and the project. Your notebooks, settings and sign-ins stay: notebooks
+  still end in `.kritzel`, and existing folders on your device and in your cloud keep their names. The Windows
+  installer updates the existing app and replaces its shortcuts.
+- **Linux:** the program is now called `kritzl-desktop`. If you start it from your own shortcut or script (for example
+  `kritzel-desktop --screen-clip`), change the name there.
+- **Linux app ID:** it is now `org.kritzl.Kritzl`. If you made KWin window rules for Kritzl (tearing, Adaptive Sync), change
+  the ID there or run `tools/ink/kde_tearing.sh` or `tools/ink/kde_vrr.sh` again.
+- **Flatpak:** because of the new ID this version installs as a new app beside the old one. It takes over your settings on the
+  first start; after that you can remove the old one with `flatpak uninstall io.github.DukeDuneMessiah.Kritzel`.
+
+### New
+
+- **Any color for a selection:** white and "Weitere Farben …" (more colors) with a color mixer for selected strokes, shapes and text boxes.
+- **Focus timer:** the menu is in the classic view too, and Kritzl picks up a timer that already runs in your to-do app.
+
+### Improved
+
+- **Full view beside a document:** the bar sits in the middle of the notebook half instead of the whole window.
+- **Teaching math signs:** undoing a wrongly recognized sign teaches Kritzl what it was not.
+
 ## v0.8.0
 
 ### New
@@ -11,13 +35,13 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   PDF or a quick note, and below that connecting a cloud or linking a folder you already have.
 - **Formulas belong to the drawing:** the formulas of a coordinate system stand beside it on the page, handwritten or in
   print, instead of in a window. Move and resize them, tap them to change a number, or write on them with the pen.
-- **Draw a wave, get the picture you need:** sketch a wave or impulses on empty paper, and Kritzel offers the matching
+- **Draw a wave, get the picture you need:** sketch a wave or impulses on empty paper, and Kritzl offers the matching
   coordinate systems in one strip.
 - **Solutions step by step:** transforms and integrals can write their steps beside the result.
 - **More for signals and control engineering:** convolution and correlation, Fourier series, sampling with aliasing,
   root locus, gain and phase margin in Bode plots, H(z) = Y/X, phasors, and measuring brackets for durations. Linked
   charts follow when you change the original.
-- **Areas you hatch by hand:** scribble below a curve and Kritzel fills the area and writes its integral in the same
+- **Areas you hatch by hand:** scribble below a curve and Kritzl fills the area and writes its integral in the same
   color and with the same letter. The integral, its limits and its integrand can be changed afterwards.
 - **Statistics:** a line of best fit through points you draw, with means, slope, intercept and correlation, and
   probabilities below a normal curve.
@@ -25,7 +49,7 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### Improved
 
-- **Library header:** one row instead of three. The name no longer appears twice, neither with Kritzel's own window
+- **Library header:** one row instead of three. The name no longer appears twice, neither with Kritzl's own window
   frame nor with that of the system. "New" and "Quick note" are in the filter row instead of floating over the page.
 - **Cloud sign-in:** the window stays in place when you switch between Nextcloud and OneDrive and explains each step.
   A subject from Nextcloud is now set up within "Subjects and storages", without a second window.
@@ -62,7 +86,7 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **Teach your handwriting** (Math › Teach signs): write a few examples of a root, integral or other math sign the
   way you write it, and math mode and Draw and Hold recognize it from then on. Counter-examples keep a stroke ink.
 - **Focus timer with Pomodoro rounds** (Study): focus, short and long breaks, optional auto-start. It can take its
-  tasks from Todoist or from your own to-do app through the open Kritzel Tasks Protocol, uses a task's estimate
+  tasks from Todoist or from your own to-do app through the open Kritzl Tasks Protocol, uses a task's estimate
   as the focus length, and ticks the task off when you say so. The to-do app can pause, resume and stop it.
 - **Paper and endless pages in one notebook:** add a paper page to an endless notebook or an endless page to a
   paper notebook, in the whole Ribbon view.
@@ -127,7 +151,7 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **Put the words on one line:** "Straighten handwriting" can now also move each word onto a common baseline.
 - **Laser pointer colors** in the classic tool row and in Settings › Laser pointer.
 - **Linux packages:** an AppImage and a Flatpak bundle come with each release, and there are AUR packages
-  (`kritzel`, `kritzel-git`). Inside the Flatpak, the stroke follows the pen slightly later than in the other
+  (`kritzl`, `kritzl-git`). Inside the Flatpak, the stroke follows the pen slightly later than in the other
   packages; Settings says so.
 
 ### Improved
@@ -164,7 +188,7 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   white bar, and it no longer covers the folder paths.
 - **Folder paths under "Recently opened"** no longer run into each other: a long path is shortened to
   `Tests › … › Elo`, and a name that still does not fit ends in "…".
-- **On Linux** the app now has the ID `io.github.DukeDuneMessiah.Kritzel`. If you use KWin rules for Kritzel's
+- **On Linux** the app now has the ID `io.github.DukeDuneMessiah.Kritzel`. If you use KWin rules for Kritzl's
   window, run their scripts again for the new window class.
 
 ## v0.6.0
@@ -174,7 +198,7 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **Presenting an infinite canvas frame by frame** (like Prezi): when the canvas has output frames (Share › print
   preview), the presentation shows them one after another in their order. The view glides from frame to frame and
   draws back on the way between distant ones. Arrow keys, space and Page Up/Down or the ‹ › at the bottom step.
-- **Git as a storage location** (desktop): if your notebook folder is in a Git repository, Kritzel saves the
+- **Git as a storage location** (desktop): if your notebook folder is in a Git repository, Kritzl saves the
   changes as a commit when you close a notebook, pulls and pushes. A notebook changed on two devices is merged
   stroke by stroke; what cannot be merged stays as a conflict copy. Cards show whether a file is saved, pushed or
   changed. Settings › Storage and backup sets up a repository in the notebook folder, syncs now or clones one as a
@@ -206,11 +230,11 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - Cloud sync, "Manage storages" and Git open over the settings instead of jumping back into the notebook.
 - The cloud sync dialog is clearer: choose Nextcloud or OneDrive as a card, then the few fields it needs. The
   subjects dialog has the look of the other dialogs.
-- Git without the command line: Kritzel still finds a repository by itself, and now sets one up in the notebook
+- Git without the command line: Kritzl still finds a repository by itself, and now sets one up in the notebook
   folder too (optionally with the address of an empty repository, which the first sync uploads to).
 - The weekly cloud backup can go into a folder of your choice (Settings › Storage and backup).
 - The lasso shows **Straighten handwriting** by name. Settings search also finds instructions for it.
-- With Kritzel's own window frame, the Settings title and back button share the row with the window buttons.
+- With Kritzl's own window frame, the Settings title and back button share the row with the window buttons.
 - Draw and Hold angles snap at 45° as well as 90°. The preview shows the interior angle.
 
 ### Fixed
@@ -309,7 +333,7 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### New
 
-- **Windows setup** with the Kritzel icon, a Start menu shortcut for Windows Search, optional desktop shortcut, and
+- **Windows setup** with the Kritzl icon, a Start menu shortcut for Windows Search, optional desktop shortcut, and
   installation for the current user. The portable Windows executable is still available.
 - **Update notice** in the library on Windows, Linux and Android. Click to open the new release and its downloads.
 

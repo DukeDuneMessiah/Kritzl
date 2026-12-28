@@ -1,4 +1,4 @@
-name: Kritzel Kern (Rust)
+name: Kritzl Kern (Rust)
 
 # Runs only for releases: on main (dev is merged into main for a release) and on pull requests into main. Before a
 # release, start it by hand on dev: `gh workflow run core.yml --ref dev`. Pushes to dev do not run it.
@@ -22,8 +22,8 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: swatinem/rust-cache@v2
-      - run: cargo fmt -p kritzel-core -p kritzel-ffi --check
-      - run: cargo clippy -p kritzel-core -p kritzel-ffi --all-targets -- -D warnings
-      - run: cargo test -p kritzel-core
-      # The core must keep building for WebAssembly (browser host of kritzel-desktop, previously checked via kritzel-wasm).
-      - run: cargo build -p kritzel-core --release --target wasm32-unknown-unknown
+      - run: cargo fmt -p kritzl-core -p kritzl-ffi --check
+      - run: cargo clippy -p kritzl-core -p kritzl-ffi --all-targets -- -D warnings
+      - run: cargo test -p kritzl-core
+      # The core must keep building for WebAssembly (browser host of kritzl-desktop, previously checked via kritzl-wasm).
+      - run: cargo build -p kritzl-core --release --target wasm32-unknown-unknown

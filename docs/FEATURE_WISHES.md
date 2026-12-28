@@ -1,4 +1,4 @@
-# Requested features and how they fit into Kritzel
+# Requested features and how they fit into Kritzl
 
 As of 2026-11-05. Feature request package, compared with the existing project.
 
@@ -19,14 +19,14 @@ overshoot remain separate acceptance criteria.
 3. Then complete the additional features of this package.
 4. Only then evolve the appearance, with OneNote as inspiration. **Not a 1:1 OneNote clone.**
 
-The current Kritzel UI remains the template during the migration. The "very high" priorities in the supplied package describe
+The current Kritzl UI remains the template during the migration. The "very high" priorities in the supplied package describe
 wishes within the project as planned at the time; they do not override this order. Domain logic goes into Rust, bindings stay
 thin. Reuse existing models/history.
 
 ## Full scope and mapping
 
 The IDs F01–F18, origin A/V/N/E/O, detailed rules and 16 acceptance cases were defined in the original feature package (kept
-locally, not published). This table maps **every area** to an existing part of Kritzel; it does not replace any detailed
+locally, not published). This table maps **every area** to an existing part of Kritzl; it does not replace any detailed
 requirement. "Present" means the code read or the documented partial state, not a complete device acceptance.
 
 | ID | Wish and relevant refinement | Existing basis / responsibility | Remaining work / phase |
@@ -48,7 +48,7 @@ requirement. "Present" means the code read or the documented partial state, not 
 | F15 | Reliable open format, links/embedding, exchange, conflicts and file references | `.kritzel` v1, core `archive.rs`, `merge.rs`, `storage.rs`, `sidecar.rs`; architecture §§5–6 | Keep v1, version new attributes/preserve unknown data; links/export according to the existing model. Excalidraw/Obsidian import optional; no vault requirement |
 | F16 | Freely positionable contents; "card" not yet clearly defined | Existing `Element` types and library cards | Do not invent a new card/minimap type; specify the special meaning when implementing |
 | F17 | Keyboard/touch, palm rules, focus/tab/window switching, consistent undo, load cases | Desktop `pen.rs`, editor/split tests; Android gestures | Throughout: one completion per gesture, old timers/jobs do not change another document; device and error checks remain necessary |
-| F18 | Extensible tools, styles and actions; one scene/history/render basis | `kritzel-core` + UniFFI/WASM + shared egui UI, engine planned | Pure rules/contracts in Rust; no second Kotlin/TS geometry. A scripting runtime is not decided by the wish |
+| F18 | Extensible tools, styles and actions; one scene/history/render basis | `kritzl-core` + UniFFI/WASM + shared egui UI, engine planned | Pure rules/contracts in Rust; no second Kotlin/TS geometry. A scripting runtime is not decided by the wish |
 | F19 | Linked subject folders, each with its own physical storage location | User feedback 2026-11-06 | Desktop: link and switch storage locations in the library, freely named subfolder per subject. File paths validated and configuration stored persistently. Browser folder access follows with the browser host. |
 | F20 | Switchable OneNote view with subject folder choice, notebook tabs, tab groups and one ribbon | User feedback 2026-11-06/07, OneNote reference images | The previous switch is under **Settings → Appearance**. The new window header and the ribbon are planned after the ongoing bug fixes and the porting. |
 | F21 | Linked files as editable objects in the endless notebook, XLSX and CSV first | User feedback on linked tables in the subject folder | After the ongoing feature porting. Cell editing writes back into the same source file. Further table formats follow separately; code snippets are not planned (user decision 2026-11-19). |
@@ -96,7 +96,7 @@ stay visible but greyed out. Tapping one says what is still missing.
 
 **Implemented on 2026-11-07:** `notebook_tabs.rs` for the header, `editor_ribbon.rs` for the ribbon and `pen_art.rs` for the
 pens. The paper background per page now comes from the core (`page_template.rs`). Checked headless with click tests on pens,
-eraser and sections. Windowless GPU captures are produced by `cargo test -p kritzel-desktop --lib snapshots -- --ignored` into
+eraser and sections. Windowless GPU captures are produced by `cargo test -p kritzl-desktop --lib snapshots -- --ignored` into
 `target/onenote-qa/`. Open: window buttons in the header bar with its own title bar, tab management (rename, color, move into a
 group), pen names, opacity, profile import and export (F03), the full view (F14) and the device check under Windows and Linux.
 
@@ -120,7 +120,7 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
 - Choose a file like `Mathe/Messdaten.xlsx` from the subject folder and embed it as a freely placeable object on the endless
   surface. The notebook in `Mathe/01 Kritzel/` stores the link, position, size, worksheet and the visible cell range. The file
   can still be opened separately in Excel or another office application.
-- Read and edit cells directly on the endless surface. On save, Kritzel writes into the linked original file. Make external
+- Read and edit cells directly on the endless surface. On save, Kritzl writes into the linked original file. Make external
   changes visible on reload. On simultaneous editing, a missing file or expired permission, show the state and keep unsaved
   changes. Moved sources should be reassignable.
 - XLSX first. Changes must not lose unrelated sheets, formulas and formatting. Add charts as a later stage and store them in
@@ -183,36 +183,36 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
   `endless.json` (`fmt` like the web app, e.g. `A4h`), the PDF page gets the frame's paper size. Also via Seite ›
   "Ausgaberahmen" and the classic endless menu. Example: `claude/beispiele/ausgaberahmen/`.
 - **Screen clip from other programs** (like OneNote's "Bildschirmausschnitt"): Einfügen › screen clip icon, canvas menu, pen
-  button action "Bildschirmausschnitt aus anderem Programm", or `kritzel-desktop --bildschirmausschnitt` from anywhere (a
-  running Kritzel takes the request over a local socket). The frame is drawn by the desktop's tool, the image lands at the
-  insertion mark. `kritzel-desktop/linux/install-desktop-entry.sh` installs the start menu entry with the action
-  "Bildschirmausschnitt in Kritzel", which can be put on a key or a pen button in the KDE settings.
-  Windows (2026-11-23): Kritzel takes the screenshot itself (GDI, its own windows excluded from the capture instead of
+  button action "Bildschirmausschnitt aus anderem Programm", or `kritzl-desktop --bildschirmausschnitt` from anywhere (a
+  running Kritzl takes the request over a local socket). The frame is drawn by the desktop's tool, the image lands at the
+  insertion mark. `kritzl-desktop/linux/install-desktop-entry.sh` installs the start menu entry with the action
+  "Bildschirmausschnitt in Kritzl", which can be put on a key or a pen button in the KDE settings.
+  Windows (2026-11-23): Kritzl takes the screenshot itself (GDI, its own windows excluded from the capture instead of
   minimizing) and shows the frame in its own topmost window, so the clip lands in the notebook directly instead of on the
   clipboard (Snipping Tool only as fallback). Ctrl+Alt+K from every program (setting "Kurzbefehl Strg+Alt+K", switchable
-  while running), `--screen-clip` hands over to the running Kritzel through a message-only window, and side buttons bound
+  while running), `--screen-clip` hands over to the running Kritzl through a message-only window, and side buttons bound
   to "Ausschnitt"/"Bildschirmausschnitt" clip the screen while another program is in front (Wacom, Raw Input with
   `RIDEV_INPUTSINK`, `SignalRouter::background_bindings`). On every desktop the clip keeps its size on screen and its
-  background can be removed right away (`kritzel_core::screen_clip`). Example: `claude/beispiele/bildschirmausschnitt/`.
+  background can be removed right away (`kritzl_core::screen_clip`). Example: `claude/beispiele/bildschirmausschnitt/`.
 - **Settings that show what they do**: picture tiles for color scheme, layout (OneNote view / classic), page view and the
   endless canvas; animated previews for draw and hold, math mode, smoothing, pen prediction, lasso, pen effects and "only
   the pen draws" (`settings_preview.rs`). The long card "Eingabe" is split into "Finger und Stift", "Schreibhilfen" and
   "Auswahl".
 - **README with recordings**: the pictures in `docs/media/` come from the real app, recorded without a window
   (`editor_readme_media.rs`, `tools/readme/make_media.sh`), with made-up notebooks only.
-- **Settings gear**: a gear with even teeth instead of the jagged star. The app icon stays the original one (`kritzel-desktop/assets/icon.png`, Android launcher `ic_launcher.xml`); the short-lived SVG icon of 2026-11-19 was dropped on request.
+- **Settings gear**: a gear with even teeth instead of the jagged star. The app icon stays the original one (`kritzl-desktop/assets/icon.png`, Android launcher `ic_launcher.xml`); the short-lived SVG icon of 2026-11-19 was dropped on request.
 
-- **German and English**: every interface text runs through `kritzel-desktop/src/i18n.rs` (catalog
-  `kritzel-desktop/i18n/en.tsv`, setting "Sprache · Language", default the system language). `english_ui_check` renders
+- **German and English**: every interface text runs through `kritzl-desktop/src/i18n.rs` (catalog
+  `kritzl-desktop/i18n/en.tsv`, setting "Sprache · Language", default the system language). `english_ui_check` renders
   the app in English and lists drawn German texts; every README recording does the same per scene (`german.txt`).
-  Numbers and dates follow the language too (`kritzel_core::locale`: `0.5` and `3 Nov 2025` in English).
+  Numbers and dates follow the language too (`kritzl_core::locale`: `0.5` and `3 Nov 2025` in English).
 - **Math mode: the fraction bar covers the whole numerator.** A bar drawn under a numerator written with gaps ("x² + 1")
   covers every group under it, and it grows when a taller digit is written on the same base line ("x²+1" after "x²").
   The settings preview and the README show the real order: bar, denominator, longer numerator, equals, root, underline.
 - **Ready for more languages**: a language is one row in `LANGUAGES` (`i18n.rs`) plus a catalog `i18n/<code>.tsv`;
   missing lines fall back to English, numbers and dates come from the language's `Locale`, counts use
   `i18n::plural` with the language's plural rule, the picker lists every language in its own name. Guide:
-  `kritzel-desktop/i18n/README.md`. Still to do: convert the remaining `Heft(e)` texts (`extract.py --plural-hacks`).
+  `kritzl-desktop/i18n/README.md`. Still to do: convert the remaining `Heft(e)` texts (`extract.py --plural-hacks`).
 - **README recordings as a tool**: `tools/readme/record.sh` records all scenes anonymously (empty config folder and home,
   made-up notebooks) in 16:9 and builds the GIFs; new scenes include the ribbon, PDF side by side with the clip tool,
   Excel tables with charts, math mode, study mode, OneNote import and the Nextcloud sign-in.
@@ -225,7 +225,7 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
 ## User wishes of 2026-12-10
 
 - **Exchange with other apps** (F15): import and export as many foreign formats as possible, structured so that anyone
-  can add a format without touching the core: framework `kritzel_core::interchange` (one module and one registry line
+  can add a format without touching the core: framework `kritzl_core::interchange` (one module and one registry line
   per format, `NotebookBuilder` for importers, `flatten` for exporters), described in `docs/FORMATS.md`.
   - **Xournal++** `.xopp`/`.xoj`: import (PDF background beside the file, pressure widths, highlighter, text, images)
     and export as `.xopp` (background PDF as `<file>.xopp.bg.pdf`).
@@ -239,14 +239,14 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
     renderer) and **InkML** (W3C handwriting, import and export) in "Exportieren als …".
   - **Goodnotes** `.goodnotes` (2026-12-11): native import, read from real exports (schema 26; format notes in
     `interchange/notebook_archive/mod.rs`). Whole Goodnotes folders come over in one go through the OneNote dialog, which now
-    has a Goodnotes kind: pick or drop files or folders, Goodnotes folders become Kritzel folders. Library › Neu ›
+    has a Goodnotes kind: pick or drop files or folders, Goodnotes folders become Kritzl folders. Library › Neu ›
     "Andere Dateitypen importieren" › "Goodnotes importieren"; Goodnotes PDF exports simply go through "PDF öffnen".
     Checked against Goodnotes' own PDF exports; 221 local notebooks (1.8 GB) import without errors. Not yet: comments,
     template colors.
   - **PDF import, 2026-12-11**: free text boxes (`/FreeText`, Goodnotes text boxes in an editable export) become
-    editable Kritzel text boxes (size from the appearance as drawn, box width, color) and leave the background
+    editable Kritzl text boxes (size from the appearance as drawn, box width, color) and leave the background
     (`pdf_notes`). "PDF-Ordner importieren" (PC) takes whole folder trees of PDFs into the same dialog as OneNote and
-    Goodnotes; subfolders become Kritzel folders. Highlighters keep Kritzel's marker look (decided).
+    Goodnotes; subfolders become Kritzl folders. Highlighters keep Kritzl's marker look (decided).
   - **Library menus, 2026-12-11**: "Notizbuch mit Papierseiten" opens the template dialog (it replaces "Notizbuch
     mit Vorlage"); no "…" in the Neu and import menus; "Goodnotes-PDF importieren" removed (it was "PDF öffnen");
     planned importers (Rnote, Saber, Supernote, Notability, reMarkable) greyed out with "Kommt bald".
@@ -271,7 +271,7 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
 - **Imports from other apps in one submenu**: "Andere Dateitypen importieren" (import other file types) holds "OneNote
   importieren …" and "Goodnotes importieren …", in the library's "Neu" menu and the subject menu of the header bar
   (`library::OtherImport`). Later formats from other apps join there, e.g. Xournal++ (`.xopp`).
-- **Tabs in the title bar, also in the classic view** (Windows/Linux): Kritzel draws its own title bar (logo "Kritzel" →
+- **Tabs in the title bar, also in the classic view** (Windows/Linux): Kritzl draws its own title bar (logo "Kritzl" →
   library, tabs, minimize/maximize/close), like Firefox or the Windows Explorer; the empty row of the system title bar is
   gone. The classic view gets tabs of the opened notebooks with × and `+` like Goodnotes, kept across restarts. In the
   OneNote view the logo is left out (2026-11-24): the subject picker starts at the left edge, its menu opens the library.
@@ -305,7 +305,7 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
   the menu, margin cards show the name next to the number, the overview's color chips carry it. Stored once the sheet
   closes. Comment text was already part of the notebook search (`search::TextKind::Comment`).
 - **PDF notes <-> comments** (core `pdf_notes.rs`): importing a PDF turns sticky notes (`/Text`, replies appended) and
-  highlights/underlines that carry a note into Kritzel comments (the latter anchored to the marked text); they leave
+  highlights/underlines that carry a note into Kritzl comments (the latter anchored to the marked text); they leave
   the background PDF like converted ink. Markup without a note and free text boxes stay as they are; authors are not
   taken over. Exports with "Kommentare" and saving into an opened PDF write every comment as a real PDF note
   (`/Highlight` over anchored text, `/Text` at the marker), replaced on the next save instead of duplicated. The local
@@ -313,13 +313,13 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
 - **Comments, next phases (agreed 2026-11-23):**
   4. Comment page: a real page attached to a page (`attachedTo`), A4/A5/…, shown next to it at the same zoom, not
      counted as its own page; optionally after its page in the PDF export. **Done so far (2026-11-24):** model and
-     layout (`kritzel_core::page_attach`, `scroll_view::DocLayout::with_parents`), shown to the right of its page in
+     layout (`kritzl_core::page_attach`, `scroll_view::DocLayout::with_parents`), shown to the right of its page in
      both page views (flipping fits the whole row), all tools write on it, page numbers, flipping, the page count and
      "Zu Seite springen" skip it, the page strip shows "Kommentar zu n", deleting a page takes its comment pages along
      (one undo step), margin cards sit beside the whole row. Ribbon Seite › "Kommentarseite" (like the page, A4 or A5),
      classic menu "Kommentarseite anfügen". PDF export: the page choice counts pages as shown, "Angehängte Seiten"
      puts comment pages after their page or leaves them out. Duplicating a page copies its comment pages as a new
-     row. In a directly opened PDF a comment page is kept in the embedded notebook (back in Kritzel on the next
+     row. In a directly opened PDF a comment page is kept in the embedded notebook (back in Kritzl on the next
      open), other readers show only the PDF's pages.
 
 - **Links in PDFs work** (`editor_links.rs`, core `pdf_nav`): a finger tap (and the mouse or the hand tool where they do
@@ -359,7 +359,7 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
   Bereich. Page numbers count as shown (comment pages belong to their page).
 - **Still open:** other menus that may still look old (share, right-click on a tool, "+" menu) — waiting for the
   user's list. Since 2026-12-11 the files that still hold egui default widgets are listed in
-  `kritzel-desktop/tests/ui_style_baseline.tsv` (see `docs/UI_STYLE.md`).
+  `kritzl-desktop/tests/ui_style_baseline.tsv` (see `docs/UI_STYLE.md`).
 
 ## User wishes of 2026-11-30
 
@@ -446,7 +446,7 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
   lines, only the pen draws) together in one card.
 - **"Lieblingsstifte"** (favourite pens) instead of "Gespeicherte Stifte" in the view menu. The page sidebar is
   remembered across tabs like the favorites column (`showPageBar`), whichever button toggles it.
-- **Title bar tiles**: wide and low, "Kritzel-Titelleiste" against the plain grey "Windows-Titelleiste"; the notebook
+- **Title bar tiles**: wide and low, "Kritzl-Titelleiste" against the plain grey "Windows-Titelleiste"; the notebook
   preview tiles show a picture page that "same size" crops. Hidden header tools are greyed and struck through.
 - **Settings order**: the pen page is "Stift, Tasten und Gesten" and holds the finger gestures; on the writing page
   the frame presentation sits below the prediction time, the modes card further down (between hovering pen and
@@ -477,7 +477,7 @@ The existing notebook tab bar (`notebook_tabs.rs`) currently scrolls horizontall
 - Navigation springs are a view transform, not a displacement of all strokes or a document migration.
 - Hold needs a real timer without new movement events and protection against late results.
 - Handwriting style for text, geometric recognition and OCR are separate features.
-- Partial erasing and paper lines are partly "optional" in the old package, but already exist in Kritzel; Android parity is not
+- Partial erasing and paper lines are partly "optional" in the old package, but already exist in Kritzl; Android parity is not
   downgraded by that old classification.
 
 ## Acceptance and open meanings
@@ -498,7 +498,7 @@ frame, dotted grid, logarithmic frequency axis, axis titles. No curves are inser
 
 ## 2026-11-30: circuit diagrams from snippets
 
-Built (`kritzel-core/src/schematic.rs`): connection points on components that snap to each other, onto wires and onto
+Built (`kritzl-core/src/schematic.rs`): connection points on components that snap to each other, onto wires and onto
 the grid; components selected and moved as a whole; wires drawn by hold (also with corners) connect to them; no
 built-in symbol category (users keep their own, user decision 2026-11-30); turn by 90°, mirror, dissolve; category choice when
 saving a snippet, assigning several snippets at once, small cards in two rows.
@@ -513,7 +513,7 @@ current arrow actions).
 
 ## 2026-12-09: Sync settings and configuration via OneDrive or Nextcloud
 
-Wish: synchronize all portable Kritzel settings and configuration (appearance/theme, ribbon vs. classic view, pen presets, color palette, handwriting/text defaults, study options, shortcuts, subject/location metadata where portable) across devices via the existing OneDrive or Nextcloud connection.
+Wish: synchronize all portable Kritzl settings and configuration (appearance/theme, ribbon vs. classic view, pen presets, color palette, handwriting/text defaults, study options, shortcuts, subject/location metadata where portable) across devices via the existing OneDrive or Nextcloud connection.
 
 Constraints to keep in mind when designing this later:
 - Keep credentials/tokens (`onedrive.json`, `nextcloud.json`) and strictly device-local settings (local file-system paths, OS-specific window/frame/GPU/pen-driver calibration, local sync snapshots) out of the synced file, or split `config.json` into a synced portable profile (`settings-sync.json`) and local machine state.
@@ -524,12 +524,12 @@ Constraints to keep in mind when designing this later:
 Wish: when a sync conflict occurs (Nextcloud direct sync, Nextcloud desktop client conflict copies, or OneDrive), let the user open a visual merge view directly inside the notebook instead of only choosing whole-file copies in the library.
 
 Planned design on top of the existing `.kritzel` v1 format (no v2 format migration needed):
-- Reuse stable per-element IDs and the existing element-level 3-way merge in `kritzel-core/src/merge.rs` (`base`, `ours`, `theirs`), plus a 2-way ID diff fallback when no local `base` snapshot is available (e.g. external Nextcloud Desktop client conflict files).
+- Reuse stable per-element IDs and the existing element-level 3-way merge in `kritzl-core/src/merge.rs` (`base`, `ours`, `theirs`), plus a 2-way ID diff fallback when no local `base` snapshot is available (e.g. external Nextcloud Desktop client conflict files).
 - Highlight elements on the page by provenance: unchanged (normal), only in my version, only in the other version, or modified on both sides.
 - Let the user decide per stroke/element—and in bulk via lasso selection or a one-click "keep all additions from both"—whether to keep mine, keep theirs, keep both, or discard, then save the merged notebook and clean up the conflict copy.
 - **Done 2026-12-13 (one-click part):** "Zusammenführen" in a conflict copy's menu keeps all additions from both
-  (`kritzel_core::conflict::merge_copy`, 2-way: what both hold alike is the base). Elements changed differently on both
-  sides stay twice (the copy's under a new ID), the copy goes to the trash. Works for Kritzel's own, OneDrive/Nextcloud
+  (`kritzl_core::conflict::merge_copy`, 2-way: what both hold alike is the base). Elements changed differently on both
+  sides stay twice (the copy's under a new ID), the copy goes to the trash. Works for Kritzl's own, OneDrive/Nextcloud
   and Git conflict copies.
 - **Done 2026-12-13 (view inside the notebook, desktop):** "Im Heft vergleichen …" in a conflict copy's menu opens the
   original with everything the copy adds marked on its pages (green new, amber "2" for elements both sides changed);
@@ -566,33 +566,33 @@ Done 2026-12-12:
   (downloaded when opened), and the states of the Nextcloud desktop client.
 
 **Done 2026-12-13 (desktop):** a notebook folder inside a Git working tree is a Git storage location. When a notebook
-or note is closed (or "Jetzt abgleichen" in Settings › Storage and backup) Kritzel commits the changed files of that
+or note is closed (or "Jetzt abgleichen" in Settings › Storage and backup) Kritzl commits the changed files of that
 folder, fetches, merges and pushes with the system `git` in a background thread (`git_ablage.rs`, rules in
-`kritzel_core::git_store`). A notebook changed on both sides is merged element by element with the merge base; what
+`kritzl_core::git_store`). A notebook changed on both sides is merged element by element with the merge base; what
 cannot be merged cleanly stays as "ours" and "theirs" becomes a conflict copy the library resolves; other files keep
 "ours" with a conflict copy next to them. Cards show "In Git gespeichert", "noch nicht hochgeladen", "Geändert" and
-"Konflikt". "Klonen …" clones a repository beside the Kritzel folder (`Kritzel-Git/`) and links it as a subject. No
-credentials in Kritzel: Git's credential helper or SSH agent, never a prompt. History: "Frühere Fassungen …" in a
+"Konflikt". "Klonen …" clones a repository beside the Kritzl folder (`Kritzel-Git/`) and links it as a subject. No
+credentials in Kritzl: Git's credential helper or SSH agent, never a prompt. History: "Frühere Fassungen …" in a
 card's menu lists the versions of that file (`git log --follow`); one comes as a copy beside it, marked like a
 conflict copy so the library offers to keep it in place of the current one. **Change view (2026-12-13):** "Ansehen"
 in that dialog, or "Verlauf" in the notebook (Ribbon Page › view group, classic modes menu; only for notebooks in
 Git), opens the version on its pages with what changed against the version before it: new elements green, changed
 ones amber with their earlier stroke dashed, removed ones as red ghosts; nearby marks form one step, "Änderung 2 / 5"
 (or Space) jumps from step to step with a pulsing ring, ‹ › (or ←/→) go to the older/newer version, the state not yet
-in Git leads. Notes show a line comparison instead (`kritzel_core::changes`). **New from others (2026-12-13):** a
+in Git leads. Notes show a line comparison instead (`kritzl_core::changes`). **New from others (2026-12-13):** a
 sync that pulls remembers this device's commit before it and the files that came in; their cards get a green pill
 "Neu von anderen" (and the menu entry "Neues von anderen ansehen"), an open notebook a green hint with "Ansehen" and
 ×. Ansehen opens the change view of HEAD against that commit, so it shows what the others added; looking or × takes
-the mark off. The marks live in memory until the app closes. Still open: `.gitattributes` merge driver for merges outside Kritzel, Git LFS for large PDFs, Android.
+the mark off. The marks live in memory until the app closes. Still open: `.gitattributes` merge driver for merges outside Kritzl, Git LFS for large PDFs, Android.
 
 Planned for Git (first plan):
 - **Provider like OneDrive/Nextcloud** behind the same sync interface (`sync_all`, `sync_state`): a local clone per
   storage location, commit on save in the background (never on the UI thread, see `PERFORMANCE_RULES.md`), pull and
   push on the existing sync triggers, credentials only through the system's Git credential helper or SSH agent.
 - **File states from Git** in the same badges: committed and pushed, changed locally, ahead/behind, conflict.
-- **Conflicts** open the interactive merge view of 2026-12-09 (element-level 3-way merge in `kritzel-core/src/merge.rs`
+- **Conflicts** open the interactive merge view of 2026-12-09 (element-level 3-way merge in `kritzl-core/src/merge.rs`
   with the merge base from `git merge-base`) instead of text conflict markers inside a `.kritzel` ZIP; a
-  `.gitattributes` entry (`*.kritzel merge=kritzel binary`) routes Git's merge to Kritzel.
+  `.gitattributes` entry (`*.kritzel merge=kritzl binary`) routes Git's merge to Kritzl.
 - **History**: versions of a notebook from `git log`, open an older one read-only or restore it (one undo step).
 - Open questions: one repository per subject or per library, large PDFs (Git LFS?), Android without a Git binary
   (`gitoxide` in Rust as the candidate).
@@ -600,17 +600,17 @@ Planned for Git (first plan):
 ## 2026-12-10: Community feedback (GitHub #1 & #2)
 
 Implemented right away:
-- Refined `REAL_BALLPOINT` ("True Ballpoint") feel in `kritzel-core/src/ink_style.rs` (natural pressure-dependent ink flow & subtler exit dryness instead of harsh gaps).
+- Refined `REAL_BALLPOINT` ("True Ballpoint") feel in `kritzl-core/src/ink_style.rs` (natural pressure-dependent ink flow & subtler exit dryness instead of harsh gaps).
 - Fixed Wayland custom-frame edge resizing (`title_bar.rs`, `pen.rs`), popup scroll leakage (`has_open_popup`), Android palm rejection & 2-finger tap vs. pan/zoom (`editor_gestures.rs`, `editor_view.rs`), pen customization popup keyboard avoidance on Android (`editor_ribbon.rs`, `color_picker.rs`), hold-to-shape on 60 Hz tablets (`shape_hold.rs`, `editor_shape_hold.rs`), shape active highlight + "Zurück zum Stift" (`editor_tools.rs`), laser toggle + Chaikin smoothing (`editor_laser.rs`), and hover pointer opacity slider (`hoverOpacity`).
-- Added **Scribble-to-Erase** (`kritzel-core/src/scribble_erase.rs`, with "Handschrift behalten" undo chip), **quick note symbols** (✓, ✗, •, !, ?, ▶ in `math_shapes.rs`), **optional text labels under ribbon icons** (`showIconLabels`), **pinned tabs** in both Ribbon and Classic views (`pinnedTabs`), **Focus / Pomodoro countdown timer** (`FocusTimer`), **inline animated GIF playback** (`render.rs::ImageLoader`), and **embedded Audio/Video media cards** inside `.kritzel` v1 ZIPs (`kritzel-core/src/media_clip.rs`).
+- Added **Scribble-to-Erase** (`kritzl-core/src/scribble_erase.rs`, with "Handschrift behalten" undo chip), **quick note symbols** (✓, ✗, •, !, ?, ▶ in `math_shapes.rs`), **optional text labels under ribbon icons** (`showIconLabels`), **pinned tabs** in both Ribbon and Classic views (`pinnedTabs`), **Focus / Pomodoro countdown timer** (`FocusTimer`), **inline animated GIF playback** (`render.rs::ImageLoader`), and **embedded Audio/Video media cards** inside `.kritzel` v1 ZIPs (`kritzl-core/src/media_clip.rs`).
 
 Tracked for future work (from GitHub #2):
-- **Dockable / detachable toolbars and panels** (e.g. moving pen bar / favorites / ribbon to left/right/bottom edges). **Partly done 2026-12-16:** the favorites bar of the classic view can sit at the left, the right or the bottom edge (setting `favoritesSide`, `kritzel_core::toolbar::FavSide`; the page is fitted beside it, strokes never start on it). Free floating and detaching, and the other bars (page bar, tool row, selection bar), stay open.
+- **Dockable / detachable toolbars and panels** (e.g. moving pen bar / favorites / ribbon to left/right/bottom edges). **Partly done 2026-12-16:** the favorites bar of the classic view can sit at the left, the right or the bottom edge (setting `favoritesSide`, `kritzl_core::toolbar::FavSide`; the page is fitted beside it, strokes never start on it). Free floating and detaching, and the other bars (page bar, tool row, selection bar), stay open.
 - **Rich text formatting bar (Word / Google Docs style)**: dedicated persistent or floating formatting strip for text boxes (headings, alignment, lists, colors, indentation, callouts) beyond the current inline text format bar.
 - **Handwriting OCR & math equation solver**: converting handwritten notes/equations to searchable text or LaTeX and evaluating expressions.
   **Step 1 done 2026-12-17 (teach your handwriting, GitHub #2):** the dialog "Zeichen anlernen" (long press or right-click
   on "Mathe" › "Zeichen anlernen …", `editor_teach.rs`) lets the user write a math sign a few times, or teach strokes as
-  counter-examples. The examples (`kritzel_core::stroke_template`, template matching with a score instead of fixed
+  counter-examples. The examples (`kritzl_core::stroke_template`, template matching with a score instead of fixed
   thresholds, settings key `mathTemplates`, local to the device) decide for roots in math mode and for all math signs
   from drawing and holding; the geometric rules stay as the fallback. Still open: learning from "undo" after a
   correction, digits and operators for the solver, tuning the thresholds with real strokes.
@@ -630,7 +630,7 @@ Tracked for future work (from GitHub #2):
 Implemented:
 - **Reading options for the notebook or PDF alongside** (menu "Leseansicht" in its header bar, `editor_split.rs`, setting
   `splitView`): continuous scrolling independent of the main notebook, zoom lock, vertical movement only, shown on the left.
-- **Line style per pen** (`kritzel-core/src/pen_presets.rs`): a dotted pen no longer makes the others dotted.
+- **Line style per pen** (`kritzl-core/src/pen_presets.rs`): a dotted pen no longer makes the others dotted.
 - **Hold to shape in math mode** for large closed shapes and arrows (`MathRules` in `shape_hold.rs`), no ring while writing.
 - **Scribble-to-erase** rule that leaves cursive handwriting alone (`scribble_erase.rs`).
 - No blinking caret after a tap on a PDF; elsewhere it stops blinking after 10 s.
@@ -719,7 +719,7 @@ Checked on the tablet reports again; four reported problems were still open in v
 
 - Menus and dialogs of newer features kept coming out in egui's default look (small, very round buttons, plain text
   choices, combo boxes), because nothing told a session which helpers to use. Now `docs/UI_STYLE.md` lists the helper for
-  each need, `AGENTS.md` makes it mandatory, and `kritzel-desktop/tests/ui_style.rs` fails when a file gains default
+  each need, `AGENTS.md` makes it mandatory, and `kritzl-desktop/tests/ui_style.rs` fails when a file gains default
   widgets.
 - Restyled with the new `widgets.rs` controls: the snippet gallery (name field, category dropdown, "Auswahl speichern",
   category chips, "Mehrere wählen", icon buttons for enlarge and close, the card's right-click menu with icons, and the
@@ -802,7 +802,7 @@ Checked on the tablet reports again; four reported problems were still open in v
   the ink dot. On the PC the icon is off by default again (stored as `hoverToolIcon`; the old `hoverMarker` is no longer
   read, so existing installations lose it once); "Werkzeugsymbol an der Stiftspitze" turns it back on. The tablet keeps it.
 - **Nextcloud client as Flatpak** was not detected: its settings live in
-  `~/.var/app/com.nextcloud.desktopclient.nextcloud/config/Nextcloud/`. Kritzel now looks there too.
+  `~/.var/app/com.nextcloud.desktopclient.nextcloud/config/Nextcloud/`. Kritzl now looks there too.
 - **Files on demand in the `xattr` mode** of the Linux client (real file name, attribute `user.nextcloud.hydrate_exec`)
   are recognized as "Nur in der Nextcloud" instead of being opened as an empty notebook; tapping asks the client to
   download them. `suffix` placeholders are now requested by both names (with and without `.nextcloud`).
@@ -816,8 +816,8 @@ Checked on the tablet reports again; four reported problems were still open in v
 
 ### Markdown notes: where they live (question 2026-12-12)
 
-A note is a plain `.md` file next to the notebooks; Kritzel writes nothing into it (folder, favorite and trash state
-stand in `_markdown.json`), so other editors (Obsidian, VS Code, …) keep working on it, and Kritzel notices their
+A note is a plain `.md` file next to the notebooks; Kritzl writes nothing into it (folder, favorite and trash state
+stand in `_markdown.json`), so other editors (Obsidian, VS Code, …) keep working on it, and Kritzl notices their
 changes and never overwrites them without asking. Only a **card** placed in a notebook keeps a copy of the text in the
 notebook's ZIP: either as the card's own text (no file) or, for a linked card, as the last state read from the file
 (so the card still shows on a device without that file; changes from the file replace it, changes on the card are
@@ -851,7 +851,7 @@ written back). Cards are limited to 512 KB.
   Offer to restore an individual notebook's linked PDF after restarting, subject to the device's file access.
 - **Geometry:** editable angle values, angle marks (arc, right-angle square and a semicircle for a straight angle),
   and an optional custom color for shapes from draw-and-hold, possibly per shape family. **Done 2026-12-13:** a
-  held angle is one object (shape `ANGLE`, `kritzel_core::angle_shape`) with its mark and value; a tap on the value
+  held angle is one object (shape `ANGLE`, `kritzl_core::angle_shape`) with its mark and value; a tap on the value
   (pen, mouse, finger) or "Winkel …" in the selection bar opens a dialog to type the value (also reflex, straight
   180° with a half circle), choose the mark (automatic, arc, none) and hide the value. After the hold the pen keeps
   turning the second leg; leg handles snap the value. In circuits a held angle stays two wires. "Formen einfärben"
@@ -889,7 +889,7 @@ written back). Cards are limited to 512 KB.
   uneven so they match the handwriting around them instead of looking too perfect. A switch per shape ("handschriftlich")
   and a default in the settings. Builds on F09 (sketchy shapes with a stored seed, so zoom and reload do not re-roll
   the wobble); the clean numbers stay underneath for editing. **Done 2026-12-13** (user wish: "like Excalidraw"):
-  `kritzel_core::sketch` ports rough.js (Excalidraw's renderer, MIT): straight pieces drawn twice as slightly bowed
+  `kritzl_core::sketch` ports rough.js (Excalidraw's renderer, MIT): straight pieces drawn twice as slightly bowed
   curves, ellipses as an overlapping jittered loop, smooth runs (waves, arcs, rounded corners) with a gentle wobble of
   our own (rough.js's point jitter put kinks into tight wave crests). Looks "Glatt", "Handgezeichnet" (Excalidraw's
   Artist: corners kept) and "Skizze" (Cartoonist: ends overshoot); small shapes wobble less, dashed shapes get one
@@ -902,7 +902,7 @@ written back). Cards are limited to 512 KB.
   75 % opaque. After the first comparison with rough.js (`target/sketch-compare/`, research note in `RESEARCH.md`)
   straight lines and arrow shafts are two unbent strokes between slightly shifted ends, and arrow heads stay at
   hand-drawn roughness even on "Skizze", as in Excalidraw.
-- **Prepared (2026-12-13):** `kritzel_core::wave::Wave` holds start, end, middle line (also sloping), amplitude, period
+- **Prepared (2026-12-13):** `kritzl_core::wave::Wave` holds start, end, middle line (also sloping), amplitude, period
   and phase. `Wave::from_curve` recovers it exactly from any stored wave polyline (Sinus tool, draw and hold) without a
   file format change, `Wave::extended` lengthens or shortens by partial periods, and both wave recognizers build their
   curve from a `Wave`. Still missing: the UI (tap menu, typed values), the coordinate-system object and the
@@ -989,10 +989,10 @@ two-second suggestions. See [Coordinate systems and signals](COORDINATE_SYSTEMS.
 ## 2026-12-16: Pomodoro cycle and to-do app interface
 
 Implemented:
-- The focus timer is a real Pomodoro cycle (`kritzel-core/src/focus_cycle.rs`): focus, short break, focus, … and a long
+- The focus timer is a real Pomodoro cycle (`kritzl-core/src/focus_cycle.rs`): focus, short break, focus, … and a long
   break after a set number of rounds. Lengths, rounds and "start the next phase automatically" are set in the timer menu
   under "Timer-Einstellungen …" (`focus.json` beside the configuration). Without auto-start the next phase waits for a click.
-- **Kritzel Tasks Protocol v1** (`docs/TASK_PROTOCOL.md`, `kritzel-core/src/task_protocol.rs`, `tasks_host.rs`): an open
+- **Kritzl Tasks Protocol v1** (`docs/TASK_PROTOCOL.md`, `kritzl-core/src/task_protocol.rs`, `tasks_host.rs`): an open
   REST/JSON interface, so every to-do app can be connected (tasks, tags, timer entries, tick off). The user enters the
   server address and a token; the app announces what it can do in `GET /kritzel/v1/info`.
 - Choosing a task starts a focus phase with its estimate; phase start and end are reported as timer entries, and the task
@@ -1002,18 +1002,18 @@ Tracked for later: sound at the phase change, focus statistics per day, adapters
 Nextcloud Tasks onto the same `Task` type, a folder variant of the protocol (JSON files) for the browser and Android,
 and a switch for the `tasks` query by tag in the menu.
 
-**2026-12-16 (later):** the to-do app can pause, resume and stop the running timer (`timer_control` in the Kritzel Tasks
-Protocol: `state` of the open timer entry, Kritzel reports its own pause/resume and polls every 5 seconds).
+**2026-12-16 (later):** the to-do app can pause, resume and stop the running timer (`timer_control` in the Kritzl Tasks
+Protocol: `state` of the open timer entry, Kritzl reports its own pause/resume and polls every 5 seconds).
 
-**2026-12-17:** Todoist adapter for the focus timer (`kritzel-core/src/todoist.rs`, `tasks_host.rs`): choose the service
+**2026-12-17:** Todoist adapter for the focus timer (`kritzl-core/src/todoist.rs`, `tasks_host.rs`): choose the service
 in the timer settings, paste the personal API token; today's, overdue and undated tasks appear in the timer menu with
 their durations, and a task can be ticked off. Still open: Microsoft To Do and Nextcloud Tasks adapters, a free filter
 text for Todoist, and time tracking for Todoist (it has no timer entries; a comment per phase would be one way).
 
 ## 2026-12-16: Navigation tree, importer and version restore
 
-Goal: refine navigation, imports and version history in Kritzel's own "Ruhiges Papier" look (`widgets.rs`,
-`material::card`, `new_menu.rs`) without rewriting Kritzel's architecture or hurting drawing speed.
+Goal: refine navigation, imports and version history in Kritzl's own "Ruhiges Papier" look (`widgets.rs`,
+`material::card`, `new_menu.rs`) without rewriting Kritzl's architecture or hurting drawing speed.
 
 - **Navigation tree & page list polish (first pass in `notebook_navigation.rs`):**
   - **Choose page kind on "Seite hinzufügen":** split button in the page column (`+ Seite hinzufügen | ▾`, plus right
@@ -1040,10 +1040,10 @@ Goal: refine navigation, imports and version history in Kritzel's own "Ruhiges P
     structure choice cards) instead of crowding all options onto one screen.
   - Show long imports in a non-modal floating progress card so users can keep reading or open already-imported notebooks
     while the rest finishes in the background.
-- **OneNote `.onepkg` & Microsoft Graph cloud import with InkML (`kritzel_core::onenote`):**
+- **OneNote `.onepkg` & Microsoft Graph cloud import with InkML (`kritzl_core::onenote`):**
   - **`.onepkg` packages:** single-pass Microsoft Cabinet (LZX) extraction in Rust with bounded decompression budgets,
     parallel `.one` parsing and explicit reporting of failed sections instead of silently omitting them.
-  - **Microsoft account import with real handwriting & pressure:** reuse Kritzel's existing OneDrive/Graph OAuth
+  - **Microsoft account import with real handwriting & pressure:** reuse Kritzl's existing OneDrive/Graph OAuth
     (`onedrive.rs`) and InkML reader (`interchange/inkml`) via `includeinkML=true` (multipart `application/inkml+xml`
     carries X/Y/pressure, color, width and opacity). Persist resumable progress (`donePageIds`, cross-page `linkMap`)
     across Graph `429` throttling or disconnects without overwriting user-edited pages and without auto-restarting a
@@ -1275,3 +1275,24 @@ Physical pen checks on each platform, connected handwriting and stacked fraction
 
 Details are in COORDINATE_SYSTEMS.md section 12. Open: steps for typed equations that are no signal form, partial
 fractions of higher order, hypothesis tests with other distributions, and vector fields and surfaces drawn by pen.
+
+**2026-12-27:** the classic view has the same timer menu as the Ribbon view (menu › "Fokus-Timer …" opens it as a card), so
+phases, to-dos and the connection settings are reachable in both views.
+
+**2026-12-27 (later):** a timer already running in the to-do app shows up in Kritzl (`timer_current`,
+`GET /timers/current`).
+
+## 2026-12-28: Feedback of 2026-12-16 (GitHub #2)
+
+Done:
+- **Full view with a document alongside:** the floating bar is centered on the notebook's half and no longer lies under the
+  buttons of the document (`Editor::full_view_rect`). When that half is too narrow for the bar, the document starts below it.
+- **Free colors for a selection:** the color menu of the selection bar and that of text boxes have white and "Weitere
+  Farben …" with the color field and hex value (`more_colors`, before only for signals).
+- **"Handschrift ausrichten" is an icon** like its neighbors in the selection bar.
+- **Cornell paper** was already there (page templates).
+
+Open:
+- **Names of icons while the pen hovers (tablet):** the tablet shows no tooltips because they stayed open after a tap and
+  covered the tools (PLATFORM_DIFFERENCES.md, "Tooltips"). A name that appears only while the pen rests in the air, and never
+  after a tap, needs trying out on a tablet.

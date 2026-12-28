@@ -1,0 +1,169 @@
+Working diff for KWin master 90f0857303, not a commit: whoever submits it writes the message (KWin's AGENTS.md).
+
+diff --git a/src/compositor.cpp b/src/compositor.cpp
+index b0ea1e1cac..5394610dea 100644
+--- a/src/compositor.cpp
++++ b/src/compositor.cpp
+@@ -888,7 +888,12 @@ void Compositor::composite(RenderLoop *renderLoop)
+ 
+     const bool wantsAdaptiveSync = activeWindow && activeWindow->frameGeometry().intersects(primaryView->viewport()) && activeWindow->wantsAdaptiveSync();
+     const bool vrr = (output->capabilities() & BackendOutput::Capability::Vrr) && (output->vrrPolicy() == VrrPolicy::Always || (output->vrrPolicy() == VrrPolicy::Automatic && wantsAdaptiveSync));
+-    const bool tearing = (output->capabilities() & BackendOutput::Capability::Tearing) && options->allowTearing() && activeFullscreenItem && activeWindow->wantsTearing(isTearingRequested(activeFullscreenItem));
++    // a window rule that forces tearing also applies to windows that aren't fullscreen
++    SurfaceItem *tearingItem = activeFullscreenItem;
++    if (!tearingItem && activeWindow && activeWindow->frameGeometry().intersects(primaryView->viewport()) && activeWindow->wantsTearing(false)) {
++        tearingItem = activeWindow->surfaceItem();
++    }
++    const bool tearing = (output->capabilities() & BackendOutput::Capability::Tearing) && options->allowTearing() && tearingItem && activeWindow->wantsTearing(isTearingRequested(tearingItem));
+     if (vrr) {
+         frame->setDesiredPresentationMode(tearing ? PresentationMode::AdaptiveAsync : PresentationMode::AdaptiveSync);
+     } else {
+@@ -1045,6 +1050,7 @@ void Compositor::composite(RenderLoop *renderLoop)
+     }
+     if (result) {
+         renderLoop->setPresentationMode(frame->presentationMode());
++        renderLoop->setTearingItem(tearing ? tearingItem : nullptr);
+     }
+ 
+     scene->frame(primaryView, frame.get());
+diff --git a/src/core/renderloop.cpp b/src/core/renderloop.cpp
+index 35bc8ea58f..16c6dcd357 100644
+--- a/src/core/renderloop.cpp
++++ b/src/core/renderloop.cpp
+@@ -32,6 +32,11 @@ RenderLoopPrivate::RenderLoopPrivate(RenderLoop *q)
+     });
+ }
+ 
++bool RenderLoopPrivate::isTearingItem(const Item *item) const
++{
++    return tearingItem && (item == tearingItem || tearingItem->isAncestorOf(item));
++}
++
+ void RenderLoopPrivate::scheduleNextRepaint(std::optional<std::chrono::steady_clock::time_point> presentNotBefore)
+ {
+     if (kwinApp()->isTerminating() || preparingNewFrame) {
+@@ -255,6 +260,15 @@ void RenderLoop::prepareNewFrame()
+ {
+     d->pendingFrameCount++;
+     d->preparingNewFrame = true;
++
++    // there's no reliable vblank timestamp while tearing, so refresh cycles
++    // are counted with only the refresh rate
++    const bool tearing = d->presentationMode == PresentationMode::Async || d->presentationMode == PresentationMode::AdaptiveAsync;
++    d->sameRefreshCycle = tearing && d->nextPresentationTimestamp < d->nextRefreshCycle;
++    if (!d->sameRefreshCycle) {
++        const std::chrono::nanoseconds vblankInterval(1'000'000'000'000ull / d->refreshRate);
++        d->nextRefreshCycle = d->nextPresentationTimestamp + vblankInterval - (d->nextPresentationTimestamp - d->nextRefreshCycle) % vblankInterval;
++    }
+ }
+ 
+ void RenderLoop::newFramePrepared()
+@@ -300,6 +314,10 @@ void RenderLoop::scheduleRepaint(Item *item, OutputLayer *outputLayer, std::opti
+ 
+     const bool vrr = d->presentationMode == PresentationMode::AdaptiveSync || d->presentationMode == PresentationMode::AdaptiveAsync;
+     const bool tearing = d->presentationMode == PresentationMode::Async || d->presentationMode == PresentationMode::AdaptiveAsync;
++    if (tearing && !d->isTearingItem(item)) {
++        const std::chrono::steady_clock::time_point nextRefreshCycle(d->nextRefreshCycle);
++        presentNotBefore = std::max(presentNotBefore.value_or(nextRefreshCycle), nextRefreshCycle);
++    }
+     const int effectiveMaxPendingFrameCount = (vrr || tearing) ? 1 : d->maxPendingFrameCount;
+     if (d->pendingFrameCount < effectiveMaxPendingFrameCount && !d->inhibitCount) {
+         d->scheduleNextRepaint(presentNotBefore);
+@@ -320,6 +338,16 @@ void RenderLoop::setRepaintDriver(Item *item)
+     d->repaintDriver = item;
+ }
+ 
++void RenderLoop::setTearingItem(Item *item)
++{
++    d->tearingItem = item;
++}
++
++bool RenderLoop::isThrottled(const Item *item) const
++{
++    return d->sameRefreshCycle && !d->isTearingItem(item);
++}
++
+ std::chrono::nanoseconds RenderLoop::lastPresentationTimestamp() const
+ {
+     return d->lastPresentationTimestamp;
+diff --git a/src/core/renderloop.h b/src/core/renderloop.h
+index fcaaba47b6..936e85fd2e 100644
+--- a/src/core/renderloop.h
++++ b/src/core/renderloop.h
+@@ -115,6 +115,16 @@ public:
+     Item *repaintDriver() const;
+     void setRepaintDriver(Item *item);
+ 
++    /**
++     * Sets the item that may cause more than one frame per refresh cycle while tearing.
++     */
++    void setTearingItem(Item *item);
++    /**
++     * Returns whether @p item already had its frame in the current refresh cycle, and
++     * should wait for the next one. This can only be the case while tearing.
++     */
++    bool isThrottled(const Item *item) const;
++
+     void timerEvent(QTimerEvent *event) override;
+ 
+     /// used for debug logging
+diff --git a/src/core/renderloop_p.h b/src/core/renderloop_p.h
+index 9de42a597b..52d13e7c6b 100644
+--- a/src/core/renderloop_p.h
++++ b/src/core/renderloop_p.h
+@@ -37,6 +37,8 @@ public:
+     void notifyFrameCompleted(std::chrono::nanoseconds timestamp, std::optional<RenderTimeSpan> renderTime, PresentationMode mode, OutputFrame *frame);
+     void notifyVblank(std::chrono::nanoseconds timestamp);
+ 
++    bool isTearingItem(const Item *item) const;
++
+     RenderLoop *const q;
+     QString m_name;
+     std::optional<std::fstream> m_debugOutput;
+@@ -55,6 +57,9 @@ public:
+     std::optional<std::chrono::steady_clock::time_point> pendingReschedule;
+     std::chrono::nanoseconds safetyMargin{0};
+     QPointer<Item> repaintDriver;
++    QPointer<Item> tearingItem;
++    std::chrono::nanoseconds nextRefreshCycle{0};
++    bool sameRefreshCycle = false;
+ 
+     PresentationMode presentationMode = PresentationMode::VSync;
+     int maxPendingFrameCount = 1;
+diff --git a/src/scene/surfaceitem_wayland.cpp b/src/scene/surfaceitem_wayland.cpp
+index 712cf7b083..32f983366c 100644
+--- a/src/scene/surfaceitem_wayland.cpp
++++ b/src/scene/surfaceitem_wayland.cpp
+@@ -8,6 +8,7 @@
+ #include "core/backendoutput.h"
+ #include "core/drmdevice.h"
+ #include "core/renderbackend.h"
++#include "core/renderloop.h"
+ #include "scene/scene.h"
+ #include "texture.h"
+ #include "wayland/linuxdmabufv1clientbuffer.h"
+@@ -287,7 +288,9 @@ void SurfaceItemWayland::handleFramePainted(SceneView *view, LogicalOutput *outp
+         return;
+     }
+     const auto primary = primaryView();
+-    if (!view || !primary || view == primary) {
++    // while tearing, only the tearing window should render more than once per refresh cycle
++    const bool throttled = primary && frame && frame->renderLoop()->isThrottled(this);
++    if (!throttled && (!view || !primary || view == primary)) {
+         // some apps don't react to configure events unless they get frame
+         // callbacks, so we need to send frame callbacks even if the item is
+         // on no view at all, or windows can get stuck off-screen
+@@ -312,7 +315,12 @@ void SurfaceItemWayland::handleFramePainted(SceneView *view, LogicalOutput *outp
+     if (const auto timing = m_surface->requestedTimingOfNextCommit()) {
+         scheduleFrame(timing);
+     }
+-    // TODO only call this once per refresh cycle
++    if (throttled) {
++        if (m_surface->hasFrameCallbacks() || m_surface->hasFifoBarrier()) {
++            scheduleFrame();
++        }
++        return;
++    }
+     // NOTE that clearFifoBarrier can delete this item, and must be called last!
+     m_surface->clearFifoBarrier(output ? std::optional(std::chrono::nanoseconds(1'000'000'000'000) / output->refreshRate()) : std::nullopt);
+ }

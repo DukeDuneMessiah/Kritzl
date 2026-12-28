@@ -30,7 +30,7 @@ Eine Markdown-Notiz ist eine gewöhnliche Textdatei. Text lässt sich **hervorhe
 
 ```rust
 fn main() {
-    let notiz = "hello from kritzel";
+    let notiz = "hello from kritzl";
     println!("{notiz}");
 }
 ```

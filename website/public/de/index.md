@@ -14,7 +14,7 @@ Nimm deine Notizen mit: [OneNote · Goodnotes · Xournal++ · Excalidraw · PDF]
 
 **Windows** 10 & 11 **Linux** Wayland & X11 **Android-Tablets**
 
-Auch fürs iPad: es läuft schon, [selbst installieren](https://github.com/DukeDuneMessiah/Kritzel/blob/main/docs/IPAD_INSTALLATION.md).
+Auch fürs iPad: es läuft schon, [selbst installieren](https://github.com/DukeDuneMessiah/Kritzl/blob/main/docs/IPAD_INSTALLATION.md).
 
 ![Ein Rundgang durch Kritzl: Schreiben auf einem PDF-Übungsblatt, eine Mindmap auf der Endlosfläche, eine Tabelle mit Live-Diagramm, handgeschriebene Mathematik, die sich selbst aufräumt](https://kritzl.org/media/hero.gif)
 

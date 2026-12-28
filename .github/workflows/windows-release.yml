@@ -11,9 +11,9 @@ permissions:
   contents: write
 
 env:
-  # Version shown in the app and the crash log (kritzel-desktop/build.rs): the pushed release tag. The checkout has no
+  # Version shown in the app and the crash log (kritzl-desktop/build.rs): the pushed release tag. The checkout has no
   # tags, so without it the build would fall back to the version in Cargo.toml.
-  KRITZEL_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+  KRITZL_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
 
 jobs:
   build-windows:
@@ -28,38 +28,38 @@ jobs:
           $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
           $rc = Get-ChildItem "$sdk/*/x64/rc.exe" | Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
           if (!$rc) { throw 'Windows SDK resource compiler not found' }
-          $resource = Join-Path $env:RUNNER_TEMP 'kritzel-icon.res'
-          Push-Location kritzel-desktop/windows
+          $resource = Join-Path $env:RUNNER_TEMP 'kritzl-icon.res'
+          Push-Location kritzl-desktop/windows
           try {
-            magick -background none ../assets/icon.svg -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 kritzel.ico
+            magick -background none ../assets/icon.svg -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 kritzl.ico
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & $rc.FullName /nologo /fo $resource kritzel.rc
+            & $rc.FullName /nologo /fo $resource kritzl.rc
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally { Pop-Location }
-          $env:KRITZEL_WINDOWS_ICON_RES = $resource
-          cargo build --locked --release -p kritzel-desktop
+          $env:KRITZL_WINDOWS_ICON_RES = $resource
+          cargo build --locked --release -p kritzl-desktop
       - name: Stage Windows release asset
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item target/release/kritzel-desktop.exe release/kritzel-windows-x64.exe
+          Copy-Item target/release/kritzl-desktop.exe release/kritzl-windows-x64.exe
       - name: Build Windows installer
         shell: pwsh
         run: |
-          $version = ([string]$env:KRITZEL_VERSION).TrimStart('v')
+          $version = ([string]$env:KRITZL_VERSION).TrimStart('v')
           if (!$version) { $version = '0.0.0' }
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version: $version" }
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
-          & $iscc "/DReleaseVersion=$version" kritzel-desktop/windows/kritzel.iss
+          & $iscc "/DReleaseVersion=$version" kritzl-desktop/windows/kritzl.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path release/Kritzel-Setup.exe)) { throw 'Kritzel-Setup.exe was not built' }
+          if (!(Test-Path release/Kritzl-Setup.exe)) { throw 'Kritzl-Setup.exe was not built' }
       - name: Verify install and Start menu shortcut
         shell: pwsh
         run: |
-          $installed = Join-Path $env:LOCALAPPDATA 'Programs/Kritzel/Kritzel.exe'
-          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kritzel.lnk'
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/Kritzl/Kritzl.exe'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kritzl.lnk'
           $args = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-          $setup = Start-Process release/Kritzel-Setup.exe -ArgumentList $args -Wait -PassThru
+          $setup = Start-Process release/Kritzl-Setup.exe -ArgumentList $args -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
           if (!(Test-Path $installed) -or !(Test-Path $shortcut)) { throw 'Installed app or shortcut missing' }
           $shell = New-Object -ComObject WScript.Shell
@@ -74,8 +74,8 @@ jobs:
           if-no-files-found: error
           name: release-windows
           path: |
-            release/Kritzel-Setup.exe
-            release/kritzel-windows-x64.exe
+            release/Kritzl-Setup.exe
+            release/kritzl-windows-x64.exe
 
   build-linux:
     # Older glibc than ubuntu-latest, so the binary and the AppImage run on more distributions.
@@ -85,36 +85,36 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
       - name: Build Linux binary
-        run: cargo build --locked --release -p kritzel-desktop
+        run: cargo build --locked --release -p kritzl-desktop
       - name: Stage Linux release assets
         run: |
-          mkdir -p stage/kritzel-linux-x64 release
-          cp target/release/kritzel-desktop stage/kritzel-linux-x64/kritzel-desktop
-          cp kritzel-desktop/assets/icon.png stage/kritzel-linux-x64/icon.png
-          cp kritzel-desktop/linux/io.github.DukeDuneMessiah.Kritzel.desktop stage/kritzel-linux-x64/
-          cp kritzel-desktop/linux/install-desktop-entry.sh stage/kritzel-linux-x64/
-          tar -czf release/kritzel-linux-x64.tar.gz -C stage kritzel-linux-x64
-          cp target/release/kritzel-desktop release/kritzel-linux-x64
+          mkdir -p stage/kritzl-linux-x64 release
+          cp target/release/kritzl-desktop stage/kritzl-linux-x64/kritzl-desktop
+          cp kritzl-desktop/assets/icon.png stage/kritzl-linux-x64/icon.png
+          cp kritzl-desktop/linux/org.kritzl.Kritzl.desktop stage/kritzl-linux-x64/
+          cp kritzl-desktop/linux/install-desktop-entry.sh stage/kritzl-linux-x64/
+          tar -czf release/kritzl-linux-x64.tar.gz -C stage kritzl-linux-x64
+          cp target/release/kritzl-desktop release/kritzl-linux-x64
       - name: Build AppImage (native, no sandbox)
         run: |
           curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x "$RUNNER_TEMP/appimagetool"
-          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" sh kritzel-desktop/linux/build-appimage.sh \
-            target/release/kritzel-desktop release/Kritzel-x86_64.AppImage
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" sh kritzl-desktop/linux/build-appimage.sh \
+            target/release/kritzl-desktop release/Kritzl-x86_64.AppImage
       - uses: actions/upload-artifact@v4
         with:
           if-no-files-found: error
           name: release-linux
           path: |
-            release/kritzel-linux-x64.tar.gz
-            release/kritzel-linux-x64
-            release/Kritzel-x86_64.AppImage
+            release/kritzl-linux-x64.tar.gz
+            release/kritzl-linux-x64
+            release/Kritzl-x86_64.AppImage
 
   build-flatpak:
     # Sandboxed build of the Flathub manifest as a single-file bundle for people who do not use Flathub yet.
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
       options: --privileged
     steps:
       - uses: actions/checkout@v4
@@ -124,16 +124,16 @@ jobs:
           python3 - <<'PY'
           import os, re
           d = 'packaging/flatpak/'
-          s = open(d + 'io.github.DukeDuneMessiah.Kritzel.yml').read()
+          s = open(d + 'kritzl.yml').read()
           s = re.sub(r"      - type: git\n(?:        .*\n)+", "      - type: dir\n        path: ../..\n", s, count=1)
-          v = os.environ.get('KRITZEL_VERSION')
+          v = os.environ.get('KRITZL_VERSION')
           if v:
-              s = re.sub(r"KRITZEL_VERSION: .*", "KRITZEL_VERSION: " + v, s)
+              s = re.sub(r"KRITZL_VERSION: .*", "KRITZL_VERSION: " + v, s)
           open(d + 'ci.yml', 'w').write(s)
           PY
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: Kritzel-x86_64.flatpak
+          bundle: Kritzl-x86_64.flatpak
           manifest-path: packaging/flatpak/ci.yml
           cache-key: flatpak-${{ github.sha }}
           arch: x86_64
@@ -141,7 +141,7 @@ jobs:
         with:
           if-no-files-found: error
           name: release-flatpak
-          path: Kritzel-x86_64.flatpak
+          path: Kritzl-x86_64.flatpak
 
   build-android:
     runs-on: ubuntu-latest
@@ -183,14 +183,14 @@ jobs:
           else
             echo "::warning::Android signing secrets are missing. This APK uses a runner-generated debug key and cannot update an APK with a different certificate."
           fi
-          OUT_APK="release/kritzel-android-arm64.apk" bash kritzel-android/build-apk.sh
+          OUT_APK="release/kritzl-android-arm64.apk" bash kritzl-android/build-apk.sh
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          "$SDK/build-tools/35.0.0/apksigner" verify release/kritzel-android-arm64.apk
+          "$SDK/build-tools/35.0.0/apksigner" verify release/kritzl-android-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
           if-no-files-found: error
           name: release-android
-          path: release/kritzel-android-arm64.apk
+          path: release/kritzl-android-arm64.apk
 
   publish:
     needs: [build-windows, build-linux, build-flatpak, build-android]
@@ -223,5 +223,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" release/* \
             --verify-tag \
-            --title "Kritzel $GITHUB_REF_NAME" \
+            --title "Kritzl $GITHUB_REF_NAME" \
             "$NOTES"

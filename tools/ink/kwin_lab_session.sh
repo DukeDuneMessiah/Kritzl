@@ -28,14 +28,14 @@ case "${1:-status}" in
 PATH="\$(printf '%s' "\$PATH" | sed 's|$SHIM:||')"
 export PATH
 if [ "\${KWIN_RESTART_COUNT:-0}" -lt 2 ] && [ -x "$PREFIX/bin/kwin_wayland" ]; then
-  echo "Kritzel: gepatchtes KWin aus $PREFIX" >&2
+  echo "Kritzl: gepatchtes KWin aus $PREFIX" >&2
   LD_LIBRARY_PATH="$PREFIX/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" \\
   QT_PLUGIN_PATH="${plugins:+$plugins:}\${QT_PLUGIN_PATH:-/usr/lib/qt6/plugins}" \\
   QML_IMPORT_PATH="${qml:+$qml:}\${QML_IMPORT_PATH:-/usr/lib/qt6/qml}" \\
   XDG_DATA_DIRS="$PREFIX/share:\${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \\
   exec "$PREFIX/bin/kwin_wayland" "\$@"
 fi
-echo "Kritzel: System-KWin (Rückfall)" >&2
+echo "Kritzl: System-KWin (Rückfall)" >&2
 exec /usr/bin/kwin_wayland "\$@"
 EOF
     chmod +x "$SHIM/kwin_wayland"

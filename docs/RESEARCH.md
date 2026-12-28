@@ -19,9 +19,9 @@ geometry/GPU caches exist by now; this distinction remains essential for assessi
 
 | Source | Location | Use |
 |---|---|---|
-| Merged 18 feature areas, feedback and acceptance cases | original feature package (local-only) | Complete wish catalog; the current order in Kritzel takes precedence |
+| Merged 18 feature areas, feedback and acceptance cases | original feature package (local-only) | Complete wish catalog; the current order in Kritzl takes precedence |
 | Old Obsidian project brief | local-only | Historical motivation; no new plugin/vault requirement |
-| 15 research/development documents from 2026-10-27 to 2026-10-29 | local-only text archive | Contains source index S01–S54, ADRs, probes and version addenda up to 0.5.1; test results from back then do not carry over to Kritzel |
+| 15 research/development documents from 2026-10-27 to 2026-10-29 | local-only text archive | Contains source index S01–S54, ADRs, probes and version addenda up to 0.5.1; test results from back then do not carry over to Kritzl |
 | Research on low pen latency, 39 sections | local-only | Research directions and links kept; OneNote internals are not proven |
 | Eleven images and two videos | local-only | Interaction reference, criticized UI states, later design; no finished product assets |
 | Own measurements/experiments | [pen latency](stift-latenz/README.md), [last state](stift-latenz/NEXT_STEPS.md) | The newest dated section takes precedence over outdated conclusions |
@@ -33,9 +33,9 @@ Working copies that were read, no changes to the other projects. The researched 
 | Project / HEAD read | Concrete locations and use |
 |---|---|
 | Excalidraw core `404912c08166f553ed22c97f246d274fbcd74e11` | `packages/element/src/convertToShape.ts` (`recognizeShape`, `convertToShape`), `freedrawPath.ts`; `packages/excalidraw/viewport.ts` and `components/App.viewport.ts`; tests `navigationBounds.test.ts`. Pure fitting, pressure outline, central camera limits |
-| Obsidian Excalidraw host `5e4c83f6370f93d3f794ef7afb9545a6b6208c11` | Historical source index: `PenSettingsModal.ts`, `ObsidianMenu.tsx`, `ExcalidrawAutomate.ts`, `EmbeddedFileLoader.ts`. Host/plugin contracts are not rebuilt in Kritzel |
+| Obsidian Excalidraw host `5e4c83f6370f93d3f794ef7afb9545a6b6208c11` | Historical source index: `PenSettingsModal.ts`, `ObsidianMenu.tsx`, `ExcalidrawAutomate.ts`, `EmbeddedFileLoader.ts`. Host/plugin contracts are not rebuilt in Kritzl |
 | Ink Companion (earlier, unpublished prototype) | `src/pens/model.ts`, `codec.ts`, `store.ts`; `integration/native-style.ts`, `pen-cursor.ts`, `palette-layout.ts`; `selection/*`; `alignment/geometry.ts`; `navigation/model.ts`, `controller.ts`, `elastic.ts` |
-| Excalidraw `3eeb6026bc7f25884491fbadc1941aaffe0ed104`, rough.js `56a2762171b1294d643501e8d14f120db6b27bd7` (2026-12-13) | Excalidraw `packages/element/src/shape.ts` (`generateRoughOptions`, `adjustRoughness`: roughness 0/1/2, kept vertices below 2, one stroke for dashes, less wobble for small shapes); rough.js `src/renderer.ts` (`_line`, `_doubleLine`, `ellipseWithParams`, `_computeEllipsePoints`, `_curve`) and `src/math.ts` (seeded generator). Ported to `kritzel-core/src/sketch.rs` with rough.js's MIT notice; smooth runs use our own low-frequency wobble instead of rough.js's point jitter. Fills: `fillers/hachure-filler.ts`, `hatch-filler.ts`, `scan-line-hachure.ts` (hachure angle -41°, gap 4 × stroke width, fill weight half the stroke). Side-by-side check: `cargo test -p kritzel-core --lib sketch_comparison -- --ignored` writes the clean geometry and Kritzel's drawing to `target/sketch-compare/`; the same shapes were drawn with a local copy of rough.js under Node and compared as PNG (2026-12-13) |
+| Excalidraw `3eeb6026bc7f25884491fbadc1941aaffe0ed104`, rough.js `56a2762171b1294d643501e8d14f120db6b27bd7` (2026-12-13) | Excalidraw `packages/element/src/shape.ts` (`generateRoughOptions`, `adjustRoughness`: roughness 0/1/2, kept vertices below 2, one stroke for dashes, less wobble for small shapes); rough.js `src/renderer.ts` (`_line`, `_doubleLine`, `ellipseWithParams`, `_computeEllipsePoints`, `_curve`) and `src/math.ts` (seeded generator). Ported to `kritzl-core/src/sketch.rs` with rough.js's MIT notice; smooth runs use our own low-frequency wobble instead of rough.js's point jitter. Fills: `fillers/hachure-filler.ts`, `hatch-filler.ts`, `scan-line-hachure.ts` (hachure angle -41°, gap 4 × stroke width, fill weight half the stroke). Side-by-side check: `cargo test -p kritzl-core --lib sketch_comparison -- --ignored` writes the clean geometry and Kritzl's drawing to `target/sketch-compare/`; the same shapes were drawn with a local copy of rough.js under Node and compared as PNG (2026-12-13) |
 | Android reference (legacy app) | `Kritzel/app/src/main/java/ch/kritzel/app/` (legacy Android app): `ink/InkPageView.kt`, `ShapeRecognizer.kt`, `ShapeAssist.kt`; `ui/EditorToolbar.kt`, `data/AppSettings.kt`. Take over existing rules into Rust first |
 
 The Excalidraw core and the companion each carry an MIT license; their LICENSE files were read. If code is actually taken over,
@@ -58,7 +58,7 @@ today. **Reference files, not third-party implementation modules,** were taken o
   tricks are not carried over to the Rust app; the domain rules belong in Rust.
 - The old synthetic recognition probe classified a triangle in Excalidraw as a rhombus. The FineNotes comparison was better, but
   GPL and a small synthetic corpus make it neither a cleared library nor proof of quality.
-- Normal draw and hold stayed open back then. **The Kritzel Android app, by contrast, already has a hold flow**: 380 ms with
+- Normal draw and hold stayed open back then. **The Kritzl Android app, by contrast, already has a hold flow**: 380 ms with
   movement outside `dp(8f)`, at least six live points, shape preview before lift; if no shape is found, another polyline attempt
   after 560 ms. `endDraw` removes timers. Read in `ink/InkPageView.kt`; exact cancel/history/recognition parity still needs
   testing.
@@ -68,7 +68,7 @@ today. **Reference files, not third-party implementation modules,** were taken o
 Specifically re-read on 2026-11-05. Not every source from the original prompt was re-verified. "To build in" means an experiment
 with acceptance here, not an already integrated feature.
 
-| Topic / primary source | Finding | Consequence for Kritzel |
+| Topic / primary source | Finding | Consequence for Kritzl |
 |---|---|---|
 | [Microsoft PredictionTime](https://learn.microsoft.com/en-us/uwp/api/windows.ui.input.inking.inkmodelerattributes.predictiontime?view=winrt-26100) | Default 15 ms, valid 0–20 ms; with high acceleration only part of the configured time | Proves an adaptive Windows Ink API, **not** its use in OneNote. A shorter confidence-dependent horizon is a direction for comparison |
 | [GetPointerPenInfoHistory](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getpointerpeninfohistory) | Coalesced samples, newest first; the history belongs to the current message and can expire with the next | Fetch at the right time in the Windows handler, order/deduplicate; do not try later in the UI |
@@ -106,7 +106,7 @@ folder `stift-latenz/`; no second Kotlin/TS implementation and no layout redesig
 
 ## Android feedback on v0.5.0
 
-[GitHub issue #2 follow-up](https://github.com/DukeDuneMessiah/Kritzel/issues/2#issuecomment-7665724117) reports on a
+[GitHub issue #2 follow-up](https://github.com/DukeDuneMessiah/Kritzl/issues/2#issuecomment-7665724117) reports on a
 Galaxy Tab S7 FE running Android 14. Its screenshots show untranslated labels in the file picker and the foreground
 PDF toolbar over Settings. The PDF pane also shared a single active document between tabs and could clip a page when both
 reading locks were on. Further requests for floating PDF reference panes, angle annotations, laser presets, baseline

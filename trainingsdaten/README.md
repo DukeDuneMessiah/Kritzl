@@ -23,7 +23,7 @@ is not published. Contributors record their own data and keep it in the same fol
   `organize_training.py`. The automatic completion diagnosis is stored locally under
   `target/ink-training/sessions/<session ID>/completion.json`. Only train on logs from completed sessions, never on running ones.
   The recorder only saves locally. It has no option to stage, commit or push recordings.
-- **Any other pen log** in the training format (`stift-*.log` with `HID` lines, e.g. from `KRITZEL_PEN_LOG`) can be placed in
+- **Any other pen log** in the training format (`stift-*.log` with `HID` lines, e.g. from `KRITZL_PEN_LOG`) can be placed in
   `trainingsdaten/predict/`, `docs/stift-latenz/` or `target/ink-training/`; `organize_training.py` collects all three.
 - Raw data format: the existing HID text logs, report 20, position/pressure and device scan time; the device configuration and
   input metadata are also in the logs. None of the commands below starts a recording.
@@ -49,13 +49,13 @@ The [model shipped on 2026-11-07](../docs/stift-latenz/PREDICTION_AND_PIPELINE_2
 networks. Only the Rust predictor computes the features; Python trains on its export:
 
 ```bash
-cargo build --release -p kritzel-core --features ink-calibration --example ink_frames   # with CARGO_TARGET_DIR=target/ink-lab
+cargo build --release -p kritzl-core --features ink-calibration --example ink_frames   # with CARGO_TARGET_DIR=target/ink-lab
 bash tools/ink/export_rows.sh 93                                                       # 93 = features + 20 columns, list in target/ink-lab/rows/all.txt
 py -3.12 tools/ink/train_final.py --seeds 11 12 13 14 --epochs 150 --jerk 0
 py -3.12 docs/stift-latenz/make_ink_golden.py
 ```
 
-`train_final.py` writes `kritzel-core/src/ink_model.bin` and the manifest. `make_ink_golden.py` checks the Rust inference
+`train_final.py` writes `kritzl-core/src/ink_model.bin` and the manifest. `make_ink_golden.py` checks the Rust inference
 against NumPy. The shared browser app builds directly from the Rust source (the legacy web app with its own WASM core has been
 archived since 2026-11-12, so it no longer needs rebuilding).
 For an honest comparison of new features, hold one recording back: `tools/ink/crossval.py`, `fit_holdout.py`, `sweep.py`.

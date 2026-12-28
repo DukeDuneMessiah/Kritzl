@@ -13,56 +13,56 @@ import tempfile
 
 MODES = {
     "standard": {},
-    "replay": {"KRITZEL_INK_REPLAY": "1"},
-    "composite": {"KRITZEL_INK_LAB_COMPOSITE": "1"},
-    "composite-replay": {"KRITZEL_INK_LAB_COMPOSITE": "1", "KRITZEL_INK_REPLAY": "1"},
-    "opaque-replay": {"KRITZEL_INK_LAB_COMPOSITE": "near-opaque", "KRITZEL_INK_REPLAY": "1"},
-    "fast": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1"},
-    "fast-noccs": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1", "INTEL_DEBUG": "noccs"},
-    "fast-gl": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1", "WGPU_BACKEND": "gl"},
-    "fast-ui-4": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1", "KRITZEL_INK_LAB_UI_MS": "4"},
-    "fast-ui-20": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1", "KRITZEL_INK_LAB_UI_MS": "20"},
-    "fast-ui-33": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1", "KRITZEL_INK_LAB_UI_MS": "33"},
-    "fast-unpaced": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1",
-                     "KRITZEL_INK_LAB_UNPACED": "1"},
-    "deadline": {"KRITZEL_INK_LAB_COMPOSITE": "near-opaque", "KRITZEL_INK_REPLAY": "1",
-                 "KRITZEL_INK_LAB_DEADLINE": "1"},
-    "mailbox-replay": {"KRITZEL_PRESENT": "mailbox", "KRITZEL_INK_REPLAY": "1"},
-    "short-replay": {"KRITZEL_INK_LAB_SWAPCHAIN": "1", "KRITZEL_INK_REPLAY": "1"},
-    "opaque-two": {"KRITZEL_INK_LAB_COMPOSITE": "near-opaque", "KRITZEL_INK_REPLAY": "1",
-                   "KRITZEL_INK_LAB_SWAPCHAIN": "2"},
-    "opaque-three": {"KRITZEL_INK_LAB_COMPOSITE": "near-opaque", "KRITZEL_INK_REPLAY": "1",
-                     "KRITZEL_INK_LAB_SWAPCHAIN": "3"},
-    "long-replay": {"KRITZEL_INK_LAB_SWAPCHAIN": "6", "KRITZEL_INK_REPLAY": "1"},
-    "sync": {"KRITZEL_SYNC_PRESENT": "1"},
-    "subsurface": {"KRITZEL_INK_LAB_SUBSURFACE": "1"},
-    "stroke": {"KRITZEL_INK_LAB_SUBSURFACE": "stroke", "KRITZEL_FAST_WINDOW": "1"},
-    "stroke-throttle": {"KRITZEL_INK_LAB_SUBSURFACE": "stroke", "KRITZEL_FAST_WINDOW": "1",
-                        "KRITZEL_INK_LAB_CHILD_THROTTLE": "1"},
-    "dma": {"KRITZEL_INK_LAB_SUBSURFACE": "dma"},
-    "full": {"KRITZEL_INK_LAB_FULLSCREEN": "1"},
-    "full-tear": {"KRITZEL_INK_LAB_FULLSCREEN": "1", "KRITZEL_INK_LAB_HIDE_CURSOR": "1", "INTEL_DEBUG": "noccs",
-                  "KRITZEL_VRR_PACING": "0"},
-    "full-tear-ccs": {"KRITZEL_INK_LAB_FULLSCREEN": "1", "KRITZEL_INK_LAB_HIDE_CURSOR": "1",
-                      "KRITZEL_VRR_PACING": "0"},
-    "full-nocursor": {"KRITZEL_INK_LAB_FULLSCREEN": "1", "KRITZEL_INK_LAB_HIDE_CURSOR": "1"},
-    "nocursor": {"KRITZEL_INK_LAB_HIDE_CURSOR": "1"},
-    "unpaced-vrr": {"KRITZEL_VRR_PACING": "0"},
-    "nofresh": {"KRITZEL_VRR_FRESH_MS": "0"},
-    "debug": {"KRITZEL_VRR_DEBUG": "1"},
-    "pause300": {"KRITZEL_VRR_PAUSE_MS": "300"},
-    "pause100": {"KRITZEL_VRR_PAUSE_MS": "100"},
-    "lead1": {"KRITZEL_VRR_LEAD_MS": "1"},
-    "lead05": {"KRITZEL_VRR_LEAD_MS": "0.5"},
-    "lead0": {"KRITZEL_VRR_LEAD_MS": "0"},
-    "lead5": {"KRITZEL_VRR_LEAD_MS": "5", "KRITZEL_VRR_FRESH_MS": "0"},
-    "lead8": {"KRITZEL_VRR_LEAD_MS": "8", "KRITZEL_VRR_FRESH_MS": "0"},
-    "lead11": {"KRITZEL_VRR_LEAD_MS": "11", "KRITZEL_VRR_FRESH_MS": "0"},
-    "fresh5": {"KRITZEL_VRR_FRESH_MS": "5"},
-    "fast-unpaced-vrr": {"KRITZEL_FAST_WINDOW": "1", "KRITZEL_INK_REPLAY": "1", "KRITZEL_VRR_PACING": "0"},
-    "full-noccs": {"KRITZEL_INK_LAB_FULLSCREEN": "1", "INTEL_DEBUG": "noccs"},
-    "full-replay-noccs": {"KRITZEL_INK_LAB_FULLSCREEN": "1", "INTEL_DEBUG": "noccs",
-                          "KRITZEL_INK_REPLAY": "1"},
+    "replay": {"KRITZL_INK_REPLAY": "1"},
+    "composite": {"KRITZL_INK_LAB_COMPOSITE": "1"},
+    "composite-replay": {"KRITZL_INK_LAB_COMPOSITE": "1", "KRITZL_INK_REPLAY": "1"},
+    "opaque-replay": {"KRITZL_INK_LAB_COMPOSITE": "near-opaque", "KRITZL_INK_REPLAY": "1"},
+    "fast": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1"},
+    "fast-noccs": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1", "INTEL_DEBUG": "noccs"},
+    "fast-gl": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1", "WGPU_BACKEND": "gl"},
+    "fast-ui-4": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1", "KRITZL_INK_LAB_UI_MS": "4"},
+    "fast-ui-20": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1", "KRITZL_INK_LAB_UI_MS": "20"},
+    "fast-ui-33": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1", "KRITZL_INK_LAB_UI_MS": "33"},
+    "fast-unpaced": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1",
+                     "KRITZL_INK_LAB_UNPACED": "1"},
+    "deadline": {"KRITZL_INK_LAB_COMPOSITE": "near-opaque", "KRITZL_INK_REPLAY": "1",
+                 "KRITZL_INK_LAB_DEADLINE": "1"},
+    "mailbox-replay": {"KRITZL_PRESENT": "mailbox", "KRITZL_INK_REPLAY": "1"},
+    "short-replay": {"KRITZL_INK_LAB_SWAPCHAIN": "1", "KRITZL_INK_REPLAY": "1"},
+    "opaque-two": {"KRITZL_INK_LAB_COMPOSITE": "near-opaque", "KRITZL_INK_REPLAY": "1",
+                   "KRITZL_INK_LAB_SWAPCHAIN": "2"},
+    "opaque-three": {"KRITZL_INK_LAB_COMPOSITE": "near-opaque", "KRITZL_INK_REPLAY": "1",
+                     "KRITZL_INK_LAB_SWAPCHAIN": "3"},
+    "long-replay": {"KRITZL_INK_LAB_SWAPCHAIN": "6", "KRITZL_INK_REPLAY": "1"},
+    "sync": {"KRITZL_SYNC_PRESENT": "1"},
+    "subsurface": {"KRITZL_INK_LAB_SUBSURFACE": "1"},
+    "stroke": {"KRITZL_INK_LAB_SUBSURFACE": "stroke", "KRITZL_FAST_WINDOW": "1"},
+    "stroke-throttle": {"KRITZL_INK_LAB_SUBSURFACE": "stroke", "KRITZL_FAST_WINDOW": "1",
+                        "KRITZL_INK_LAB_CHILD_THROTTLE": "1"},
+    "dma": {"KRITZL_INK_LAB_SUBSURFACE": "dma"},
+    "full": {"KRITZL_INK_LAB_FULLSCREEN": "1"},
+    "full-tear": {"KRITZL_INK_LAB_FULLSCREEN": "1", "KRITZL_INK_LAB_HIDE_CURSOR": "1", "INTEL_DEBUG": "noccs",
+                  "KRITZL_VRR_PACING": "0"},
+    "full-tear-ccs": {"KRITZL_INK_LAB_FULLSCREEN": "1", "KRITZL_INK_LAB_HIDE_CURSOR": "1",
+                      "KRITZL_VRR_PACING": "0"},
+    "full-nocursor": {"KRITZL_INK_LAB_FULLSCREEN": "1", "KRITZL_INK_LAB_HIDE_CURSOR": "1"},
+    "nocursor": {"KRITZL_INK_LAB_HIDE_CURSOR": "1"},
+    "unpaced-vrr": {"KRITZL_VRR_PACING": "0"},
+    "nofresh": {"KRITZL_VRR_FRESH_MS": "0"},
+    "debug": {"KRITZL_VRR_DEBUG": "1"},
+    "pause300": {"KRITZL_VRR_PAUSE_MS": "300"},
+    "pause100": {"KRITZL_VRR_PAUSE_MS": "100"},
+    "lead1": {"KRITZL_VRR_LEAD_MS": "1"},
+    "lead05": {"KRITZL_VRR_LEAD_MS": "0.5"},
+    "lead0": {"KRITZL_VRR_LEAD_MS": "0"},
+    "lead5": {"KRITZL_VRR_LEAD_MS": "5", "KRITZL_VRR_FRESH_MS": "0"},
+    "lead8": {"KRITZL_VRR_LEAD_MS": "8", "KRITZL_VRR_FRESH_MS": "0"},
+    "lead11": {"KRITZL_VRR_LEAD_MS": "11", "KRITZL_VRR_FRESH_MS": "0"},
+    "fresh5": {"KRITZL_VRR_FRESH_MS": "5"},
+    "fast-unpaced-vrr": {"KRITZL_FAST_WINDOW": "1", "KRITZL_INK_REPLAY": "1", "KRITZL_VRR_PACING": "0"},
+    "full-noccs": {"KRITZL_INK_LAB_FULLSCREEN": "1", "INTEL_DEBUG": "noccs"},
+    "full-replay-noccs": {"KRITZL_INK_LAB_FULLSCREEN": "1", "INTEL_DEBUG": "noccs",
+                          "KRITZL_INK_REPLAY": "1"},
 }
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -178,32 +178,32 @@ def run(binary, source, directory, mode, seconds):
     book = directory / "Lab.kritzel"
     shutil.copyfile(ROOT / "claude/beispiele/beispiel-endlosblatt-web-v79.kritzel", book)
     env = dict(os.environ)
-    for key in ("DISPLAY", "APPDATA", "INTEL_DEBUG", "KRITZEL_LINUX_TEARING",
-                "KRITZEL_EVDEV_PEN", "KRITZEL_HIDRAW_PEN", "KRITZEL_PEN_CALIBRATION",
-                "KRITZEL_COMPOSITOR_PACING", "KRITZEL_SYNC_PRESENT", "KRITZEL_VRR_PACING", "KRITZEL_VRR_FRESH_MS",
-                "KRITZEL_VRR_LEAD_MS", "KRITZEL_VRR_DEBUG", "KRITZEL_VRR_PAUSE_MS"):
+    for key in ("DISPLAY", "APPDATA", "INTEL_DEBUG", "KRITZL_LINUX_TEARING",
+                "KRITZL_EVDEV_PEN", "KRITZL_HIDRAW_PEN", "KRITZL_PEN_CALIBRATION",
+                "KRITZL_COMPOSITOR_PACING", "KRITZL_SYNC_PRESENT", "KRITZL_VRR_PACING", "KRITZL_VRR_FRESH_MS",
+                "KRITZL_VRR_LEAD_MS", "KRITZL_VRR_DEBUG", "KRITZL_VRR_PAUSE_MS"):
         env.pop(key, None)
     trace = directory / "trace.csv"
     log = directory / "present.log"
     env.update({
         "XDG_CONFIG_HOME": str(directory / "config"),
         "XDG_DATA_HOME": str(directory / "data"),
-        "KRITZEL_INK_LAB_LOG": str(source),
-        "KRITZEL_INK_LAB_COMPOSITE": "0",
-        "KRITZEL_INK_LAB_SWAPCHAIN": "4",
-        "KRITZEL_INK_LAB_SUBSURFACE": "0",
-        "KRITZEL_INK_LAB_CHILD_THROTTLE": "0",
-        "KRITZEL_INK_LAB_DEADLINE": "0",
-        "KRITZEL_INK_LAB_UNPACED": "0",
-        "KRITZEL_INK_LAB_FULLSCREEN": "0",
-        "KRITZEL_INK_LAB_HIDE_CURSOR": "0",
-        "KRITZEL_INK_LAB_UI_MS": "12",
-        "KRITZEL_FAST_WINDOW": "0",
-        "KRITZEL_INK_REPLAY": "0",
-        "KRITZEL_CURSOR_TIP": "0",
-        "KRITZEL_PRESENT": "immediate",
-        "KRITZEL_PEN_LOG": str(log),
-        "KRITZEL_TRACE": str(trace),
+        "KRITZL_INK_LAB_LOG": str(source),
+        "KRITZL_INK_LAB_COMPOSITE": "0",
+        "KRITZL_INK_LAB_SWAPCHAIN": "4",
+        "KRITZL_INK_LAB_SUBSURFACE": "0",
+        "KRITZL_INK_LAB_CHILD_THROTTLE": "0",
+        "KRITZL_INK_LAB_DEADLINE": "0",
+        "KRITZL_INK_LAB_UNPACED": "0",
+        "KRITZL_INK_LAB_FULLSCREEN": "0",
+        "KRITZL_INK_LAB_HIDE_CURSOR": "0",
+        "KRITZL_INK_LAB_UI_MS": "12",
+        "KRITZL_FAST_WINDOW": "0",
+        "KRITZL_INK_REPLAY": "0",
+        "KRITZL_CURSOR_TIP": "0",
+        "KRITZL_PRESENT": "immediate",
+        "KRITZL_PEN_LOG": str(log),
+        "KRITZL_TRACE": str(trace),
         "WGPU_BACKEND": "vulkan",
     })
     env.update(MODES[mode])
@@ -218,13 +218,13 @@ def main():
     parser.add_argument("recording", type=Path)
     parser.add_argument("modes", nargs="+", choices=MODES)
     parser.add_argument("--seconds", type=int, choices=range(4, 61), default=16, metavar="4..60")
-    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/kritzel-desktop")
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/kritzl-desktop")
     args = parser.parse_args()
-    work = Path(tempfile.mkdtemp(prefix="kritzel-window-lab-"))
+    work = Path(tempfile.mkdtemp(prefix="kritzl-window-lab-"))
     print(work, flush=True)
     source = work / "input.log"
     excerpt(args.recording, source, args.seconds)
-    binary = work / "kritzel-desktop"
+    binary = work / "kritzl-desktop"
     shutil.copy2(args.binary, binary)
     for number, mode in enumerate(args.modes, 1):
         run(binary, source, work / f"{number:02d}-{mode}", mode, args.seconds)

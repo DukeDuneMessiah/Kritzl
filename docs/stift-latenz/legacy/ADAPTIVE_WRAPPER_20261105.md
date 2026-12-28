@@ -7,7 +7,7 @@ The goal is a direct, calm stroke tip on Windows **and Linux**. The problem is n
 
 ## What changed
 
-`kritzel-core/src/predict_adaptive.rs` extends the existing trained model instead of introducing a second platform solution.
+`kritzl-core/src/predict_adaptive.rs` extends the existing trained model instead of introducing a second platform solution.
 `predict.rs` and the shipped weights are kept for comparison.
 
 - Two candidates: trained continuation and local curved motion. Points that actually arrive later evaluate both per horizon
@@ -26,7 +26,7 @@ The goal is a direct, calm stroke tip on Windows **and Linux**. The problem is n
   well. The previous division distorted speed and model range.
 
 Default upper limit on the desktop: 70 ms; F7/F8 change it between 0 and 80 ms; the core may shorten it down to zero.
-`KRITZEL_PREDICT_MS=0` disables the temporary look-ahead. This is an experimental state, not a finished device calibration.
+`KRITZL_PREDICT_MS=0` disables the temporary look-ahead. This is an experimental state, not a finished device calibration.
 
 ## Platforms and actual use
 
@@ -45,7 +45,7 @@ preserved there in future, before the lossy public touch event.
 ## Reproducible comparisons
 
 ```powershell
-cargo build --release -p kritzel-core --example adaptive_replay --example predict_lab
+cargo build --release -p kritzl-core --example adaptive_replay --example predict_lab
 ./target/release/examples/adaptive_replay.exe 70 docs/stift-latenz/stift-aufnahme100d-20261104-203717.log docs/stift-latenz/stift-aufnahme100e-mittel-20261104-212632.log
 py -3.12 docs/stift-latenz/prediction_audit.py
 ```

@@ -1,6 +1,6 @@
 # Build output
 /target/
-/kritzel-desktop/web/pkg/
+/kritzl-desktop/web/pkg/
 node_modules/
 dist/
 build/

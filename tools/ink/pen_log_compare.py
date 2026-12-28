@@ -3,7 +3,7 @@
 
     python3 tools/ink/pen_log_compare.py trainingsdaten/vergleich/linux/NAME.log [windows.log ...]
 
-The first file comes from KRITZEL_PEN_LOG; further ones are training recordings (raw reports only) for comparison.
+The first file comes from KRITZL_PEN_LOG; further ones are training recordings (raw reports only) for comparison.
 Only reads files, opens no devices. Without NumPy, so that it runs on any system.
 """
 import bisect

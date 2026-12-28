@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Diagnosis with root: why does KWin not flip without waiting (tearing) in fullscreen, although Kritzel requests it?
+# Diagnosis with root: why does KWin not flip without waiting (tearing) in fullscreen, although Kritzl requests it?
 #
 #   bash tools/ink/diag_tearing.sh
 #
-# Asks for the sudo password once. Opens a Kritzel fullscreen window four times for about 8 s that replays recorded
+# Asks for the sudo password once. Opens a Kritzl fullscreen window four times for about 8 s that replays recorded
 # pen data (do not touch anything). Briefly enables the kernel's DRM messages and, in two runs, disables PSR
 # (panel self refresh). At the end everything is as before. Result: target/diag-tearing/<time>/summary.txt
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
-BIN=target/lab/release/kritzel-desktop
+BIN=target/lab/release/kritzl-desktop
 REC=trainingsdaten/vergleich/linux/20261112-220339-fenster-standard.log
-[ -x "$BIN" ] || { echo "Fehlt: $BIN (cargo build --release -p kritzel-desktop --features ink-lab --target-dir target/lab)"; exit 1; }
+[ -x "$BIN" ] || { echo "Fehlt: $BIN (cargo build --release -p kritzl-desktop --features ink-lab --target-dir target/lab)"; exit 1; }
 OUT="target/diag-tearing/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 SUM="$OUT/summary.txt"
@@ -20,7 +20,7 @@ sudo -v || exit 1
 DRM_DEBUG=/sys/module/drm/parameters/debug
 OLD_DEBUG="$(sudo cat "$DRM_DEBUG")"
 PSR_DEBUG="$(sudo find /sys/kernel/debug/dri -maxdepth 3 \( -name i915_edp_psr_debug -o -name i915_psr_debug \) 2>/dev/null | head -1)"
-VRR_RULE="$(bash tools/ink/kde_vrr.sh status | grep -c 'Fensterregel für Kritzel: an')"
+VRR_RULE="$(bash tools/ink/kde_vrr.sh status | grep -c 'Fensterregel für Kritzl: an')"
 FOLLOW=""
 
 restore() {
@@ -56,7 +56,7 @@ trap restore EXIT
 
 run_case() {
   local name="$1" mode="$2"
-  echo "KRITZEL-DIAG $name start" | sudo tee /dev/kmsg >/dev/null
+  echo "KRITZL-DIAG $name start" | sudo tee /dev/kmsg >/dev/null
   sudo sh -c "dmesg -w > '$OUT/$name.dmesg'" &
   FOLLOW=$!
   sudo sh -c "echo 0x14 > $DRM_DEBUG"
@@ -78,7 +78,7 @@ run_case() {
            END { printf "Bilder %d, ohne Warten (Tearing) %d, ohne Kopie %d\n", total, tear, zero }' "$work/01-$mode/present.log"
     fi
     echo "-- Kernel (ab Marke, ohne Zeitstempel, nach Häufigkeit)"
-    awk -v mark="KRITZEL-DIAG $name start" 'index($0, mark) { on = 1; next } on' "$OUT/$name.dmesg" \
+    awk -v mark="KRITZL-DIAG $name start" 'index($0, mark) { on = 1; next } on' "$OUT/$name.dmesg" \
       | grep -iE 'async|tear|psr|selective|not support|reject|invalid|fail|EINVAL|modifier|can.t' \
       | sed -E 's/^\[[^]]*\] *//; s/0x[0-9a-f]+/0xN/g; s/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -40
     echo "-- Zeilen im Mitschnitt: $(wc -l < "$OUT/$name.dmesg")"

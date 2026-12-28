@@ -1,4 +1,4 @@
-# Kritzel: plan from tool to product (as of 2026-11-03)
+# Kritzl: plan from tool to product (as of 2026-11-03)
 
 > Current technical requirements are in [ARCHITECTURE.md](../ARCHITECTURE.md); the old Tauri/two-codebase sections below are
 > historical product context. Confirmed on 2026-11-05: now drawing speed/prediction, then the remaining features, then new
@@ -72,7 +72,7 @@
 Migrating the existing Android and browser features takes precedence. These wishes are explicitly recorded but not to be treated
 as implemented yet:
 
-- **Recognize shapes by holding:** with the normal pen, e.g. draw a rectangle and hold briefly at the end; Kritzel converts it into
+- **Recognize shapes by holding:** with the normal pen, e.g. draw a rectangle and hold briefly at the end; Kritzl converts it into
   an editable shape without selecting the shape tool first. The existing Android recognition rules are taken over first for
   parity; the desired interaction is preserved.
 - **Handwritten shape style:** optionally slightly imperfect lines, corners and curves like Excalidraw; reproducible rendering,

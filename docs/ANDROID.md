@@ -1,28 +1,28 @@
 # Android app
 
-The Android app is a thin host of the shared egui UI from `kritzel-desktop` (see [ARCHITECTURE.md](../ARCHITECTURE.md)):
-`kritzel-android/` contains only the launcher (`android_main`, via `android-activity`) and a small Java helper for system
+The Android app is a thin host of the shared egui UI from `kritzl-desktop` (see [ARCHITECTURE.md](../ARCHITECTURE.md)):
+`kritzl-android/` contains only the launcher (`android_main`, via `android-activity`) and a small Java helper for system
 dialogs. All features, rules and drawing come from the same Rust code as on the desktop.
 
 | | |
 |---|---|
-| Display name | **Kritzel Neu** (beta) |
+| Display name | **Kritzl Neu** (beta) |
 | `applicationId` | `ch.kritzel.rust` |
 | Version | 2.0.0-beta.N |
 | Release tag | `android-rust-v2.0.0-beta.N` |
 
-Settings › About shows "Kritzel Neu (Rust) 2.0.0-beta.N", the git revision and the core version. Behavior that intentionally
+Settings › About shows "Kritzl Neu (Rust) 2.0.0-beta.N", the git revision and the core version. Behavior that intentionally
 differs on the tablet from the PC is listed in [PLATFORM_DIFFERENCES.md](PLATFORM_DIFFERENCES.md).
 
 ## Building
 
 ```bash
-bash kritzel-android/build-apk.sh          # release build (measurements, beta packages)
-FAST=1 bash kritzel-android/build-apk.sh   # profile android-dev, without LTO, incremental about 30 s
+bash kritzl-android/build-apk.sh          # release build (measurements, beta packages)
+FAST=1 bash kritzl-android/build-apk.sh   # profile android-dev, without LTO, incremental about 30 s
 ```
 
 The APK is built without Gradle (Android SDK/NDK required; javac → d8 → `classes.dex` for the Java helper). The first build
-takes long (about two hours on a laptop), incremental builds about six minutes in release. `kritzel-desktop` also checks for
+takes long (about two hours on a laptop), incremental builds about six minutes in release. `kritzl-desktop` also checks for
 `aarch64-linux-android` and `x86_64-linux-android` with `cargo check`.
 
 ## Updates from GitHub Releases
@@ -30,7 +30,7 @@ takes long (about two hours on a laptop), incremental builds about six minutes i
 Release tags `vX.Y.Z` set the APK's version name and increasing version code. To install updates over an existing
 APK, GitHub Actions must sign every release with the same key. Store the release keystore as
 `ANDROID_KEYSTORE_BASE64` in the repository's Actions secrets, with `ANDROID_KEY_ALIAS`,
-`ANDROID_KEYSTORE_PASS` and `ANDROID_KEY_PASS`; `kritzel-android/setup-release-signing.sh` creates the key with
+`ANDROID_KEYSTORE_PASS` and `ANDROID_KEY_PASS`; `kritzl-android/setup-release-signing.sh` creates the key with
 `openssl` (PKCS12, no Java needed), asks for the password and stores all four secrets with `gh`, and refuses to replace
 a key that is already stored. Keep a private backup of that key. Without those settings,
 the APK is signed with a temporary debug key and Android can reject it as an update.
@@ -43,18 +43,18 @@ the older APK. Android does not accept the new signature in place of the install
 The activity handles all configuration changes itself (`configChanges` in the manifest, including attaching a keyboard,
 language, font size and new system colors after a wallpaper change, `assetsPaths`; this one needs platform
 `android-37.0` for building), so it is not recreated for them. When Android destroys the activity anyway, the vendored winit
-leaves the event loop (`KRITZEL_PATCH`), the app saves, and `android_main` ends the process; the next start is a fresh
+leaves the event loop (`KRITZL_PATCH`), the app saves, and `android_main` ends the process; the next start is a fresh
 process. winit cannot run a second event loop in the same process.
 
 ## What works
 
 - egui/wgpu runs on the device (tested on a Lenovo tablet), pressure arrives, pen latency subjectively good.
 - **Pen and finger are separated** (palm rejection, the pen switches to drawing): the vendored
-  `kritzel-desktop/vendor/winit` (copy of 0.30.13) puts the `MotionEvent` tool type into the upper bits of the touch ID
-  (`KRITZEL_PATCH`); `pen.rs` evaluates it. Pen buttons, pressure, pen prediction via the shared UI, finger gestures,
+  `kritzl-desktop/vendor/winit` (copy of 0.30.13) puts the `MotionEvent` tool type into the upper bits of the touch ID
+  (`KRITZL_PATCH`); `pen.rs` evaluates it. Pen buttons, pressure, pen prediction via the shared UI, finger gestures,
   full-screen page overview, page flipping and "new page".
 - **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`), exchange via archive or
-  sync. Import through the system file picker (Java helper `kritzel-android/java/ch/kritzel/rust/KritzelActivity.java`);
+  sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
   `pick_file` and `save_file` (via a cache file plus `commit_save` in `host::write_linked`). "Open PDF …" also accepts
   `.kritzel` archives; the notebook's own ID is kept, an identical ID creates a copy (`import_archive_notebook`). Export via
   the card menu or selection bar "Save as file (.kritzel)" (`start_archive_export`).

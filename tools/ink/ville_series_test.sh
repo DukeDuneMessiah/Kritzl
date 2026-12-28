@@ -57,7 +57,7 @@ if [ "$(uname -r)" != "$KVER" ]; then
 fi
 
 echo "Durchgang 2: Testkernel $KVER läuft. Prüfe Tearing im Vollbild mit dem unveränderten KWin."
-echo "Es öffnet sich viermal kurz ein Kritzel-Vollbild, bitte nichts anfassen."
+echo "Es öffnet sich viermal kurz ein Kritzl-Vollbild, bitte nichts anfassen."
 bash tools/ink/diag_tearing.sh > /dev/null 2>&1
 summary="$(ls -t target/diag-tearing/*/summary.txt 2>/dev/null | head -1)"
 if [ -z "$summary" ]; then

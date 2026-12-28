@@ -62,7 +62,7 @@ Open PDF keeps handwriting, notes and text boxes that are stored as annotations 
 
 ### Is Kritzl available for iPad?
 
-It runs on the iPad, but the App Store is expensive for a free student project, so it is not listed there. You can build and install it yourself by following the [iPad guide](https://github.com/DukeDuneMessiah/Kritzel/blob/main/docs/IPAD_INSTALLATION.md). It is still experimental.
+It runs on the iPad, but the App Store is expensive for a free student project, so it is not listed there. You can build and install it yourself by following the [iPad guide](https://github.com/DukeDuneMessiah/Kritzl/blob/main/docs/IPAD_INSTALLATION.md). It is still experimental.
 
 ready when you are ✎
 

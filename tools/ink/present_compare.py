@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluates the frame times of a recording made with KRITZEL_PEN_LOG: when does the compositor take a frame, and does the tip hit?
+"""Evaluates the frame times of a recording made with KRITZL_PEN_LOG: when does the compositor take a frame, and does the tip hit?
 
     python3 tools/ink/present_compare.py trainingsdaten/vergleich/linux/NAME.log
 

@@ -1,7 +1,7 @@
 # Notes for AI agents (Claude, Codex, …)
 
 **Before any work, read and follow [`ARCHITECTURE.md`](ARCHITECTURE.md).** It defines where each piece of logic belongs:
-computation in `kritzel-core`, presentation and interaction once in `kritzel-desktop` (`kritzel_ui`), platform adaptation only
+computation in `kritzl-core`, presentation and interaction once in `kritzl-desktop` (`kritzl_ui`), platform adaptation only
 in the thin hosts. Everything is Rust; there is no Kotlin or TypeScript app to keep in sync.
 
 The dated [repository map](docs/REPOSITORY_MAP.md) locates existing features,
@@ -16,10 +16,10 @@ unless the user explicitly asks for a different approach.
 
 Use vendor-neutral names for public files and directories, including examples and media. Keep format extensions and saved keys that existing imports and documents depend on.
 
-This repository is public and starts from a single clean commit. Old local checkouts of Kritzel may still contain private
+This repository is public and starts from a single clean commit. Old local checkouts of Kritzl may still contain private
 history, other branches, tags, remotes and local-only data (recordings, notes). Nothing of that may ever reach this repository.
 
-- **Work only in a fresh clone.** If you (or the machine) worked on Kritzel before, do not reuse that folder: create a new work
+- **Work only in a fresh clone.** If you (or the machine) worked on Kritzl before, do not reuse that folder: create a new work
   folder and clone this repository into it (`git clone <this repository's URL> <new folder>`). Never push from an older
   checkout, never add the old repository as a remote and never merge, cherry-pick or rebase anything from it.
 - **Commit identity (mandatory).** Every contributor commits under their **own** GitHub login with that account's anonymous
@@ -56,12 +56,12 @@ history, other branches, tags, remotes and local-only data (recordings, notes). 
 Everything about development is written in English: commit messages, branch and tag names, code identifiers, code comments,
 test names, log/diagnostic output, documentation under `docs/` and READMEs, issue and PR texts. Only what users see in the app
 stays in the user's language: UI strings are written once in German in the code and translated through the language tables
-(`kritzel-desktop/i18n/*.tsv`); every new string gets its English entry there. Example notebooks may contain German sample text.
+(`kritzl-desktop/i18n/*.tsv`); every new string gets its English entry there. Example notebooks may contain German sample text.
 Older commits with German messages stay as they are (history is never rewritten).
 
 ## Speed always takes priority (mandatory)
 
-Kritzel is a pen app: the stroke must appear under the pen as fast as possible on Windows and Linux (Wayland).
+Kritzl is a pen app: the stroke must appear under the pen as fast as possible on Windows and Linux (Wayland).
 **With every change, no matter to which feature, check the effect on speed.** A feature that makes the stroke slower is a bug,
 even if it otherwise works correctly. Saving on the UI thread, vsync as the default and per-frame computation have in the past
 let the stroke fall up to 2 cm behind the pen.
@@ -75,7 +75,7 @@ let the stroke fall up to 2 cm behind the pen.
 - Anything meant only for the Android app goes behind `cfg!(target_os = "android")` so it does not slow down the desktop.
 - Change the pen path (present thread, wet ink, raw path, Wayland reader, `vendor/egui-wgpu`) only with measurements
   before/after; change the predictor only through the training workflow.
-- Measure before/after with `write_bench`/`app_write_bench` (also with real recordings, `KRITZEL_BENCH_LOG`). The commit
+- Measure before/after with `write_bench`/`app_write_bench` (also with real recordings, `KRITZL_BENCH_LOG`). The commit
   message gets a line **"Tempo: …"** (measured, unchanged, or why it is not critical).
 
 **Priorities:** drawing latency/prediction first, then features, appearance last. New wishes and sources go to
@@ -98,7 +98,7 @@ Show what is still missing there greyed out.
 
 ## One app, not one per developer (mandatory)
 
-Kritzel stays one project with one editor, one header bar per view, one tool row and one library, however many people work
+Kritzl stays one project with one editor, one header bar per view, one tool row and one library, however many people work
 on it. Every extra mode doubles the places where a future bug must be fixed and tested.
 
 - **No new views, workspaces or parallel UIs.** Do not add another layout, header bar, tool row variant or library next to
@@ -106,7 +106,7 @@ on it. Every extra mode doubles the places where a future bug must be fixed and 
   differently, change it there (for everyone) or add an ordinary setting that every view respects.
 - **New features are built for the whole app.** A new feature (for example stickers, an AI assistant, spell checking of
   handwriting, mirroring to an external display) goes into the shared code once and is wired into both views, never
-  into one mode only. Computation goes into `kritzel-core`, as `ARCHITECTURE.md` says.
+  into one mode only. Computation goes into `kritzl-core`, as `ARCHITECTURE.md` says.
 - **Extend what exists instead of building it twice.** Check first whether the app already has the feature. Stickers, for
   example, already exist: the snippet gallery ("Bausteine", `editor_blocks.rs`, snippets stored under `_blocks/`)
   saves any selection (drawings, pictures, text) with categories and inserts it again anywhere. Anything more (a sticker library, GIFs, a picker of recent photos)
@@ -131,23 +131,34 @@ Menus, dialogs and controls are built from the shared helpers in [`docs/UI_STYLE
 `icon_button`, `dropdown`, `switch_row`, `text_field`) for everything else. **Never use egui's default widgets** (`ui.button`,
 `selectable_label`, `ComboBox`, `checkbox`, `ui.heading`, unstyled `egui::Button`) in new or changed UI: they look small and
 very round next to the rest of the app, and each feature built with them had to be restyled by hand afterwards. If no helper
-fits, add one to `widgets.rs`. `cargo test -p kritzel-desktop --test ui_style` fails when a file gains such widgets; after
+fits, add one to `widgets.rs`. `cargo test -p kritzl-desktop --test ui_style` fails when a file gains such widgets; after
 restyling old code, lower the record as the test message says.
 
-**Scrolling** goes through Kritzel's own wheel and touchpad handling, never egui's: show scroll areas with
+**Scrolling** goes through Kritzl's own wheel and touchpad handling, never egui's: show scroll areas with
 `wheel_scroll::vertical`/`vertical_rows`/`horizontal` (or a `PaneScroll`), as described in `docs/UI_STYLE.md`, section
 "Scrolling". egui's own handling lags behind a Windows touchpad and hops on with Windows' momentum message.
-`cargo test -p kritzel-desktop --test scroll_style` fails when a file gains a plain egui scroll area. When scrolling
-feels wrong, measure first with `KRITZEL_TRACE` (it also logs every wheel message on Windows), then fix.
+`cargo test -p kritzl-desktop --test scroll_style` fails when a file gains a plain egui scroll area. When scrolling
+feels wrong, measure first with `KRITZL_TRACE` (it also logs every wheel message on Windows), then fix.
+
+## Name: Kritzl, formerly Kritzel (mandatory)
+
+The project was renamed after v0.8.0. Everything new says **Kritzl**. The old name stays only where existing notebooks or
+installations depend on it, never rename these without a migration:
+
+- the file ending `.kritzel` (also `.kritzel-pens`, `.kritzel-settings`) and the marks inside files (PDF, InkML, Excalidraw, pen looks);
+- folder names on disk and in the cloud (`Kritzel/_data`, `Kritzel/_backup`, `00_Kritzel`, `Documents/Kritzel`), the settings
+  folder `kritzel-desktop` and the browser storage `kritzel.rust.files`;
+- app IDs (`org.kritzl.Kritzl`, `ch.kritzel.rust` with its Java classes, `ch.kritzel.desktop`), the sign-in address
+  `kritzel://auth` and the to-do interface `/kritzel/v1`.
 
 ## Folders
 
 | Folder | Contents |
 |---|---|
-| `kritzel-core/` | Rust core: format, geometry, clip, merge, sync rules, prediction; golden files in `tests/golden/` |
-| `kritzel-desktop/` | Shared Rust UI `kritzel_ui` (egui + wgpu): native desktop app, browser host in `web/`, Android host |
-| `kritzel-android/` | Android app: thin launcher (`android_main`) and APK build without Gradle (`build-apk.sh`) |
-| `kritzel-ffi/` | Bridge core → Kotlin/Swift (uniffi), generated bindings in `bindings/` (prepared for iOS) |
+| `kritzl-core/` | Rust core: format, geometry, clip, merge, sync rules, prediction; golden files in `tests/golden/` |
+| `kritzl-desktop/` | Shared Rust UI `kritzl_ui` (egui + wgpu): native desktop app, browser host in `web/`, Android host |
+| `kritzl-android/` | Android app: thin launcher (`android_main`) and APK build without Gradle (`build-apk.sh`) |
+| `kritzl-ffi/` | Bridge core → Kotlin/Swift (uniffi), generated bindings in `bindings/` (prepared for iOS) |
 | `docs/` | Documentation, entry point in `README.md` in the root folder |
 | `tools/`, `trainingsdaten/` | Measurement and training tools, prediction corpus and device comparison (data local-only) |
 | `claude/` | Example notebooks (`beispiele/`) and pen designs (`stift-entwuerfe/`) |
@@ -155,11 +166,11 @@ feels wrong, measure first with `KRITZEL_TRACE` (it also logs every wheel messag
 ## Commands
 
 ```bash
-cargo fmt && cargo clippy -p kritzel-core -p kritzel-ffi --all-targets -- -D warnings && cargo test -p kritzel-core
-cargo clippy -p kritzel-desktop --all-targets -- -D warnings && cargo test -p kritzel-desktop
-cd kritzel-desktop && cargo run --release -- ../claude/beispiele/beispiel-endlosblatt-web-v79.kritzel
+cargo fmt && cargo clippy -p kritzl-core -p kritzl-ffi --all-targets -- -D warnings && cargo test -p kritzl-core
+cargo clippy -p kritzl-desktop --all-targets -- -D warnings && cargo test -p kritzl-desktop
+cd kritzl-desktop && cargo run --release -- ../claude/beispiele/beispiel-endlosblatt-web-v79.kritzel
 ```
 
-Build the browser host: `node kritzel-desktop/web/build.mjs` (details in `kritzel-desktop/web/README.md`).
+Build the browser host: `node kritzl-desktop/web/build.mjs` (details in `kritzl-desktop/web/README.md`).
 
 **Agent working mode:** verify with compiler, core tests and headless (windowless) tests rather than driving client windows.

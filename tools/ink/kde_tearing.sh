@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# KDE Plasma (KWin): frame flips without waiting (tearing) for Kritzel in a normal window, as on Windows.
+# KDE Plasma (KWin): frame flips without waiting (tearing) for Kritzl in a normal window, as on Windows.
 #
-#   bash tools/ink/kde_tearing.sh an      # window rule "force tearing" for io.github.DukeDuneMessiah.Kritzel, VRR rule off
+#   bash tools/ink/kde_tearing.sh an      # window rule "force tearing" for org.kritzl.Kritzl, VRR rule off
 #   bash tools/ink/kde_tearing.sh aus     # remove the rule, VRR rule on again
 #   bash tools/ink/kde_tearing.sh status
 #
@@ -25,15 +25,15 @@ order_without() {
 case "${1:-status}" in
   an)
     bash tools/ink/kde_vrr.sh aus >/dev/null
-    kwriteconfig6 --file "$RULES" --group "$GROUP" --key Description "Kritzel: Tearing im Fenster"
-    kwriteconfig6 --file "$RULES" --group "$GROUP" --key wmclass "io.github.DukeDuneMessiah.Kritzel"
+    kwriteconfig6 --file "$RULES" --group "$GROUP" --key Description "Kritzl: Tearing im Fenster"
+    kwriteconfig6 --file "$RULES" --group "$GROUP" --key wmclass "org.kritzl.Kritzl"
     kwriteconfig6 --file "$RULES" --group "$GROUP" --key wmclassmatch 1
     kwriteconfig6 --file "$RULES" --group "$GROUP" --key tearing true
     kwriteconfig6 --file "$RULES" --group "$GROUP" --key tearingrule 2
     rest="$(order_without)"
     kwriteconfig6 --file "$RULES" --group General --key Order "${GROUP}${rest:+,$rest}"
     qdbus_cmd org.kde.KWin /KWin reconfigure >/dev/null
-    echo "Tearing für Kritzel eingeschaltet (VRR-Regel aus)."
+    echo "Tearing für Kritzl eingeschaltet (VRR-Regel aus)."
     ;;
   aus)
     for key in Description wmclass wmclassmatch tearing tearingrule; do
@@ -42,13 +42,13 @@ case "${1:-status}" in
     kwriteconfig6 --file "$RULES" --group General --key Order "$(order_without)"
     qdbus_cmd org.kde.KWin /KWin reconfigure >/dev/null
     bash tools/ink/kde_vrr.sh an >/dev/null
-    echo "Tearing für Kritzel ausgeschaltet (VRR-Regel wieder an)."
+    echo "Tearing für Kritzl ausgeschaltet (VRR-Regel wieder an)."
     ;;
   status)
     if [ "$(kreadconfig6 --file "$RULES" --group "$GROUP" --key tearingrule)" = "2" ]; then
-      echo "Tearing-Regel für Kritzel: an"
+      echo "Tearing-Regel für Kritzl: an"
     else
-      echo "Tearing-Regel für Kritzel: aus"
+      echo "Tearing-Regel für Kritzl: aus"
     fi
     bash tools/ink/kde_vrr.sh status
     ;;

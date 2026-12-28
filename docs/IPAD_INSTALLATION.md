@@ -1,6 +1,6 @@
-# Install Kritzel on an iPad
+# Install Kritzl on an iPad
 
-The iPad build is experimental. Its source lives on `dev` in [Kritzel](https://github.com/DukeDuneMessiah/Kritzel). Build the unsigned IPA from that branch using `codemagic.yaml`; the GitHub iOS workflow checks compilation only. File import/export through a UIKit picker, system clipboard integration and device latency verification are still pending.
+The iPad build is experimental. Its source lives on `dev` in [Kritzl](https://github.com/DukeDuneMessiah/Kritzl). Build the unsigned IPA from that branch using `codemagic.yaml`; the GitHub iOS workflow checks compilation only. File import/export through a UIKit picker, system clipboard integration and device latency verification are still pending.
 
 ## Set up AltStore Classic
 
@@ -10,9 +10,9 @@ The iPad build is experimental. Its source lives on `dev` in [Kritzel](https://g
 
 ## Install the test build
 
-1. Download `Kritzel-unsigned.ipa` from the Codemagic build artifacts for `dev` and save it in Files.
+1. Download `Kritzl-unsigned.ipa` from the Codemagic build artifacts for `dev` and save it in Files.
 2. Open **AltStore Classic**, go to **My Apps**, tap **+** and select the IPA. AltStore signs and installs the app.
-3. Open Kritzel from the Home Screen.
+3. Open Kritzl from the Home Screen.
 
 ## Refresh and update
 

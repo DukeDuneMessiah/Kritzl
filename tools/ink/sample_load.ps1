@@ -2,7 +2,7 @@
 # Unlike Get-Counter, the CIM classes do not depend on the Windows display language.
 param(
     [Parameter(Mandatory = $true)][string]$Output,
-    [string]$ProcessName = 'kritzel-desktop',
+    [string]$ProcessName = 'kritzl-desktop',
     [int]$IntervalSeconds = 2,
     [int]$MaxSeconds = 900
 )

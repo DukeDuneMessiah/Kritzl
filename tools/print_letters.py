@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the outlines of the app font for printed chart lettering (kritzel-core/src/print_letters.txt).
+"""Writes the outlines of the app font for printed chart lettering (kritzl-core/src/print_letters.txt).
 
 One letter per line: the character, its advance and its closed outlines, all in 1/400 of a digit height
 (x to the right, y down, baseline 0). Usage: python3 tools/print_letters.py
@@ -10,8 +10,8 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
-FONT = ROOT / "kritzel-desktop/assets/inter-500.ttf"
-OUT = ROOT / "kritzel-core/src/print_letters.txt"
+FONT = ROOT / "kritzl-desktop/assets/inter-500.ttf"
+OUT = ROOT / "kritzl-core/src/print_letters.txt"
 CHARS = [chr(c) for c in range(33, 127)] + list("äöüÄÖÜß°±²³·×÷–—‘’“”…€µ")
 UNIT = 400
 

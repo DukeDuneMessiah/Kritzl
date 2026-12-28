@@ -14,12 +14,12 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 HZ = np.array([10.0, 20.0, 30.0, 40.0, 60.0, 80.0])
-fixture_path = ROOT / "kritzel-core/tests/golden/ink_model.json"
-model = ROOT / "kritzel-core/src/ink_model.bin"
+fixture_path = ROOT / "kritzl-core/tests/golden/ink_model.json"
+model = ROOT / "kritzl-core/src/ink_model.bin"
 output = ROOT / "target/ink-lab/golden.json"
 output.parent.mkdir(parents=True, exist_ok=True)
 subprocess.run(
-    ["cargo", "run", "--release", "-p", "kritzel-core", "--features", "ink-calibration", "--example", "ink_frames",
+    ["cargo", "run", "--release", "-p", "kritzl-core", "--features", "ink-calibration", "--example", "ink_frames",
      "--", "--golden", str(fixture_path), str(output)],
     cwd=ROOT,
     check=True,

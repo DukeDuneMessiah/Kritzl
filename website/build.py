@@ -35,7 +35,7 @@ SRC = ROOT / "src"
 OUT = ROOT / "public"
 
 SITE = "https://kritzl.org"
-REPO = "DukeDuneMessiah/Kritzel"
+REPO = "DukeDuneMessiah/Kritzl"
 
 # Pages that are only for people: the error page and the forwarder to GitHub's issue form.
 NOT_INDEXED = {"404", "issue"}
@@ -320,11 +320,11 @@ def page(name: str, code: str, meta: dict[str, str], body: str) -> str:
 
 # Short links served by Cloudflare Pages; release assets keep the names the release workflow gives them.
 REDIRECTS = [
-    ("/download/windows", "{latest}/Kritzel-Setup.exe", 302),
-    ("/download/windows-portable", "{latest}/kritzel-windows-x64.exe", 302),
-    ("/download/linux", "{latest}/Kritzel-x86_64.AppImage", 302),
-    ("/download/flatpak", "{latest}/Kritzel-x86_64.flatpak", 302),
-    ("/download/android", "{latest}/kritzel-android-arm64.apk", 302),
+    ("/download/windows", "{latest}/Kritzl-Setup.exe", 302),
+    ("/download/windows-portable", "{latest}/kritzl-windows-x64.exe", 302),
+    ("/download/linux", "{latest}/Kritzl-x86_64.AppImage", 302),
+    ("/download/flatpak", "{latest}/Kritzl-x86_64.flatpak", 302),
+    ("/download/android", "{latest}/kritzl-android-arm64.apk", 302),
     ("/releases", "{repo}/releases", 302),
     ("/github", "{repo}", 302),
     ("/bug", "{repo}/issues/new", 302),
@@ -372,8 +372,8 @@ def write_for_readers(pages: dict[tuple[str, str], tuple[dict[str, str], str]]) 
         "> (Wayland and X11) and Android tablets, written in Rust and made by students. It is an alternative to\n"
         "> OneNote and Goodnotes with importers for both, PDF annotation, an endless canvas, and tools for\n"
         "> engineering and mathematics: hand-drawn plots with formulas, integrals, transforms and Bode diagrams.\n\n"
-        "No account or subscription. Notebooks are files in a folder the user chooses. The app, its file names and\n"
-        "the source repository still use the former spelling \"Kritzel\" while the rename is in progress.\n"
+        "No account or subscription. Notebooks are files in a folder the user chooses. Notebooks keep\n"
+        "the file ending .kritzel from the former name, which the app used up to version 0.8.0.\n"
     )
     index = [intro]
     for code, heading in (("en", "Pages"), ("de", "Seiten auf Deutsch")):

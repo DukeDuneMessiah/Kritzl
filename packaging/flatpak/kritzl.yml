@@ -1,0 +1,74 @@
+# Flatpak manifest for Kritzl. Build and test locally: see packaging/README.md.
+# No access to /dev/input or /dev/hidraw: the pen is read through the compositor, a bit slower than the native build.
+# Needs a release whose files already carry the ID org.kritzl.Kritzl (desktop entry, metainfo, window app ID).
+app-id: org.kritzl.Kritzl
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: kritzl-desktop
+
+finish-args:
+  - --share=ipc                  # X11 shared memory (fallback-x11)
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri                 # GPU (wgpu / Vulkan)
+  - --share=network              # Nextcloud, OneDrive, Git remotes
+  - --filesystem=xdg-documents   # default place for notebooks; other folders through the file chooser portal
+  # A running Nextcloud desktop client (native or Flatpak): its socket, and its settings file to find synced folders.
+  - --filesystem=xdg-run/Nextcloud
+  - --filesystem=xdg-config/Nextcloud/nextcloud.cfg:ro
+  - --filesystem=~/.var/app/com.nextcloud.desktopclient.nextcloud/config/Nextcloud/nextcloud.cfg:ro
+  # Git over SSH: keys stay in the user's agent; known_hosts is needed because SSH runs without prompts.
+  - --socket=ssh-auth
+  - --filesystem=~/.ssh/known_hosts:ro
+  # Settings of the former app ID, read once by kritzl-start.sh.
+  - --filesystem=~/.var/app/io.github.DukeDuneMessiah.Kritzel:ro
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/kritzl/cargo
+    CARGO_NET_OFFLINE: 'true'
+    # Shown in the settings and the crash log. Same value as the tag below.
+    KRITZL_VERSION: v0.8.1
+
+modules:
+  # The runtime has no git, and "Git as a storage location" calls it.
+  - name: git
+    buildsystem: simple
+    build-commands:
+      - make -j$FLATPAK_BUILDER_N_JOBS prefix=/app NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_GETTEXT=1 INSTALL_SYMLINKS=1 install
+      - install -Dm644 COPYING -t /app/share/licenses/org.kritzl.Kritzl/git
+    sources:
+      - type: archive
+        url: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.98.0.tar.xz
+        sha256: e47d8a27b093a7f1c3bb7dd0b11af9a9f187b14b62349033f45e7e3c7ad15725
+
+  - name: kritzl
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --locked
+      - cargo --offline build --release --locked -p kritzl-desktop --bin kritzl-desktop
+      # The program sits in libexec; the start script in bin takes over old settings once and runs it.
+      - install -Dm755 target/release/kritzl-desktop -t /app/libexec
+      - install -Dm755 kritzl-start.sh /app/bin/kritzl-desktop
+      # Without the screen clip action: it starts screenshot programs of the system, which the sandbox cannot reach.
+      - sed -e 's|@BIN@|kritzl-desktop|g' -e '/^Actions=/d' -e '/^\[Desktop Action /,$d' kritzl-desktop/linux/org.kritzl.Kritzl.desktop > org.kritzl.Kritzl.desktop
+      - install -Dm644 org.kritzl.Kritzl.desktop -t /app/share/applications
+      - install -Dm644 kritzl-desktop/linux/org.kritzl.Kritzl.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 kritzl-desktop/assets/icon.png /app/share/icons/hicolor/256x256/apps/org.kritzl.Kritzl.png
+      - install -Dm644 kritzl-desktop/assets/icon.svg /app/share/icons/hicolor/scalable/apps/org.kritzl.Kritzl.svg
+      # Licenses of the app and of the built-in fonts.
+      - install -Dm644 LICENSE -t /app/share/licenses/org.kritzl.Kritzl
+      - install -Dm644 kritzl-desktop/assets/LIZENZ-*.txt -t /app/share/licenses/org.kritzl.Kritzl
+    sources:
+      - type: git
+        url: https://github.com/DukeDuneMessiah/Kritzl.git
+        tag: v0.8.1
+        commit: FULL_COMMIT_HASH_OF_THE_TAG
+      # Generated from Cargo.lock, see packaging/README.md.
+      - cargo-sources.json
+      - type: file
+        path: kritzl-start.sh

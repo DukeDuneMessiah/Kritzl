@@ -1,11 +1,11 @@
 # HISTORICAL: the current trainer is train_context_model.py, see trainingsdaten/README.md.
 #!/usr/bin/env python3
-"""Trains the pen predictor from all recordings and writes kritzel-core/src/predict_prior.bin.
+"""Trains the pen predictor from all recordings and writes kritzl-core/src/predict_prior.bin.
 
     python vorhersage_training.py --pruefen            # training without test recordings, numbers on the test recordings, writes nothing
     python vorhersage_training.py --schreiben          # training with ALL recordings, writes the weights
 
-Model (see kritzel-core/src/predict.rs): last 24 positions relative to the current one, rotated into the direction of travel, linear
+Model (see kritzl-core/src/predict.rs): last 24 positions relative to the current one, rotated into the direction of travel, linear
 onto the displacement for +10..+80 ms, separate weights per speed range (25, 100, 300, 900 mm/s, softly blended). Ridge plus a
 penalty on the jerk of the visible predicted piece. Do not round positions: winit delivers himetric, i.e. finer than a pixel.
 Needs numpy. Test recordings: file names containing a part from --test (default 100d, 100e).

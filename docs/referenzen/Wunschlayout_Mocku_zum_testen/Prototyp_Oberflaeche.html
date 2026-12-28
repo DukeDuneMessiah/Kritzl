@@ -1,10 +1,10 @@
-<title>Kritzel Oberflächenprüfstand</title>
+<title>Kritzl Oberflächenprüfstand</title>
 <meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Serif:wght@400;700&display=swap">
 <style>
 /* Layout: header above the page, pens hang from the top edge of the ribbon. The test bench at the bottom is not part of the app. */
 :root {
-  /* Colors from kritzel-desktop/src/theme.rs (calm paper) */
+  /* Colors from kritzl-desktop/src/theme.rs (calm paper) */
   --bg:#F3F4F7; --surface:#FFFFFF; --surface2:#F7F8FA; --ink:#14161A; --muted:#565D6B; --acc:#0A60EE; --onacc:#FFFFFF;
   --accc:#E7EFFD; --line:rgba(20,22,26,.09); --line2:rgba(20,22,26,.16); --desk:#E8EAEE; --err:#D4271C;
   --head:#E4E6EB; --tools:#FFFFFF; --hover:rgba(20,22,26,.06); --press:rgba(20,22,26,.10);
@@ -491,7 +491,7 @@ function penSVG(kind, color, w = 1, opt = {}) {
 function lum6(c) { return c && c[0] === "#" && c.length === 7 ? lum(c) : .5; }
 const KIND = { FOUNTAIN: "Füller", BALLPOINT: "Kugelschreiber", PENCIL: "Bleistift", HIGHLIGHTER: "Textmarker" };
 const PEN_STEPS = [.5, .75, 1, 1.5, 2, 3, 4, 6, 8, 12], MARKER_STEPS = [6, 8, 12, 16, 20, 24, 30, 36];
-/* Palettes from kritzel-core/src/palette.rs */
+/* Palettes from kritzl-core/src/palette.rs */
 const PALETTES = {
   Standard: [0x14161a, 0xe5384d, 0xf08a1c, 0xf5c400, 0x1fb36b, 0x12b8d8, 0x2f6bff, 0xa53fe0, 0xf2408f],
   Wald: [0x14342b, 0x1f5c3a, 0x3c8d40, 0x7cb342, 0xb7d58c, 0x5d4037, 0x8d6e63, 0xd7c4a1],

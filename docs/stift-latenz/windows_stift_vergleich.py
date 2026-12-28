@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Compares in ONE window when Windows delivers the same pen position via two paths.
 
-Red:  WM_POINTER, the path used by winit/egui and thus Kritzel.
+Red:  WM_POINTER, the path used by winit/egui and thus Kritzl.
 Blue: Raw Input (raw HID report of the pen), the path without pointer processing.
 
 Drawing is done directly with GDI, without a frame loop and without GPU buffers. If the red line is under the Windows cross here
-but not in Kritzel, the lag is in Kritzel. The script also measures the time between the two paths.
+but not in Kritzl, the lag is in Kritzl. The script also measures the time between the two paths.
 
     python windows_stift_vergleich.py --dauer 30 --label vergleich
 
@@ -255,7 +255,7 @@ def lauf(dauer, log):
     wc.lpfnWndProc = proc
     wc.hInstance = inst
     wc.hbrBackground = 6  # COLOR_WINDOW + 1
-    wc.lpszClassName = "KritzelStiftVergleich"
+    wc.lpszClassName = "KritzlStiftVergleich"
     if not u32.RegisterClassW(ctypes.byref(wc)):
         sys.exit(f"RegisterClass: {ctypes.get_last_error()}")
     hwnd = [u32.CreateWindowExW(0, wc.lpszClassName, "Stift-Messung", 0x10CF0000, 0, 0, schirm[0], schirm[1], None, None, inst, None)]

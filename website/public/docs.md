@@ -271,11 +271,11 @@ No, but it is the nicest way to use Kritzl. It works with Windows Ink pens (Surf
 
 ### Does it work on iPad, iPhone or Mac?
 
-iPad: yes, if you install it yourself. It runs on the iPad, but the App Store is expensive for a free student project, so it is not listed there. You can build and install it yourself by following the [iPad guide](https://github.com/DukeDuneMessiah/Kritzel/blob/main/docs/IPAD_INSTALLATION.md). It is still experimental. There is no iPhone or Mac version yet.
+iPad: yes, if you install it yourself. It runs on the iPad, but the App Store is expensive for a free student project, so it is not listed there. You can build and install it yourself by following the [iPad guide](https://github.com/DukeDuneMessiah/Kritzl/blob/main/docs/IPAD_INSTALLATION.md). It is still experimental. There is no iPhone or Mac version yet.
 
-### Why does the app still say "Kritzel"?
+### Why do my notebooks end in `.kritzel`?
 
-Kritzl was called Kritzel until December 2026. The new name is arriving in the app step by step. Your notebooks and settings are not affected.
+Kritzl was called Kritzel until version 0.8.0. The file ending and the names of existing folders stay, so your notebooks, settings and devices keep working together.
 
 ### Something doesn't work. What can I do?
 

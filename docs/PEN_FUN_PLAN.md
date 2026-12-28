@@ -11,7 +11,7 @@ new Android app and the desktop share the core and must work.
 - Marker: crossings intentionally do not get darker (`render.rs`). No marker blending in scope.
 - Pen sets: today there are three (`pen_presets.rs`); new: a menu with any number.
 
-## Part A: stroke effects (core, `kritzel-core/src/ink_style.rs`)
+## Part A: stroke effects (core, `kritzl-core/src/ink_style.rs`)
 Level off / subtle / strong (factor L = 0 / 1 / 1.8), default subtle, setting "Stifteffekte" (pen effects). File format unchanged.
 Computed only from position, pressure, point spacing (speed) and stroke seed (hash of the first coordinates in page points,
 zoom-independent).
@@ -27,7 +27,7 @@ zoom-independent).
   time, otherwise the stroke jumps on pen up. Tests: stream = reference, off = previous result.
 - Reference: prototype `claude/stift-entwuerfe/stift-prototyp.html`.
 
-## Part B: new pen icons (`kritzel-desktop/src/pen_art.rs`)
+## Part B: new pen icons (`kritzl-desktop/src/pen_art.rs`)
 **Design: the project's icon draft (2026-11-12), files in `docs/referenzen/stift-symbole/`.** It replaces an earlier
 approximation (40° nib with a body filled in the pen color). Tile and label stay as in the reference image (grey rounded tile
 only for the selected pen, label below).
@@ -92,7 +92,7 @@ headless, device acceptance open.
 ## Order and checks
 1. Baseline: `write_bench`, `app_write_bench`, `ink_tests.rs`. 2. Part A. 3. Parts B and C. 4. Part D. 5. Part E first round.
 6. Part E second round (optional).
-Checks: `cargo fmt && cargo clippy -p kritzel-core -p kritzel-desktop -p kritzel-ffi --all-targets -- -D warnings`,
-`cargo test -p kritzel-core`, `cargo test -p kritzel-desktop --lib`, snapshots (`--ignored snapshots`). Commit message with
+Checks: `cargo fmt && cargo clippy -p kritzl-core -p kritzl-desktop -p kritzl-ffi --all-targets -- -D warnings`,
+`cargo test -p kritzl-core`, `cargo test -p kritzl-desktop --lib`, snapshots (`--ignored snapshots`). Commit message with
 "Tempo: …" and "Tablet: …". Example notebooks under `claude/beispiele/`, docs in
 `docs/PLATFORM_DIFFERENCES.md`.

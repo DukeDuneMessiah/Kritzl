@@ -271,11 +271,11 @@ Nein, aber so macht Kritzl am meisten Freude. Es funktioniert mit Windows-Ink-St
 
 ### Läuft es auf iPad, iPhone oder Mac?
 
-iPad: ja, wenn du es selbst installierst. Auf dem iPad läuft Kritzl schon, der App Store ist für ein freies Studierendenprojekt aber teuer, deshalb ist es dort nicht gelistet. Du kannst es nach der [iPad-Anleitung](https://github.com/DukeDuneMessiah/Kritzel/blob/main/docs/IPAD_INSTALLATION.md) selbst bauen und installieren. Es ist noch experimentell. Für iPhone und Mac gibt es noch keine Version.
+iPad: ja, wenn du es selbst installierst. Auf dem iPad läuft Kritzl schon, der App Store ist für ein freies Studierendenprojekt aber teuer, deshalb ist es dort nicht gelistet. Du kannst es nach der [iPad-Anleitung](https://github.com/DukeDuneMessiah/Kritzl/blob/main/docs/IPAD_INSTALLATION.md) selbst bauen und installieren. Es ist noch experimentell. Für iPhone und Mac gibt es noch keine Version.
 
-### Warum steht in der App noch «Kritzel»?
+### Warum enden meine Hefte auf `.kritzel`?
 
-Kritzl hiess bis Dezember 2026 Kritzel. Der neue Name kommt Schritt für Schritt in die App. Deine Hefte und Einstellungen sind davon nicht betroffen.
+Kritzl hiess bis Version 0.8.0 Kritzel. Die Dateiendung und die Namen bestehender Ordner bleiben, damit deine Hefte, Einstellungen und Geräte weiter zusammenpassen.
 
 ### Etwas funktioniert nicht. Was kann ich tun?
 

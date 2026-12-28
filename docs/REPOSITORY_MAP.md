@@ -34,15 +34,15 @@ Later the same day the separate Workspace view was folded back into the classic 
 
 | Layer | Entry points and important files | Responsibility |
 |---|---|---|
-| Shared core | `kritzel-core/src/lib.rs`, `model.rs`, `archive.rs`, `storage.rs` | Document rules, geometry, archive compatibility, native streaming storage |
-| Shared app | `kritzel-desktop/src/lib.rs` | App state, active documents, configuration, jobs, autosave, host entry points |
+| Shared core | `kritzl-core/src/lib.rs`, `model.rs`, `archive.rs`, `storage.rs` | Document rules, geometry, archive compatibility, native streaming storage |
+| Shared app | `kritzl-desktop/src/lib.rs` | App state, active documents, configuration, jobs, autosave, host entry points |
 | Editor | `editor.rs` and `editor_*.rs` | Canvas interaction, tools, page history, side panes, Ribbon and classic controls |
 | Library | `library.rs`, `library_*.rs`, `locations_ui.rs` | Notebooks, subjects, folders, recent items, import and storage selection |
 | Platform I/O | `host.rs`, `dialoge.rs`, `dialoge_ios.rs`, `web.rs`, `folder_mirror.rs` | System file access, dialogs and browser storage |
 | Windows/Linux | `src/main.rs`, `run_native` in `src/lib.rs` | Native window host and platform input/render integration |
-| Android | `kritzel-android/src/lib.rs`, Java helper, `build-apk.sh` | NativeActivity launcher, SAF, system clipboard/sharing and widgets |
-| iPad | iOS `run_native`, `src/ios.rs`, `kritzel-ios/Info.plist`, `codemagic.yaml` | UIKit launch, sandbox, safe areas, Pencil/widget input, unsigned IPA |
-| UniFFI | `kritzel-ffi/src`, `bindings`, `tools/generate-bindings.py` | Core interfaces for Kotlin/Swift helpers |
+| Android | `kritzl-android/src/lib.rs`, Java helper, `build-apk.sh` | NativeActivity launcher, SAF, system clipboard/sharing and widgets |
+| iPad | iOS `run_native`, `src/ios.rs`, `kritzl-ios/Info.plist`, `codemagic.yaml` | UIKit launch, sandbox, safe areas, Pencil/widget input, unsigned IPA |
+| UniFFI | `kritzl-ffi/src`, `bindings`, `tools/generate-bindings.py` | Core interfaces for Kotlin/Swift helpers |
 
 New document rules belong in the core and new shared interaction belongs in the
 existing UI. Platform-specific event/file/runtime adaptation belongs in the host.
@@ -114,7 +114,7 @@ their measured constraints as part of the existing behavior.
 
 The source inventory contains 885 core, 850 shared-UI and 16 FFI `#[test]`
 annotations at the reviewed tip. These are static counts, not executed test totals.
-Examples and golden files under `claude/beispiele` and `kritzel-core/tests`
+Examples and golden files under `claude/beispiele` and `kritzl-core/tests`
 provide compatibility cases.
 
 | Change area | Existing checks to inspect/run |
@@ -122,14 +122,14 @@ provide compatibility cases.
 | File/model/settings | core `format`, `storage`, `settings`, `sidecars`, archive tests; unknown-data round trips |
 | Input/gestures | `pen.rs`, `editor_input`, `editor_pointer`, `editor_object_touch`, `editor_gestures`; real device reproduction |
 | Rendering/latency | retained/wet GPU tests, `write_bench`, `app_write_bench`, platform recordings |
-| Shared controls | `cargo test -p kritzel-desktop --test ui_style`; both Ribbon and classic entry points |
-| Browser | locked WASM build, `kritzel-desktop/web` smoke tests and folder write behavior |
-| FFI | `cargo test -p kritzel-ffi`; regenerate bindings after interface/doc-comment changes |
+| Shared controls | `cargo test -p kritzl-desktop --test ui_style`; both Ribbon and classic entry points |
+| Browser | locked WASM build, `kritzl-desktop/web` smoke tests and folder write behavior |
+| FFI | `cargo test -p kritzl-ffi`; regenerate bindings after interface/doc-comment changes |
 | Android | native target build, SAF/IME/back/lifecycle checks, stable signing key for updates |
 | iPad | Codemagic build, existing headless iOS tests, fullscreen/windowed touch/Pencil and save/reopen on device |
 
 The current core workflow runs core tests and Clippy for core/FFI on Windows/Linux.
-It has no explicit `cargo test -p kritzel-ffi` step. The desktop workflow tests
+It has no explicit `cargo test -p kritzl-ffi` step. The desktop workflow tests
 Windows/Linux. The GitHub iOS workflow checks compilation; Codemagic packages the
 device IPA. Neither substitutes for iPad device tests.
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts Kritzel while recording pen data and frame times. Closing the app ends the recording.
+# Starts Kritzl while recording pen data and frame times. Closing the app ends the recording.
 #   bash tools/ink/aufnahme_linux.sh [short-name]
 # Storage, evaluation and comparison with Windows: trainingsdaten/vergleich/README.md
 set -u
@@ -15,7 +15,7 @@ echo "Aufnahme: $stem.log und .csv. Zum Beenden die App schliessen."
 # What sits on the GPU's planes meanwhile, read-only. Shows whether the cursor tip lands on the hardware plane.
 python3 tools/ink/ebenen_mitschnitt.py "$PWD/$stem.ebenen.txt" 2>/dev/null &
 planes=$!
-KRITZEL_PEN_LOG="$PWD/$stem.log" KRITZEL_TRACE="$PWD/$stem.csv" ./target/release/kritzel-desktop
+KRITZL_PEN_LOG="$PWD/$stem.log" KRITZL_TRACE="$PWD/$stem.csv" ./target/release/kritzl-desktop
 kill "$planes" 2>/dev/null; wait "$planes" 2>/dev/null
 [ -f "$stem.ebenen.txt" ] && cat "$stem.ebenen.txt"
 echo "Aufnahme beendet. Eintrag in trainingsdaten/vergleich/README.md ergänzen und mitpushen: $stem.*"

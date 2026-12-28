@@ -2,7 +2,7 @@
 """Measures the time from the pen (kernel) to the cursor plane. Start once with sudo.
 
 Records the raw pen data and the i915 tracepoint for plane updates and writes
-both to ~/kritzel-latenz.log. Changes nothing permanently: the trace settings
+both to ~/kritzl-latenz.log. Changes nothing permanently: the trace settings
 are reset at the end. Evaluation: linux_latenz_auswerten.py
 """
 import fcntl, os, pwd, re, select, struct, sys, time
@@ -30,7 +30,7 @@ def pen_device():
 if os.geteuid() != 0:
     sys.exit("Bitte mit sudo starten")
 user = pwd.getpwuid(int(os.environ.get("SUDO_UID", "0")))
-out_path = os.path.join(user.pw_dir, "kritzel-latenz.log")
+out_path = os.path.join(user.pw_dir, "kritzl-latenz.log")
 clock_before = re.search(r"\[(\S+)\]", open(f"{T}/trace_clock").read())[1]
 
 pen = os.open(pen_device(), os.O_RDONLY | os.O_NONBLOCK)

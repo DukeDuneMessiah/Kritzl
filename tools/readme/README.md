@@ -1,7 +1,7 @@
 # README pictures and GIFs
 
 The pictures in `docs/media/` are recorded by the app itself, without a window: tests in
-`kritzel-desktop/src/editor_readme_media.rs` build made-up notebooks (Calculus I, Physics, Ideas, Linear Algebra),
+`kritzl-desktop/src/editor_readme_media.rs` build made-up notebooks (Calculus I, Physics, Ideas, Linear Algebra),
 drive the real app (pen strokes, clicks, typing) and save every frame through the GPU renderer.
 
 ```bash
@@ -40,5 +40,5 @@ hand and move the sheet with `glide`.
 - Look at every frame before committing (`target/readme-media/<scene>/`), especially dialogs that show paths.
 - On Windows the notebooks go to `%TEMP%`, which holds the user name, and a folder inside the repository makes the app
   offer Git sync with a toast. Run the tests with `TMP`, `TEMP`, `APPDATA`, `LOCALAPPDATA`, `HOME` and `USERPROFILE`
-  pointing into a neutral folder outside any repository (e.g. `C:/tmp/kritzel-readme/...`); without ImageMagick, any
+  pointing into a neutral folder outside any repository (e.g. `C:/tmp/kritzl-readme/...`); without ImageMagick, any
   tool that builds GIFs from `frames.txt` the same way as `make_media.sh` works.

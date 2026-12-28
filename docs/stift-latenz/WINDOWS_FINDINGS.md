@@ -74,7 +74,7 @@ Horizon 15 ms (two samples), median / p95:
 
 ## Test bench and learning predictor (2026-11-04, evening)
 
-`kritzel-core/examples/predict_lab.rs` replays recordings causally: the method only sees the past, predicts 40 ms ahead and is
+`kritzl-core/examples/predict_lab.rs` replays recordings causally: the method only sees the past, predicts 40 ms ahead and is
 compared with the actual position 40 ms later (positions rounded to the screen pixel grid of 0.157 mm, as in the app). Training
 and tuning used only `stift-aufnahme90`, `stift-desktop` and `stift-onenote`; `stift-aufnahme100b` was a pure test set.
 `stift-aufnahme100c` was recorded afterwards and is still unused (fresh test set).
@@ -94,7 +94,7 @@ comes from the separate run.
 
 ## App frame rate (finding from `trace-app-1.csv`)
 
-`KRITZEL_TRACE=file.csv` writes one line per frame. While drawing in Kritzel on Windows:
+`KRITZL_TRACE=file.csv` writes one line per frame. While drawing in Kritzl on Windows:
 
 - Frame interval median 42 ms (p95 58 ms, max 144 ms), i.e. about 24 frames/s, although the CPU time per frame is only a median
   of 7.7 ms.
@@ -107,8 +107,8 @@ Open: why each frame waits about 35 ms (display output, GPU selection, frame buf
 ## Black frames in fullscreen (2026-11-09)
 
 On a Windows laptop, everything occasionally went black for a moment in fullscreen, never in a window. With `--vsync` (FIFO
-instead of Immediate with `DXGI_PRESENT_ALLOW_TEARING`) it no longer occurred; the other switches (`KRITZEL_SYNC_PRESENT`,
-`KRITZEL_FULL_FRAMES`, `WGPU_POWER_PREF`) were not checked individually. Hypothesis, not proven: in fullscreen Windows hands the
+instead of Immediate with `DXGI_PRESENT_ALLOW_TEARING`) it no longer occurred; the other switches (`KRITZL_SYNC_PRESENT`,
+`KRITZL_FULL_FRAMES`, `WGPU_POWER_PREF`) were not checked individually. Hypothesis, not proven: in fullscreen Windows hands the
 swapchain directly to the display (independent flip / overlay plane), and switching between this mode and composition briefly
 shows an empty frame with tearing presents.
 

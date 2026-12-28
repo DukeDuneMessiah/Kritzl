@@ -1,6 +1,6 @@
 # Historical comparison methods
 
-These sources and weights come from earlier Kritzel states. They are **not** wired into the production modules or the
+These sources and weights come from earlier Kritzl states. They are **not** wired into the production modules or the
 client. Only the research examples `predict_lab`, `adaptive_replay` and `ink_frames` use them as a reproducible comparison
 baseline.
 
@@ -11,6 +11,6 @@ baseline.
   comparison baseline for `ink_frames`.
 - `ADAPTIVE_WRAPPER_20261105.md`: results of that time, source links and pipeline plan.
 
-Current single production path: `kritzel_core::predict::PenPredictor` in `kritzel-core/src/ink_predictor.rs`.
+Current single production path: `kritzl_core::predict::PenPredictor` in `kritzl-core/src/ink_predictor.rs`.
 Current trainer: `../train_context_model.py`. `vorhersage_training.py` and `prediction_audit.py` in the parent folder
 only read/write the old prior archived here.

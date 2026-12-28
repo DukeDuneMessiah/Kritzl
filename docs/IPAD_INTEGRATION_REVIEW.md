@@ -8,7 +8,7 @@ corrections. No history from the older fork was imported.
 
 - The UIKit entry point, sandbox paths, safe-area adaptation and Pencil identity
   stay in the thin host. There is one Rust editor and one library for all hosts.
-- Standard eraser geometry and setup profiles live in `kritzel-core`; the shared
+- Standard eraser geometry and setup profiles live in `kritzl-core`; the shared
   UI calls these rules. Standard, precision and whole-stroke modes share the same
   eraser session, filtering and undo machinery.
 - Workspace library cards reuse the existing preview, sorting, selection, stack,
@@ -35,7 +35,7 @@ corrections. No history from the older fork was imported.
 
 ## Hygiene
 
-- Only the original `DukeDuneMessiah/Kritzel` repository is a remote. The integration
+- Only the original `DukeDuneMessiah/Kritzl` repository is a remote. The integration
   uses the contributor's GitHub login and anonymous noreply identity.
 - The tracked training directory and its public history contain only READMEs and
   empty `.gitkeep` files. Raw recordings, session files and corpus manifests are
@@ -51,9 +51,9 @@ corrections. No history from the older fork was imported.
 ## Validation
 
 - `cargo fmt --all -- --check`: passed.
-- `cargo clippy --locked -p kritzel-core -p kritzel-ffi -p kritzel-desktop --all-targets -- -D warnings`: passed.
+- `cargo clippy --locked -p kritzl-core -p kritzl-ffi -p kritzl-desktop --all-targets -- -D warnings`: passed.
   Existing dependency/manifest warnings remain outside the workspace lint result.
-- `cargo test --locked -p kritzel-core -p kritzel-ffi -p kritzel-desktop --quiet`:
+- `cargo test --locked -p kritzl-core -p kritzl-ffi -p kritzl-desktop --quiet`:
   1,864 passed, zero failed, 180 intentionally ignored across 29 suites, including
   UI/scrolling guards and the Git-storage integration tests.
 - Regression checks cover profile persistence, unchanged global theme preferences,

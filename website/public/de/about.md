@@ -106,4 +106,4 @@ Viele Funktionen gibt es, weil jemand danach gefragt hat. Deine Idee könnte die
 
 Entwicklerinnen, Entwickler und Übersetzende sind willkommen. Alles passiert offen auf GitHub.
 
-[Problem oder Wunsch melden](https://kritzl.org/de/issue.html) [Kritzl auf GitHub](https://github.com/DukeDuneMessiah/Kritzel)
+[Problem oder Wunsch melden](https://kritzl.org/de/issue.html) [Kritzl auf GitHub](https://github.com/DukeDuneMessiah/Kritzl)

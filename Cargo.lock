@@ -1732,15 +1732,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
-name = "kritzel-android"
+name = "kritzl-android"
 version = "2.0.0-beta.0"
 dependencies = [
  "android-activity",
- "kritzel-desktop",
+ "kritzl-desktop",
 ]
 
 [[package]]
-name = "kritzel-core"
+name = "kritzl-core"
 version = "0.1.0"
 dependencies = [
  "epaint_default_fonts",
@@ -1764,7 +1764,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kritzel-desktop"
+name = "kritzl-desktop"
 version = "0.1.0"
 dependencies = [
  "android-activity",
@@ -1773,7 +1773,7 @@ dependencies = [
  "image",
  "jni 0.21.1",
  "js-sys",
- "kritzel-core",
+ "kritzl-core",
  "libc",
  "octotablet",
  "pollster 0.4.0",
@@ -1797,10 +1797,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "kritzel-ffi"
+name = "kritzl-ffi"
 version = "0.1.0"
 dependencies = [
- "kritzel-core",
+ "kritzl-core",
  "serde_json",
  "thiserror 2.0.21",
  "uniffi",

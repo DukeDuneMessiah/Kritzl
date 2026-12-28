@@ -106,4 +106,4 @@ Many features exist because someone asked. Your idea could be next.
 
 Developers and translators are welcome. Everything happens in the open on GitHub.
 
-[Report a problem or wish](https://kritzl.org/issue.html) [Kritzl on GitHub](https://github.com/DukeDuneMessiah/Kritzel)
+[Report a problem or wish](https://kritzl.org/issue.html) [Kritzl on GitHub](https://github.com/DukeDuneMessiah/Kritzl)

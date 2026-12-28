@@ -3,7 +3,7 @@
 ## Development in English (mandatory)
 
 Commit messages, code comments, docs and all other development text are English; only UI strings stay German in the code and
-get their English entry in `kritzel-desktop/i18n/en.tsv`. Details in `AGENTS.md`, section "Language".
+get their English entry in `kritzl-desktop/i18n/en.tsv`. Details in `AGENTS.md`, section "Language".
 
 ## Always keep speed in mind (mandatory)
 

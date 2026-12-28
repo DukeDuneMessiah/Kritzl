@@ -5,7 +5,7 @@ variable/intelligent adaptation (feedback and a new recording kept locally, not 
 proof of a usable prediction on the pen.
 
 State: 2026-11-05. An earlier two-candidate wrapper ([legacy](legacy/README.md)) was rejected because of lag. Less overshoot through blanket shortening is not enough. New
-**single production path**: `kritzel_core::predict::PenPredictor`, implemented in `kritzel-core/src/ink_predictor.rs`, weights
+**single production path**: `kritzl_core::predict::PenPredictor`, implemented in `kritzl-core/src/ink_predictor.rs`, weights
 `ink_model.bin`. Old methods exist only in the research archive [legacy/](legacy/README.md), not in the client.
 [Rejected state of that time and its sources](legacy/ADAPTIVE_WRAPPER_20261105.md).
 
@@ -22,7 +22,7 @@ into the model; class changes do not switch on a second algorithm.
 
 - Speed profile as requested: up to about 20 mm/s about 40 ms; about 120–700 mm/s about 70 ms; from about 1,400 mm/s again
   about 40 ms. Smooth transitions in between.
-- Desktop upper limit **80 ms**; F7/F8 and `KRITZEL_PREDICT_MS` cap it. Receive age can be added without exceeding the model
+- Desktop upper limit **80 ms**; F7/F8 and `KRITZL_PREDICT_MS` cap it. Receive age can be added without exceeding the model
   range/upper limit. `0` disables prediction.
 - Points that actually arrive later adapt the last network layer within bounds. Current weights provide the gradient, the
   predictions made back then the error evaluation. No access to the future.
@@ -94,10 +94,10 @@ controlled input-to-photon measurement.
 ```powershell
 py -3.12 docs/stift-latenz/organize_training.py
 py -3.12 docs/stift-latenz/train_context_model.py --corpus trainingsdaten/corpus.json --epochs 180 --jerk 0.7 --out target/ink-context-all
-# After comparison, copy the weights to kritzel-core/src/ink_model.bin.
+# After comparison, copy the weights to kritzl-core/src/ink_model.bin.
 py -3.12 docs/stift-latenz/make_ink_golden.py
-cargo test -p kritzel-core --test predict
-cargo run --release -p kritzel-core --example adaptive_replay -- 70 trainingsdaten/predict/stift-onenote-alltag-10min-20261105-102309.log
+cargo test -p kritzl-core --test predict
+cargo run --release -p kritzl-core --example adaptive_replay -- 70 trainingsdaten/predict/stift-onenote-alltag-10min-20261105-102309.log
 ```
 
 ## Wet ink / dry ink and the next pipeline

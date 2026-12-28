@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reproduces the unchanged predictor; changes neither weights nor app settings.
 
-Requirement: numpy and `cargo build --release -p kritzel-core --example predict_lab`.
+Requirement: numpy and `cargo build --release -p kritzl-core --example predict_lab`.
     py -3.12 docs/stift-latenz/prediction_audit.py
 
 Rust replay: real production model with causal online learning, existing lab evaluation limits.
@@ -106,8 +106,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     prior = HERE / "legacy/predict_prior.bin"
     inputs = [TRAIN, *TEST, HERE / "vorhersage_training.py", Path(__file__).resolve(),
-              ROOT / "kritzel-core/src/predict.rs", ROOT / "kritzel-core/examples/predict_lab.rs",
-              prior, ROOT / "kritzel-desktop/src/editor.rs", ROOT / "kritzel-desktop/src/pen.rs"]
+              ROOT / "kritzl-core/src/predict.rs", ROOT / "kritzl-core/examples/predict_lab.rs",
+              prior, ROOT / "kritzl-desktop/src/editor.rs", ROOT / "kritzl-desktop/src/pen.rs"]
     report = {"input_sha256": {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                                for p in inputs},
               "lab_binary_sha256": hashlib.sha256(args.lab.read_bytes()).hexdigest(),

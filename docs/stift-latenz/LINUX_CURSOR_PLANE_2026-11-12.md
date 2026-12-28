@@ -43,7 +43,7 @@ Read out without a window (`modetest`, `DRM_IOCTL_GET_CAP`, `GETFB2`):
 - Cursor plane up to 256 × 256 (sizes 64, 128, 256); frame flip without waiting is supported.
 - The primary plane can only flip without waiting with **XR24/AR24 (BGRA)** in linear, X or Y tiling, **not** with render
   compression (RC-CCS).
-- Kritzel delivered **AB24 (RGBA)**. Mesa chooses RC-CCS; KWin's own frames use it too. That is why F11 never tore.
+- Kritzl delivered **AB24 (RGBA)**. Mesa chooses RC-CCS; KWin's own frames use it too. That is why F11 never tore.
 
 ## Result on the device: cursor tip rejected
 
@@ -51,7 +51,7 @@ Recording `linux/20261112-143042-cursor-spitze`. Tester: still slower than Windo
 flickers. Cause: KWin sets the cursor position itself immediately on every pen report; our image for that position arrives
 shortly afterwards. If the frame flip falls in between, the old image sits at the new position. The 96 points drawn along made
 the offset visible over about 4 cm. KWin reports no display times for the cursor surface, so the cursor plane's deadline is
-not measurable. **Since then the tip is off and only available with `KRITZEL_CURSOR_TIP=1`.**
+not measurable. **Since then the tip is off and only available with `KRITZL_CURSOR_TIP=1`.**
 
 ## Windows outputs with almost no lead
 
@@ -85,13 +85,13 @@ without waiting in fullscreen (tearing) or through a different KWin setting.
      deadline follows from that, otherwise 2 ms is assumed. F12 shows "Spitze auf Cursor-Ebene, Stichtag …" (tip on cursor
      plane, deadline …). The recording writes `CC`/`CS`; `present_compare.py` evaluates them.
    - Cost in the input thread per report: median 0.24 ms, P99 0.45 ms (`cursor_tip_render_cost`). The UI thread is unchanged.
-   - Switch off: `KRITZEL_CURSOR_TIP=0`.
+   - Switch off: `KRITZL_CURSOR_TIP=0`.
 2. **BGRA instead of RGBA on Linux** (`vendor/egui-wgpu`, `preferred_framebuffer_format`). The format Intel can flip without
    waiting.
-3. **`KRITZEL_LINUX_TEARING=1`** sets `INTEL_DEBUG=noccs` for this process, i.e. frames without render compression. Together
+3. **`KRITZL_LINUX_TEARING=1`** sets `INTEL_DEBUG=noccs` for this process, i.e. frames without render compression. Together
    with BGRA and F11, KWin should output without waiting; F12 then shows "gemessen, direkt" (measured, direct). Not the
    default, because the effect on GPU load and image is unchecked. With the cursor tip, KWin turns tearing off again because
-   another plane is active then. For a fullscreen attempt, set both variables: `KRITZEL_LINUX_TEARING=1 KRITZEL_CURSOR_TIP=0`.
+   another plane is active then. For a fullscreen attempt, set both variables: `KRITZL_LINUX_TEARING=1 KRITZL_CURSOR_TIP=0`.
 
 ## Expectation, not measured
 
@@ -115,7 +115,7 @@ bash tools/ink/aufnahme_linux.sh cursor-spitze
 Fullscreen without waiting for comparison:
 
 ```bash
-KRITZEL_LINUX_TEARING=1 KRITZEL_CURSOR_TIP=0 bash tools/ink/aufnahme_linux.sh vollbild-tearing
+KRITZL_LINUX_TEARING=1 KRITZL_CURSOR_TIP=0 bash tools/ink/aufnahme_linux.sh vollbild-tearing
 ```
 
 ### Re-measurement on Intel Iris Xe with Mesa 26.2.6
@@ -150,7 +150,7 @@ size and screen position as possible. The Linux attempt with `noccs` reported 4,
 them without a copy. The recording contains no timestamp for the window mode change and therefore does not serve as a pure
 window baseline.
 
-The Linux experiment `KRITZEL_INK_REPLAY=1` now uses the existing UI frame as its base when available. For UI frames with
+The Linux experiment `KRITZL_INK_REPLAY=1` now uses the existing UI frame as its base when available. For UI frames with
 active replay this removes an extra full-window copy, and for a base frame without additional stroke points also the empty GPU
 submission. The present thread can output a frame on the next pen report without a new UI pass. Every output still needs a
 copy into the next surface buffer. Compare Linux with replay off/on, each without `noccs` and without the cursor experiment.
@@ -166,17 +166,17 @@ Windows. Replay remains an experiment.
 The windowless Intel test compared the frame after lift-off with the unmodified UI frame. `app_write_bench` with the same
 recording then gave p50 0.207 ms while writing and p99 1.051 ms on lift-off. The UI benchmark does not measure a replay gain
 at the panel. The Intel benchmark ran in the background while the comparison window was being closed and may therefore have
-raised the GPU reading. After the benchmarks, neither a Kritzel client nor its test process was active.
+raised the GPU reading. After the benchmarks, neither a Kritzl client nor its test process was active.
 
 ### Repeatable window test and fast mode
 
-`KRITZEL_FAST_WINDOW=1` enables the independent present thread for pens with the raw path and asks Wayland via
+`KRITZL_FAST_WINDOW=1` enables the independent present thread for pens with the raw path and asks Wayland via
 `wp_alpha_modifier_v1` for 99.9985 % opacity for the window. KWin 6.8.2 does not use a hardware plane for surfaces with their
-own opacity. This makes only Kritzel output through the faster compositing path. The protocol is only used if the compositor
+own opacity. This makes only Kritzl output through the faster compositing path. The protocol is only used if the compositor
 offers it. This is an optional start mode for normal windows. The predictor, data formats and system settings are not changed.
 
 ```bash
-cargo build --release -p kritzel-desktop --features ink-lab
+cargo build --release -p kritzl-desktop --features ink-lab
 python3 tools/ink/window_lab.py trainingsdaten/vergleich/linux/20261112-220339-fenster-standard.log \
   standard fast standard fast --seconds 20
 ```
@@ -202,7 +202,7 @@ until just before the estimated deadline was inconsistent across repetitions.
 ## Open
 
 The local KWin build and its source tree are in the checkout under `target/kwin-lab/`. The patches are under
-`docs/stift-latenz/`. `bash tools/ink/start_kwin_lab.sh` starts a nested KWin with a normal Kritzel window and stores the
+`docs/stift-latenz/`. `bash tools/ink/start_kwin_lab.sh` starts a nested KWin with a normal Kritzl window and stores the
 notebook and measurement data under `target/kwin-lab/session.*`. The host compositor remains responsible for the physical frame
 flip. The DRM patch needs its own session with direct display output for its acceptance test.
 

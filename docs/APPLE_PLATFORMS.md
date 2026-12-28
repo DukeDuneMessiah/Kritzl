@@ -1,16 +1,16 @@
 # Plan: macOS and iPad/iPhone (as of 2026-12-10)
 
-Goal: Kritzel runs natively on macOS and iPadOS/iOS from the **same codebase** as Windows, Linux, Android and the browser.
+Goal: Kritzl runs natively on macOS and iPadOS/iOS from the **same codebase** as Windows, Linux, Android and the browser.
 Status: planned, not started.
 
 ## Guiding decision: one codebase, thin hosts
 
-- The core (`kritzel-core`) and the UI (`kritzel_ui` in `kritzel-desktop`) are used unchanged. egui + wgpu draw through Metal on
+- The core (`kritzl-core`) and the UI (`kritzl_ui` in `kritzl-desktop`) are used unchanged. egui + wgpu draw through Metal on
   macOS and iOS; PDF rendering is pure Rust (`hayro`), so no native library has to be built for Apple.
-- macOS uses the existing native host (`kritzel-desktop/src/main.rs`, `run_native`).
-- iOS gets a thin host crate `kritzel-ios` like `kritzel-android`: a start function `run_ios` in `kritzel_ui` plus a minimal
+- macOS uses the existing native host (`kritzl-desktop/src/main.rs`, `run_native`).
+- iOS gets a thin host crate `kritzl-ios` like `kritzl-android`: a start function `run_ios` in `kritzl_ui` plus a minimal
   Xcode project. Swift/Objective-C only where the system requires it (document picker, share sheet, Pencil interactions).
-- **No SwiftUI app on top of `kritzel-ffi`.** That would be a second UI codebase. `kritzel-ffi` stays for small helpers
+- **No SwiftUI app on top of `kritzl-ffi`.** That would be a second UI codebase. `kritzl-ffi` stays for small helpers
   (e.g. a widget or share extension later).
 - Platform behaviour goes behind `cfg` with a comment and into [PLATFORM_DIFFERENCES.md](PLATFORM_DIFFERENCES.md), as for
   Android.
@@ -25,14 +25,14 @@ Status: planned, not started.
 ## Phase 1: macOS (about 4–5 weeks)
 
 **1.1 Build and start (2–4 days)**
-- [ ] `cargo build --release -p kritzel-desktop` on macOS (aarch64 and x86_64).
-- [ ] Audit `cfg(not(windows))` / `cfg(unix)` branches that really mean "Linux" (about 200 places in `kritzel-desktop/src`);
+- [ ] `cargo build --release -p kritzl-desktop` on macOS (aarch64 and x86_64).
+- [ ] Audit `cfg(not(windows))` / `cfg(unix)` branches that really mean "Linux" (about 200 places in `kritzl-desktop/src`);
       Linux-only code (Wayland, hidraw, `native_present_linux`) must not be compiled for macOS.
 - [ ] `octotablet` has no macOS backend: exclude it from the macOS dependencies or make sure it fails cleanly.
 - [ ] Core and desktop tests pass on macOS; add `macos-latest` to the matrix in `.github/workflows/core.yml` and `desktop.yml`.
 
 **1.2 Pen input (1–1.5 weeks)**
-- [ ] winit on macOS delivers a graphics tablet only as a mouse. Patch `kritzel-desktop/vendor/winit` (`KRITZEL_PATCH`, as for
+- [ ] winit on macOS delivers a graphics tablet only as a mouse. Patch `kritzl-desktop/vendor/winit` (`KRITZL_PATCH`, as for
       Windows/Android): read `NSEvent` tablet point/proximity events for pressure, tilt, device type (pen/eraser) and pen buttons.
 - [ ] Wire this into `pen.rs` like the Windows path; F12 diagnostics show the macOS backend.
 - [ ] Test with a Wacom/XP-Pen tablet and with Sidecar (iPad as Mac tablet).
@@ -60,7 +60,7 @@ latency is measured and documented.
 ## Phase 2: iPad (about 10–13 weeks)
 
 **2.1 iOS host (about 1 week)**
-- [ ] Crate `kritzel-ios` (staticlib) and `run_ios` in `kritzel_ui`, analogous to `run_android`.
+- [ ] Crate `kritzl-ios` (staticlib) and `run_ios` in `kritzl_ui`, analogous to `run_android`.
 - [ ] Minimal Xcode project (generated, e.g. with XcodeGen, so it stays small and reviewable) that links the Rust library.
 - [ ] egui + wgpu run on the iPad simulator and the device.
 
@@ -116,7 +116,7 @@ via sync, and latency is measured.
 |---|---|
 | Text input / on-screen keyboard in egui on iOS | Spike in week 1 of phase 2; fall back to a native text field bridged for editing if needed |
 | Pencil latency with forced vsync | Measure early on the device; predictor tuned with iPad recordings (training workflow) |
-| winit iOS patches grow large | Keep them marked `KRITZEL_PATCH`, consider upstreaming coalesced touches/Pencil type |
+| winit iOS patches grow large | Keep them marked `KRITZL_PATCH`, consider upstreaming coalesced touches/Pencil type |
 | App Store review (file access, purchases) | Follow the guidelines from the start; TestFlight early |
 
 ## Total effort
