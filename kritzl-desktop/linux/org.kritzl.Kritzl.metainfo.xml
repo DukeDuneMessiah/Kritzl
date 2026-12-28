@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- AppStream metadata, shared by the Flatpak and the Arch package (see packaging/README.md for how to validate it). -->
 <component type="desktop-application">
-  <id>io.github.DukeDuneMessiah.Kritzel</id>
+  <id>org.kritzl.Kritzl</id>
   <name>Kritzl</name>
-  <summary>Handwritten notes, PDFs and endless canvases with the pen</summary>
+  <summary>Handwritten notes and PDFs by pen</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
-  <developer id="ch.kritzel">
+  <developer id="org.kritzl">
     <name>The Kritzl contributors</name>
   </developer>
-  <launchable type="desktop-id">io.github.DukeDuneMessiah.Kritzel.desktop</launchable>
+  <launchable type="desktop-id">org.kritzl.Kritzl.desktop</launchable>
   <description>
     <p>
       Kritzl is a pen-first note app for laptops with a pen, convertibles and tablets. Write the solution right onto a
@@ -21,7 +21,7 @@
     </p>
     <p>
       The Flatpak cannot read the pen device directly, so the stroke follows the pen slightly later than in the native
-      build (AUR, download). Everything else works the same.
+      build (download). Everything else works the same.
     </p>
   </description>
   <categories>
@@ -35,19 +35,22 @@
     <keyword>PDF</keyword>
     <keyword>whiteboard</keyword>
   </keywords>
-  <url type="homepage">https://github.com/DukeDuneMessiah/Kritzl</url>
+  <url type="homepage">https://kritzl.org</url>
   <url type="bugtracker">https://github.com/DukeDuneMessiah/Kritzl/issues</url>
   <url type="vcs-browser">https://github.com/DukeDuneMessiah/Kritzl</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/main/docs/media/library-new.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.1/docs/media/library-new.png</image>
       <caption>The library with your notebooks</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/main/docs/media/notebook-import.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.1/docs/media/notebook-import.png</image>
       <caption>Importing a OneNote notebook</caption>
     </screenshot>
   </screenshots>
+  <replaces>
+    <id>io.github.DukeDuneMessiah.Kritzel</id>
+  </replaces>
   <content_rating type="oars-1.1"/>
   <supports>
     <control>pointing</control>

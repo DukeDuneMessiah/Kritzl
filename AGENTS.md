@@ -148,7 +148,7 @@ installations depend on it, never rename these without a migration:
 - the file ending `.kritzel` (also `.kritzel-pens`, `.kritzel-settings`) and the marks inside files (PDF, InkML, Excalidraw, pen looks);
 - folder names on disk and in the cloud (`Kritzel/_data`, `Kritzel/_backup`, `00_Kritzel`, `Documents/Kritzel`), the settings
   folder `kritzel-desktop` and the browser storage `kritzel.rust.files`;
-- app IDs (`io.github.DukeDuneMessiah.Kritzel`, `ch.kritzel.rust` with its Java classes, `ch.kritzel.desktop`), the sign-in address
+- app IDs (`org.kritzl.Kritzl`, `ch.kritzel.rust` with its Java classes, `ch.kritzel.desktop`), the sign-in address
   `kritzel://auth` and the to-do interface `/kritzel/v1`.
 
 ## Folders

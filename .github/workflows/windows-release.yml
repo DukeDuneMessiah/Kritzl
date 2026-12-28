@@ -91,7 +91,7 @@ jobs:
           mkdir -p stage/kritzl-linux-x64 release
           cp target/release/kritzl-desktop stage/kritzl-linux-x64/kritzl-desktop
           cp kritzl-desktop/assets/icon.png stage/kritzl-linux-x64/icon.png
-          cp kritzl-desktop/linux/io.github.DukeDuneMessiah.Kritzel.desktop stage/kritzl-linux-x64/
+          cp kritzl-desktop/linux/org.kritzl.Kritzl.desktop stage/kritzl-linux-x64/
           cp kritzl-desktop/linux/install-desktop-entry.sh stage/kritzl-linux-x64/
           tar -czf release/kritzl-linux-x64.tar.gz -C stage kritzl-linux-x64
           cp target/release/kritzl-desktop release/kritzl-linux-x64
@@ -114,7 +114,7 @@ jobs:
     # Sandboxed build of the Flathub manifest as a single-file bundle for people who do not use Flathub yet.
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
       options: --privileged
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +124,7 @@ jobs:
           python3 - <<'PY'
           import os, re
           d = 'packaging/flatpak/'
-          s = open(d + 'io.github.DukeDuneMessiah.Kritzel.yml').read()
+          s = open(d + 'kritzl.yml').read()
           s = re.sub(r"      - type: git\n(?:        .*\n)+", "      - type: dir\n        path: ../..\n", s, count=1)
           v = os.environ.get('KRITZL_VERSION')
           if v:

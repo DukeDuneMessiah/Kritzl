@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs Kritzl for the current user as an app with its icon: start menu, task bar (under Wayland the compositor
-# finds the icon through the app ID `io.github.DukeDuneMessiah.Kritzel`) and the action "Bildschirmausschnitt in Kritzl", which can
+# finds the icon through the app ID `org.kritzl.Kritzl`) and the action "Bildschirmausschnitt in Kritzl", which can
 # be put on a key or a pen button in the desktop settings.
 #   kritzl-desktop/linux/install-desktop-entry.sh [path to the kritzl-desktop program]
 # Remove again: kritzl-desktop/linux/install-desktop-entry.sh --remove
@@ -8,8 +8,10 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-entry="$data/applications/io.github.DukeDuneMessiah.Kritzel.desktop"
-png="$data/icons/hicolor/256x256/apps/io.github.DukeDuneMessiah.Kritzel.png"
+entry="$data/applications/org.kritzl.Kritzl.desktop"
+png="$data/icons/hicolor/256x256/apps/org.kritzl.Kritzl.png"
+# Entry and icon of the former app ID.
+rm -f "$data/applications/io.github.DukeDuneMessiah.Kritzel.desktop" "$data/icons/hicolor/256x256/apps/io.github.DukeDuneMessiah.Kritzel.png"
 if [ "${1:-}" = "--remove" ]; then
     rm -f "$entry" "$png"
     echo "Kritzl-Starter entfernt."
@@ -23,7 +25,7 @@ if [ ! -x "$bin" ]; then
 fi
 mkdir -p "$(dirname "$entry")" "$(dirname "$png")"
 cp "$repo/kritzl-desktop/assets/icon.png" "$png"
-sed "s|@BIN@|$bin|g" "$here/io.github.DukeDuneMessiah.Kritzel.desktop" > "$entry"
+sed "s|@BIN@|$bin|g" "$here/org.kritzl.Kritzl.desktop" > "$entry"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$data/applications" >/dev/null 2>&1 || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$data/icons/hicolor" >/dev/null 2>&1 || true
 echo "Kritzl ist im Startmenü: $entry"

@@ -7,7 +7,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-id=io.github.DukeDuneMessiah.Kritzel
+id=org.kritzl.Kritzl
 bin="${1:-$repo/target/release/kritzl-desktop}"
 out="${2:-$repo/release/Kritzl-x86_64.AppImage}"
 [ -x "$bin" ] || { echo "Programm fehlt: $bin (zuerst: cargo build --release -p kritzl-desktop)" >&2; exit 1; }

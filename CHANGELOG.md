@@ -12,6 +12,10 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   installer updates the existing app and replaces its shortcuts.
 - **Linux:** the program is now called `kritzl-desktop`. If you start it from your own shortcut or script (for example
   `kritzel-desktop --screen-clip`), change the name there.
+- **Linux app ID:** it is now `org.kritzl.Kritzl`. If you made KWin window rules for Kritzl (tearing, Adaptive Sync), change
+  the ID there or run `tools/ink/kde_tearing.sh` or `tools/ink/kde_vrr.sh` again.
+- **Flatpak:** because of the new ID this version installs as a new app beside the old one. It takes over your settings on the
+  first start; after that you can remove the old one with `flatpak uninstall io.github.DukeDuneMessiah.Kritzel`.
 
 ### New
 

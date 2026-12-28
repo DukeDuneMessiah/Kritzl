@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Kritzl
+GenericName=Handwritten Notes
+GenericName[de]=Handschriftliche Notizen
+Comment=Notes, endless canvases and PDFs with the pen
+Comment[de]=Notizen, Endlosflächen und PDFs mit dem Stift
+Exec="@BIN@" %f
+Icon=org.kritzl.Kritzl
+Terminal=false
+Categories=Office;
+StartupWMClass=org.kritzl.Kritzl
+Actions=screen-clip;
+
+[Desktop Action screen-clip]
+Name=Screen clip into Kritzl
+Name[de]=Bildschirmausschnitt in Kritzl
+Exec="@BIN@" --bildschirmausschnitt

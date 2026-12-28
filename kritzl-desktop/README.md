@@ -43,7 +43,7 @@ Build files and publishing steps: [`packaging/README.md`](../packaging/README.md
 
 `kritzl-desktop/linux/install-desktop-entry.sh` (after `cargo build --release -p kritzl-desktop`) installs Kritzl for the
 current user: start menu entry, icon (`assets/icon.png`) and the window icon in the task bar (under Wayland the compositor finds
-it through the app ID `io.github.DukeDuneMessiah.Kritzel`). `--remove` takes it out again.
+it through the app ID `org.kritzl.Kritzl`). `--remove` takes it out again.
 
 **Screen clip from another program:** `kritzl-desktop --bildschirmausschnitt` asks a running Kritzl (local socket
 `$XDG_RUNTIME_DIR/kritzel.sock`) to clip, otherwise Kritzl starts and clips. The desktop's screenshot tool draws the frame
