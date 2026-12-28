@@ -270,6 +270,10 @@ pub fn svg(name: &str) -> Option<&'static str> {
         "t_align_l" => sv!(r#"<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>"#),
         "t_align_c" => sv!(r#"<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>"#),
         "t_align_r" => sv!(r#"<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>"#),
+        // Slanted writing above the straight line it is moved onto.
+        "t_straighten" => sv!(
+            r#"<path d="M3.500 14.500c1.500-5.500 3.500-6.500 4-4 .4 2 1 3 2.200 1.200 1.300-2.100 2.300-3.700 3-1.700.6 1.700 1.200 2 2.300.2 1.200-2 2.200-3.700 5.500-4.700"/><path d="M3.500 19.500h17"/>"#
+        ),
         "t_list" => sv!(
             r##"<circle cx="5" cy="7" r="1.2" fill="#ffffff"/><circle cx="5" cy="12" r="1.2" fill="#ffffff"/><circle cx="5" cy="17" r="1.2" fill="#ffffff"/><path d="M9 7h11M9 12h11M9 17h11"/>"##
         ),
@@ -495,6 +499,7 @@ mod tests {
     fn alle_symbole_sind_gueltiges_svg() {
         for name in [
             "t_align_l",
+            "t_straighten",
             "t_align_c",
             "t_align_r",
             "t_list",

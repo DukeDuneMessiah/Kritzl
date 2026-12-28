@@ -3188,12 +3188,21 @@ impl Editor {
         (base + pens as f32 * CELL + more, pens)
     }
 
-    /// Rectangle of the floating bar in the full view: centered, hanging from the top edge like the pens.
+    /// Rectangle of the floating bar in the full view: hanging from the top edge like the pens, centered on the
+    /// notebook so that it stays off the header of a document alongside (GitHub #2, 2026-12-16). Only when the
+    /// notebook's half is too narrow for the bar, it uses the whole window (`Split::ui` then starts below it).
     pub(super) fn full_view_rect(&self, ui: &Ui, full: Rect) -> Rect {
-        let (w, _) = self.full_view_fit(ui, full.width() - 32.0);
-        let w = w.min(full.width() - 16.0);
+        let half = self.notebook_span(full);
+        let (needed, _) = self.full_view_fit(ui, half.width() - 32.0);
+        let room = if needed <= half.width() - 16.0 {
+            half
+        } else {
+            full
+        };
+        let (w, _) = self.full_view_fit(ui, room.width() - 32.0);
+        let w = w.min(room.width() - 16.0);
         Rect::from_min_size(
-            pos2(full.center().x - w / 2.0, full.top()),
+            pos2(room.center().x - w / 2.0, room.top()),
             vec2(w, BAR_HEIGHT - LINE),
         )
     }
@@ -4078,6 +4087,36 @@ mod tests {
         ed.full_view = false;
         frame(&mut ed, &ctx, 1200.0, vec![]);
         assert_eq!(ed.offset.y, super::super::PAGE_TOP_MARGIN);
+    }
+
+    /// GitHub #2 (2026-12-16): with a PDF alongside, its header lay on undo and the pens of the full-view bar.
+    #[test]
+    fn the_full_view_bar_stays_off_the_document_alongside() {
+        for (width, on_left, ratio, fits) in [
+            (1280.0, true, 0.33, true),
+            (1280.0, false, 0.5, true),
+            (900.0, true, 0.7, false),
+        ] {
+            let (mut ed, ctx) = onenote_editor();
+            ed.full_view = true;
+            ed.split.open = true;
+            ed.split.view.on_left = on_left;
+            ed.split.ratio = ratio;
+            ed.split.editor = Some(Box::new(onenote_editor().0));
+            frame(&mut ed, &ctx, width, vec![]);
+            frame(&mut ed, &ctx, width, vec![]);
+            let bar = ed.split.full_bar.expect("the bar floats in the full view");
+            let half = ed.canvas_rect.unwrap();
+            let pane = ed.split.editor.as_ref().unwrap().canvas_rect.unwrap();
+            assert_eq!(
+                half.x_range().contains(bar.left()) && half.x_range().contains(bar.right()),
+                fits,
+                "{width} {on_left}: {bar:?} over the notebook {half:?}"
+            );
+            // The header of the half alongside is right above its canvas.
+            assert_eq!(pane.top() >= bar.bottom() + 40.0, !fits, "{pane:?} {bar:?}");
+            assert!(bar.left() >= 0.0 && bar.right() <= width);
+        }
     }
 
     #[test]

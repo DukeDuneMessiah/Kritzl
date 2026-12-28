@@ -1281,3 +1281,18 @@ phases, to-dos and the connection settings are reachable in both views.
 
 **2026-12-27 (later):** a timer already running in the to-do app shows up in Kritzel (`timer_current`,
 `GET /timers/current`).
+
+## 2026-12-28: Feedback of 2026-12-16 (GitHub #2)
+
+Done:
+- **Full view with a document alongside:** the floating bar is centered on the notebook's half and no longer lies under the
+  buttons of the document (`Editor::full_view_rect`). When that half is too narrow for the bar, the document starts below it.
+- **Free colors for a selection:** the color menu of the selection bar and that of text boxes have white and "Weitere
+  Farben …" with the color field and hex value (`more_colors`, before only for signals).
+- **"Handschrift ausrichten" is an icon** like its neighbors in the selection bar.
+- **Cornell paper** was already there (page templates).
+
+Open:
+- **Names of icons while the pen hovers (tablet):** the tablet shows no tooltips because they stayed open after a tap and
+  covered the tools (PLATFORM_DIFFERENCES.md, "Tooltips"). A name that appears only while the pen rests in the air, and never
+  after a tap, needs trying out on a tablet.

@@ -115,7 +115,6 @@ pub(super) struct SignalState {
     contact: Option<(String, f64)>,
     hover_t: Option<f64>,
     pub(super) offer: Option<ChartOffer>,
-    pub(super) picker: Option<crate::color_picker::ColorPicker>,
     entry: Option<Entry>,
     /// Actual edit widget, shared by keyboard and pen keypad.
     field: Option<(egui::Id, Rect, egui::text::CCursorRange)>,

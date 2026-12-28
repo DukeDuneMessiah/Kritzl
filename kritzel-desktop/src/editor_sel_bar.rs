@@ -12,6 +12,7 @@
 //! Both without a shadow (egui does not draw it soft enough; it looked like a stripe).
 
 use super::*;
+use crate::color_picker::ColorPicker;
 use eframe::egui::{PopupCloseBehavior, Response, RichText};
 use kritzel_core::selection::Command;
 use kritzel_core::selection_bar::{self, Entry, Item, MoreItem, Subject, Summary};
@@ -283,6 +284,46 @@ pub(super) fn menu_sized(resp: &Response, width: f32, add: impl FnOnce(&mut Ui))
                 add,
             );
         });
+}
+
+/// Where the color menu of this button keeps its mixer; a menu opened anew starts with the swatches.
+pub(super) fn color_mixer(resp: &Response) -> egui::Id {
+    let id = resp.id.with("color_mixer");
+    if resp.clicked() {
+        resp.ctx.data_mut(|d| d.remove::<ColorPicker>(id));
+    }
+    id
+}
+
+/// "Weitere Farben …" below the swatches of a color menu: opens the mixer with color field and hex value, starting at
+/// `color`. Returns the color once "Übernehmen" is pressed (one undo step instead of one per movement).
+pub(super) fn more_colors(
+    ui: &mut Ui,
+    th: &Theme,
+    icons: &mut Icons,
+    mixer: egui::Id,
+    color: u32,
+) -> Option<i64> {
+    let Some(mut picker) = ui.data(|d| d.get_temp::<ColorPicker>(mixer)) else {
+        if crate::widgets::chip(ui, th, false, "Weitere Farben …").clicked() {
+            ui.data_mut(|d| d.insert_temp(mixer, ColorPicker::new(color)));
+        }
+        return None;
+    };
+    picker.ui(ui, th);
+    let mixed = picker.color();
+    ui.data_mut(|d| d.insert_temp(mixer, picker));
+    crate::widgets::button(
+        ui,
+        th,
+        icons,
+        crate::widgets::Kind::Primary,
+        None,
+        "Übernehmen",
+        true,
+    )
+    .clicked()
+    .then_some(mixed as i32 as i64)
 }
 
 /// Whether the menu of this bar button is open.
@@ -1081,16 +1122,10 @@ impl Editor {
             Item::InkWidth => self.sel_width_button(ui, lk, th),
             Item::Color => self.sel_color_button(ui, lk, th),
             Item::AlignHandwriting => {
-                // Use the shared touch target height on Android. The bar wraps the label as one unit.
-                let lk = Look {
-                    btn: lk.btn.max(crate::widgets::row_height()),
-                    ..lk
-                };
-                if text_button(
+                if icon_button(
                     ui,
-                    0.0,
-                    RichText::new(crate::i18n::t("Handschrift ausrichten"))
-                        .font(font(13.0, W::Medium)),
+                    &mut self.text_icons,
+                    "t_straighten",
                     false,
                     lk,
                     "Handschrift ausrichten",
@@ -1257,12 +1292,11 @@ impl Editor {
                 colors.push(c);
             }
         }
-        let signal = self
-            .selected_touch_shape()
-            .is_some_and(|s| s.k == kritzel_core::signal::KIND);
-        if resp.clicked() {
-            self.signal.picker = None;
+        // White is in no palette, but it is the ink for blueprint and other dark paper.
+        if !colors.iter().any(|c| *c as u32 & 0xFF_FFFF == 0xFF_FFFF) {
+            colors.push(0xFFFF_FFFF_u32 as i32 as i64);
         }
+        let mixer = color_mixer(&resp);
         menu(&resp, |ui| {
             ui.set_width(if cfg!(target_os = "android") {
                 312.
@@ -1286,28 +1320,9 @@ impl Editor {
                     }
                 }
             });
-            if signal {
-                if let Some(picker) = &mut self.signal.picker {
-                    picker.ui(ui, th);
-                    if crate::widgets::button(
-                        ui,
-                        th,
-                        &mut self.text_icons,
-                        crate::widgets::Kind::Primary,
-                        None,
-                        "Übernehmen",
-                        true,
-                    )
-                    .clicked()
-                    {
-                        command = Some(Command::Recolor {
-                            color: picker.color() as i32 as i64,
-                        });
-                        ui.close();
-                    }
-                } else if crate::widgets::chip(ui, th, false, "Weitere Farben …").clicked() {
-                    self.signal.picker = Some(crate::color_picker::ColorPicker::new(color as u32));
-                }
+            if let Some(mixed) = more_colors(ui, th, &mut self.text_icons, mixer, color as u32) {
+                command = Some(Command::Recolor { color: mixed });
+                ui.close();
             }
         });
         command
@@ -1476,61 +1491,139 @@ mod tests {
         assert!(widths[1] < widths[0], "an der Auswahl kompakter als oben");
     }
 
+    /// The selection bar of one selected stroke, run frame by frame with `events`.
+    fn stroke_bar(
+        top: bool,
+        width: f32,
+    ) -> (
+        Editor,
+        impl FnMut(&mut Editor, Vec<egui::Event>) -> egui::FullOutput,
+    ) {
+        let mut ed = super::super::test_util::editor_with(
+            serde_json::json!([
+                {"t": "s", "id": "a", "pen": "BALLPOINT", "c": -16777216, "w": 2, "p": [30, 50, 0.5, 90, 55, 0.5]}
+            ]),
+            Tool::Lasso,
+        );
+        ed.sel = vec!["a".into()];
+        ed.selection_bar_top = top;
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, 900.0));
+        ed.canvas_rect = Some(screen);
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let run = move |ed: &mut Editor, events| {
+            ed.sel_bar = Some(Rect::from_min_size(pos2(8.0, 8.0), ed.sel_bar_size));
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| ed.selection_bar_ui(ui, &Theme::LIGHT),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        (ed, run)
+    }
+
+    fn click_at(pos: Pos2) -> [Vec<egui::Event>; 2] {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        [
+            vec![egui::Event::PointerMoved(pos), button(true)],
+            vec![button(false)],
+        ]
+    }
+
     #[test]
-    fn handwriting_alignment_is_labeled_and_clickable_in_both_bar_modes() {
-        let label = crate::i18n::t("Handschrift ausrichten");
-        for top in [true, false] {
-            for width in [228.0, 800.0] {
-                let mut ed = super::super::test_util::editor_with(
-                    serde_json::json!([
-                        {"t": "s", "id": "a", "pen": "BALLPOINT", "c": -16777216, "w": 2, "p": [30, 50, 0.5, 90, 55, 0.5]}
-                    ]),
-                    Tool::Lasso,
-                );
-                ed.sel = vec!["a".into()];
-                ed.selection_bar_top = top;
-                let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0));
-                ed.canvas_rect = Some(screen);
-                let ctx = egui::Context::default();
-                crate::theme::install_fonts(&ctx);
-                let mut run = |events| {
-                    ed.sel_bar = Some(Rect::from_min_size(pos2(8.0, 8.0), ed.sel_bar_size));
-                    let mut output = ctx.run_ui(
-                        egui::RawInput {
-                            screen_rect: Some(screen),
-                            events,
-                            ..Default::default()
-                        },
-                        |ui| ed.selection_bar_ui(ui, &Theme::LIGHT),
-                    );
-                    output.textures_delta.clear();
-                    output
-                };
-                run(vec![]);
-                let output = run(vec![]);
-                let (text_rect, clip_rect) = output
-                    .shapes
-                    .iter()
-                    .find_map(|shape| match &shape.shape {
-                        egui::Shape::Text(text) if text.galley.text() == label => {
-                            Some((text.visual_bounding_rect(), shape.clip_rect))
-                        }
-                        _ => None,
-                    })
-                    .expect("the selection bar shows the handwriting alignment label");
-                assert!(screen.contains_rect(text_rect) && clip_rect.contains_rect(text_rect));
-                let pos = text_rect.center();
-                let click = |pressed| egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Default::default(),
-                };
-                run(vec![egui::Event::PointerMoved(pos), click(true)]);
-                run(vec![click(false)]);
-                assert!(ed.alignment.is_some());
-            }
+    fn handwriting_alignment_is_clickable_in_both_bar_modes() {
+        for (top, width) in [(true, 228.0), (true, 800.0), (false, 228.0), (false, 800.0)] {
+            let (mut probe, mut run) = stroke_bar(top, width);
+            run(&mut probe, vec![]);
+            let size = probe.sel_bar_size;
+            let step = 16.0;
+            let spots = (0..(size.y / step) as usize).flat_map(|row| {
+                (0..(size.x / step) as usize).map(move |col| {
+                    pos2(8.0, 8.0) + vec2(col as f32 + 0.5, row as f32 + 0.5) * step
+                })
+            });
+            let started = spots.into_iter().any(|pos| {
+                let (mut ed, mut run) = stroke_bar(top, width);
+                run(&mut ed, vec![]);
+                run(&mut ed, vec![]);
+                for events in click_at(pos) {
+                    run(&mut ed, events);
+                }
+                ed.alignment.is_some()
+            });
+            assert!(started, "top {top}, width {width}: no button starts it");
         }
+    }
+
+    /// GitHub #2 (2026-12-16): the color menu of selected handwriting offered the palette only, without white and
+    /// without a free color.
+    #[test]
+    fn selected_handwriting_takes_white_and_a_mixed_color() {
+        // The bar fades itself a little, so only the color counts, not its opacity.
+        fn dot_in(output: &egui::FullOutput, fill: Color32) -> Option<Pos2> {
+            output.shapes.iter().rev().find_map(|s| match &s.shape {
+                egui::Shape::Circle(c)
+                    if c.radius > 8.0
+                        && c.fill.a() > 0
+                        && c.fill.to_srgba_unmultiplied()[..3] == fill.to_array()[..3] =>
+                {
+                    Some(c.center)
+                }
+                _ => None,
+            })
+        }
+        fn text(output: &egui::FullOutput, wanted: &str) -> Option<Pos2> {
+            output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == wanted => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+        }
+        let color = |ed: &Editor| match &ed.elements()[0] {
+            Element::Stroke(s) => s.c as u32,
+            _ => unreachable!(),
+        };
+        let (mut ed, mut run) = stroke_bar(true, 800.0);
+        let mut click = |ed: &mut Editor, pos| {
+            for events in click_at(pos) {
+                run(ed, events);
+            }
+            run(ed, vec![]);
+            run(ed, vec![])
+        };
+        click(&mut ed, pos2(700.0, 800.0));
+        let bar = click(&mut ed, pos2(700.0, 800.0));
+        let dot = dot_in(&bar, Color32::BLACK).expect("color dot in the bar");
+        let menu = click(&mut ed, dot);
+        let white = dot_in(&menu, Color32::WHITE).expect("white swatch");
+        click(&mut ed, white);
+        assert_eq!(color(&ed), 0xFFFF_FFFF);
+        assert_eq!(ed.undo.len(), 1);
+
+        let bar = click(&mut ed, pos2(700.0, 800.0));
+        let dot = dot_in(&bar, Color32::WHITE).expect("the dot shows the new color");
+        let menu = click(&mut ed, dot);
+        let more = text(&menu, crate::i18n::t("Weitere Farben …")).expect("free colors");
+        let mixer = click(&mut ed, more);
+        let apply = text(&mixer, crate::i18n::t("Übernehmen")).expect("mixer open");
+        // Into the color field, which fills the menu above the button.
+        let mixer = click(&mut ed, apply - vec2(0.0, 190.0));
+        assert_eq!(color(&ed), 0xFFFF_FFFF, "mixing alone changes nothing");
+        let apply = text(&mixer, crate::i18n::t("Übernehmen")).unwrap();
+        click(&mut ed, apply);
+        assert!(!ed.palette.contains(&color(&ed)) && color(&ed) != 0xFFFF_FFFF);
+        assert_eq!(ed.undo.len(), 2, "one undo step for the mixed color");
     }
 
     /// Format several text boxes together: one command, all boxes, one undo step.

@@ -2540,6 +2540,7 @@ impl Editor {
             && !self.width_menu
             && !self.shape_menu;
         let mut split = std::mem::take(&mut self.split);
+        split.full_bar = full_bar;
         match split.ui(self, ui, canvas, th, icons, pen, pen_eraser, allow_start) {
             Ok(Some(action)) => act = Some(action),
             Ok(None) => {}

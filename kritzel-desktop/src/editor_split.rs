@@ -40,11 +40,13 @@ pub(crate) struct Split {
     /// File name for the next PDF taken over (the storage location names by title).
     import_name: Option<String>,
     /// Share of the left half in the width (0 = default 50 %), adjustable at the divider.
-    ratio: f32,
+    pub(super) ratio: f32,
     /// Right half hidden; notebook/PDF stay open, a tab at the edge brings them back.
     pub hidden: bool,
     /// Reading options (setting `splitView`), see [`Editor::set_split_view`].
     pub view: SplitView,
+    /// Floating bar of the full view in this frame.
+    pub(super) full_bar: Option<Rect>,
 }
 
 /// Height of the header bar above the right half (name, status, buttons).
@@ -947,6 +949,13 @@ impl Split {
         let mut pane = Rect::from_min_max(gap.right_top(), rect.max);
         if self.view.on_left {
             std::mem::swap(&mut main, &mut pane);
+        }
+        // Full view with a narrow notebook: the floating bar reaches over the other half, which starts below it so
+        // that its buttons stay in reach.
+        if let Some(bar) = self.full_bar
+            && bar.intersects(Rect::from_min_size(pane.min, vec2(pane.width(), HEAD_H)))
+        {
+            pane.min.y = bar.bottom();
         }
         if self.divider(ui, rect, gap, th) {
             // Refit the notebook. Preserve the document's reading position if a lock is active.

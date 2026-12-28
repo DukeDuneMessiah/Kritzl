@@ -1,0 +1,408 @@
+Working diff for KWin master 90f0857303, not a commit: whoever submits it writes the message (KWin's AGENTS.md).
+
+diff --git a/autotests/integration/kwin_wayland_test.cpp b/autotests/integration/kwin_wayland_test.cpp
+index 36c03a6fbd..021f912317 100644
+--- a/autotests/integration/kwin_wayland_test.cpp
++++ b/autotests/integration/kwin_wayland_test.cpp
+@@ -316,6 +316,7 @@ void Test::setOutputConfig(const QList<OutputInfo> &infos)
+             .scale = info.scale,
+             .internal = info.internal,
+             .physicalSizeInMM = info.physicalSizeInMM,
++            .capabilities = info.capabilities,
+             .modes = info.modes,
+             .panelOrientation = info.panelOrientation,
+             .edid = info.edid,
+diff --git a/autotests/integration/kwin_wayland_test.h b/autotests/integration/kwin_wayland_test.h
+index e9690adcb4..5243c79356 100644
+--- a/autotests/integration/kwin_wayland_test.h
++++ b/autotests/integration/kwin_wayland_test.h
+@@ -9,6 +9,7 @@
+ #ifndef KWIN_WAYLAND_TEST_H
+ #define KWIN_WAYLAND_TEST_H
+ 
++#include "core/backendoutput.h"
+ #include "core/inputdevice.h"
+ #include "main.h"
+ #include "window.h"
+@@ -1704,6 +1705,7 @@ struct OutputInfo
+     std::optional<QByteArray> edidIdentifierOverride;
+     std::optional<QString> connectorName;
+     std::optional<QByteArray> mstPath;
++    BackendOutput::Capabilities capabilities = BackendOutput::Capability::CustomModes | BackendOutput::Capability::Disable;
+ };
+ void setOutputConfig(const QList<Rect> &geometries);
+ void setOutputConfig(const QList<OutputInfo> &infos);
+diff --git a/autotests/integration/test_fifo.cpp b/autotests/integration/test_fifo.cpp
+index 9d22fdd7fd..57ded83848 100644
+--- a/autotests/integration/test_fifo.cpp
++++ b/autotests/integration/test_fifo.cpp
+@@ -12,15 +12,19 @@
+ #include "effect/effecthandler.h"
+ #include "outputconfigurationstore.h"
+ #include "pointer_input.h"
++#include "rules.h"
++#include "scene/workspacescene.h"
+ #include "tiles/tilemanager.h"
+ #include "wayland/surface.h"
+ #include "wayland_server.h"
+ #include "window.h"
+ #include "workspace.h"
+ 
++#include <KConfigGroup>
+ #include <KWayland/Client/connection_thread.h>
+ #include <KWayland/Client/subsurface.h>
+ #include <KWayland/Client/surface.h>
++#include <QTimer>
+ #include <deque>
+ #include <format>
+ 
+@@ -54,6 +58,7 @@ private Q_SLOTS:
+     void testFifoWithExplicitReset();
+     void testFifoCommitTiming();
+     void testCommitTiming();
++    void testPacingWhileTearing();
+ };
+ 
+ class FifoV1Surface : public QObject, public QtWayland::wp_fifo_v1
+@@ -747,6 +752,100 @@ void FifoTest::testCommitTiming()
+     }
+ }
+ 
++void FifoTest::testPacingWhileTearing()
++{
++    // this test verifies that only the tearing window can go faster than the refresh rate
++
++    constexpr uint32_t refreshRate = 50'000;
++    constexpr auto refreshDuration = std::chrono::nanoseconds(1'000'000'000'000 / refreshRate);
++    Test::setOutputConfig({
++        Test::OutputInfo{
++            .geometry = Rect(0, 0, 200, 200),
++            .modes = {
++                OutputModeline(QSize(200, 200), refreshRate, OutputModeline::Flag::Preferred),
++            },
++            .capabilities = BackendOutput::Capability::CustomModes | BackendOutput::Capability::Disable | BackendOutput::Capability::Tearing,
++        },
++    });
++
++    const auto config = KSharedConfig::openConfig(QString(), KConfig::SimpleConfig);
++    config->group(QStringLiteral("General")).writeEntry("count", 1);
++    KConfigGroup rule = config->group(QStringLiteral("1"));
++    rule.writeEntry("tearing", true);
++    rule.writeEntry("tearingrule", int(Rules::Force));
++    rule.writeEntry("wmclass", "org.kde.tearing");
++    rule.writeEntry("wmclassmatch", int(Rules::ExactMatch));
++    workspace()->rulebook()->setConfig(config);
++    workspace()->slotReconfigure();
++    const auto resetRules = qScopeGuard([]() {
++        workspace()->rulebook()->setConfig(KSharedConfig::openConfig(QString(), KConfig::SimpleConfig));
++        workspace()->slotReconfigure();
++    });
++
++    Test::XdgToplevelWindow other;
++    QVERIFY(other.show());
++    Test::XdgToplevelWindow tearing{[](Test::XdgToplevel *toplevel) {
++        toplevel->set_app_id(QStringLiteral("org.kde.tearing"));
++    }};
++    QVERIFY(tearing.show());
++    QVERIFY(tearing.m_window->isActive());
++    QVERIFY(tearing.m_window->wantsTearing(false));
++
++    constexpr int frameCount = 10;
++    const auto measureFrameCallbacks = [](Test::XdgToplevelWindow &window) -> std::optional<std::chrono::nanoseconds> {
++        QSignalSpy frameRendered(window.m_surface.get(), &KWayland::Client::Surface::frameRendered);
++        const auto start = std::chrono::steady_clock::now();
++        for (int i = 0; i < frameCount; i++) {
++            window.m_surface->commit(KWayland::Client::Surface::CommitFlag::FrameCallback);
++            if (!frameRendered.wait()) {
++                return std::nullopt;
++            }
++        }
++        return std::chrono::steady_clock::now() - start;
++    };
++
++    // the first few frames may still be presented with vsync
++    QVERIFY(measureFrameCallbacks(tearing));
++    QCOMPARE_LT(measureFrameCallbacks(tearing).value(), refreshDuration * frameCount / 2);
++
++    // the tearing window is idle, the other one must not cause additional frames
++    QSignalSpy preFrameRender(kwinApp()->scene(), &WorkspaceScene::preFrameRender);
++    const auto idle = measureFrameCallbacks(other);
++    QVERIFY(idle);
++    QCOMPARE_LE(preFrameRender.count(), frameCount + 3);
++    QCOMPARE_GT(*idle, refreshDuration * (frameCount - 2));
++    QCOMPARE_LT(*idle, refreshDuration * (frameCount + 3));
++
++    // the tearing window causes a lot of frames, the other one must not follow them
++    QTimer timer;
++    connect(&timer, &QTimer::timeout, this, [&tearing]() {
++        Test::render(tearing.m_surface.get(), QSize(100, 100), Qt::red);
++    });
++    timer.start(1ms);
++
++    const auto busy = measureFrameCallbacks(other);
++    QVERIFY(busy);
++    QCOMPARE_GT(*busy, refreshDuration * (frameCount - 2));
++    QCOMPARE_LT(*busy, refreshDuration * (frameCount + 3));
++
++    // same with fifo
++    const auto fifo = std::make_unique<FifoV1Surface>(Test::fifoManager()->get_fifo(*other.m_surface));
++    std::array<std::unique_ptr<Test::WpPresentationFeedback>, frameCount> frames;
++    for (auto &frame : frames) {
++        frame = std::make_unique<Test::WpPresentationFeedback>(Test::presentationTime()->feedback(*other.m_surface));
++        fifo->set_barrier();
++        fifo->wait_barrier();
++        other.commit();
++    }
++    QSignalSpy firstPresented(frames.front().get(), &Test::WpPresentationFeedback::presented);
++    QSignalSpy lastPresented(frames.back().get(), &Test::WpPresentationFeedback::presented);
++    QVERIFY(lastPresented.wait());
++    QCOMPARE(firstPresented.count(), 1);
++    const auto span = lastPresented.last().at(0).value<std::chrono::nanoseconds>() - firstPresented.last().at(0).value<std::chrono::nanoseconds>();
++    QCOMPARE_GT(span, refreshDuration * (frameCount - 3));
++    QCOMPARE_LT(span, refreshDuration * (frameCount + 2));
++}
++
+ }
+ 
+ WAYLANDTEST_MAIN(KWin::FifoTest)
+diff --git a/src/backends/virtual/virtual_output.cpp b/src/backends/virtual/virtual_output.cpp
+index e350d5a947..9e883174a6 100644
+--- a/src/backends/virtual/virtual_output.cpp
++++ b/src/backends/virtual/virtual_output.cpp
+@@ -16,6 +16,8 @@
+ #include "core/renderloop.h"
+ #include "utils/vsyncsource.h"
+ 
++#include <QTimer>
++
+ namespace KWin
+ {
+ 
+@@ -51,7 +53,21 @@ std::expected<void, OutputError> VirtualOutput::testPresentation(const std::shar
+ std::expected<void, OutputError> VirtualOutput::present(const QList<OutputLayer *> &layersToUpdate, const std::shared_ptr<OutputFrame> &frame)
+ {
+     m_frame = frame;
+-    if (m_frame) {
++    if (!m_frame) {
++        return {};
++    }
++    const PresentationMode mode = m_frame->presentationMode();
++    const bool tearing = mode == PresentationMode::Async || mode == PresentationMode::AdaptiveAsync;
++    if (tearing && (capabilities() & Capability::Tearing)) {
++        // async pageflips happen right away, not at the next vblank
++        QTimer::singleShot(0, this, [this, weakFrame = std::weak_ptr(m_frame)]() {
++            const auto frame = weakFrame.lock();
++            if (frame && frame == m_frame) {
++                m_frame.reset();
++                frame->presented(std::chrono::steady_clock::now().time_since_epoch(), frame->presentationMode());
++            }
++        });
++    } else {
+         m_vsyncMonitor->arm(m_frame->targetPageflipTime().time_since_epoch());
+     }
+     return {};
+diff --git a/src/compositor.cpp b/src/compositor.cpp
+index b0ea1e1cac..5394610dea 100644
+--- a/src/compositor.cpp
++++ b/src/compositor.cpp
+@@ -888,7 +888,12 @@ void Compositor::composite(RenderLoop *renderLoop)
+ 
+     const bool wantsAdaptiveSync = activeWindow && activeWindow->frameGeometry().intersects(primaryView->viewport()) && activeWindow->wantsAdaptiveSync();
+     const bool vrr = (output->capabilities() & BackendOutput::Capability::Vrr) && (output->vrrPolicy() == VrrPolicy::Always || (output->vrrPolicy() == VrrPolicy::Automatic && wantsAdaptiveSync));
+-    const bool tearing = (output->capabilities() & BackendOutput::Capability::Tearing) && options->allowTearing() && activeFullscreenItem && activeWindow->wantsTearing(isTearingRequested(activeFullscreenItem));
++    // a window rule that forces tearing also applies to windows that aren't fullscreen
++    SurfaceItem *tearingItem = activeFullscreenItem;
++    if (!tearingItem && activeWindow && activeWindow->frameGeometry().intersects(primaryView->viewport()) && activeWindow->wantsTearing(false)) {
++        tearingItem = activeWindow->surfaceItem();
++    }
++    const bool tearing = (output->capabilities() & BackendOutput::Capability::Tearing) && options->allowTearing() && tearingItem && activeWindow->wantsTearing(isTearingRequested(tearingItem));
+     if (vrr) {
+         frame->setDesiredPresentationMode(tearing ? PresentationMode::AdaptiveAsync : PresentationMode::AdaptiveSync);
+     } else {
+@@ -1045,6 +1050,7 @@ void Compositor::composite(RenderLoop *renderLoop)
+     }
+     if (result) {
+         renderLoop->setPresentationMode(frame->presentationMode());
++        renderLoop->setTearingItem(tearing ? tearingItem : nullptr);
+     }
+ 
+     scene->frame(primaryView, frame.get());
+diff --git a/src/core/renderloop.cpp b/src/core/renderloop.cpp
+index 35bc8ea58f..fccbbdbfea 100644
+--- a/src/core/renderloop.cpp
++++ b/src/core/renderloop.cpp
+@@ -22,6 +22,11 @@ RenderLoopPrivate *RenderLoopPrivate::get(RenderLoop *loop)
+     return loop->d.get();
+ }
+ 
++static bool isTearing(PresentationMode mode)
++{
++    return mode == PresentationMode::Async || mode == PresentationMode::AdaptiveAsync;
++}
++
+ static const bool s_printDebugInfo = qEnvironmentVariableIntValue("KWIN_LOG_PERFORMANCE_DATA") != 0;
+ 
+ RenderLoopPrivate::RenderLoopPrivate(RenderLoop *q)
+@@ -32,6 +37,11 @@ RenderLoopPrivate::RenderLoopPrivate(RenderLoop *q)
+     });
+ }
+ 
++std::chrono::nanoseconds RenderLoopPrivate::vblankInterval() const
++{
++    return std::chrono::nanoseconds(1'000'000'000'000ull / refreshRate);
++}
++
+ void RenderLoopPrivate::scheduleNextRepaint(std::optional<std::chrono::steady_clock::time_point> presentNotBefore)
+ {
+     if (kwinApp()->isTerminating() || preparingNewFrame) {
+@@ -49,7 +59,7 @@ void RenderLoopPrivate::scheduleNextRepaint(std::optional<std::chrono::steady_cl
+ void RenderLoopPrivate::scheduleRepaint(std::chrono::nanoseconds lastTargetTimestamp, std::chrono::nanoseconds presentNotBefore)
+ {
+     pendingReschedule.reset();
+-    const std::chrono::nanoseconds vblankInterval(1'000'000'000'000ull / refreshRate);
++    const std::chrono::nanoseconds vblankInterval = this->vblankInterval();
+     const std::chrono::nanoseconds currentTime(std::chrono::steady_clock::now().time_since_epoch());
+     presentNotBefore = std::max(presentNotBefore, currentTime);
+ 
+@@ -255,6 +265,16 @@ void RenderLoop::prepareNewFrame()
+ {
+     d->pendingFrameCount++;
+     d->preparingNewFrame = true;
++
++    if (isTearing(d->presentationMode)) {
++        // stay on the same grid, so that late frames don't lower the average rate
++        const auto elapsedCycles = (d->nextPresentationTimestamp - d->refreshCycleStart) / d->vblankInterval();
++        d->newRefreshCycle = elapsedCycles > 0;
++        d->refreshCycleStart += elapsedCycles * d->vblankInterval();
++    } else {
++        d->newRefreshCycle = true;
++        d->refreshCycleStart = d->nextPresentationTimestamp;
++    }
+ }
+ 
+ void RenderLoop::newFramePrepared()
+@@ -299,7 +319,11 @@ void RenderLoop::scheduleRepaint(Item *item, OutputLayer *outputLayer, std::opti
+     d->delayedVrrTimer.stop();
+ 
+     const bool vrr = d->presentationMode == PresentationMode::AdaptiveSync || d->presentationMode == PresentationMode::AdaptiveAsync;
+-    const bool tearing = d->presentationMode == PresentationMode::Async || d->presentationMode == PresentationMode::AdaptiveAsync;
++    const bool tearing = isTearing(d->presentationMode);
++    if (tearing && !isTearingItem(item)) {
++        const std::chrono::steady_clock::time_point nextRefreshCycle(d->refreshCycleStart + d->vblankInterval());
++        presentNotBefore = std::max(presentNotBefore.value_or(nextRefreshCycle), nextRefreshCycle);
++    }
+     const int effectiveMaxPendingFrameCount = (vrr || tearing) ? 1 : d->maxPendingFrameCount;
+     if (d->pendingFrameCount < effectiveMaxPendingFrameCount && !d->inhibitCount) {
+         d->scheduleNextRepaint(presentNotBefore);
+@@ -320,6 +344,21 @@ void RenderLoop::setRepaintDriver(Item *item)
+     d->repaintDriver = item;
+ }
+ 
++bool RenderLoop::isTearingItem(const Item *item) const
++{
++    return item && d->tearingItem && (item == d->tearingItem || d->tearingItem->isAncestorOf(item));
++}
++
++void RenderLoop::setTearingItem(Item *item)
++{
++    d->tearingItem = item;
++}
++
++bool RenderLoop::isNewRefreshCycle() const
++{
++    return d->newRefreshCycle;
++}
++
+ std::chrono::nanoseconds RenderLoop::lastPresentationTimestamp() const
+ {
+     return d->lastPresentationTimestamp;
+diff --git a/src/core/renderloop.h b/src/core/renderloop.h
+index fcaaba47b6..f0e0c6eac2 100644
+--- a/src/core/renderloop.h
++++ b/src/core/renderloop.h
+@@ -115,6 +115,22 @@ public:
+     Item *repaintDriver() const;
+     void setRepaintDriver(Item *item);
+ 
++    /**
++     * Sets the item that may present faster than the refresh rate while tearing.
++     * Repaints from all other sources are limited to one per refresh cycle.
++     */
++    void setTearingItem(Item *item);
++    /**
++     * Returns whether @p item is the tearing item, or one of its children
++     */
++    bool isTearingItem(const Item *item) const;
++
++    /**
++     * Returns whether the current frame is the first one in its refresh cycle.
++     * This can only be false while tearing.
++     */
++    bool isNewRefreshCycle() const;
++
+     void timerEvent(QTimerEvent *event) override;
+ 
+     /// used for debug logging
+diff --git a/src/core/renderloop_p.h b/src/core/renderloop_p.h
+index 9de42a597b..ad796c049b 100644
+--- a/src/core/renderloop_p.h
++++ b/src/core/renderloop_p.h
+@@ -37,6 +37,8 @@ public:
+     void notifyFrameCompleted(std::chrono::nanoseconds timestamp, std::optional<RenderTimeSpan> renderTime, PresentationMode mode, OutputFrame *frame);
+     void notifyVblank(std::chrono::nanoseconds timestamp);
+ 
++    std::chrono::nanoseconds vblankInterval() const;
++
+     RenderLoop *const q;
+     QString m_name;
+     std::optional<std::fstream> m_debugOutput;
+@@ -55,6 +57,11 @@ public:
+     std::optional<std::chrono::steady_clock::time_point> pendingReschedule;
+     std::chrono::nanoseconds safetyMargin{0};
+     QPointer<Item> repaintDriver;
++    QPointer<Item> tearingItem;
++    // paces everything that's not the tearing item. This is only based on the
++    // refresh rate, as there is no reliable vblank timestamp while tearing
++    std::chrono::nanoseconds refreshCycleStart = std::chrono::nanoseconds::zero();
++    bool newRefreshCycle = true;
+ 
+     PresentationMode presentationMode = PresentationMode::VSync;
+     int maxPendingFrameCount = 1;
+diff --git a/src/scene/surfaceitem_wayland.cpp b/src/scene/surfaceitem_wayland.cpp
+index 712cf7b083..2f5c9be955 100644
+--- a/src/scene/surfaceitem_wayland.cpp
++++ b/src/scene/surfaceitem_wayland.cpp
+@@ -8,6 +8,7 @@
+ #include "core/backendoutput.h"
+ #include "core/drmdevice.h"
+ #include "core/renderbackend.h"
++#include "core/renderloop.h"
+ #include "scene/scene.h"
+ #include "texture.h"
+ #include "wayland/linuxdmabufv1clientbuffer.h"
+@@ -287,7 +288,10 @@ void SurfaceItemWayland::handleFramePainted(SceneView *view, LogicalOutput *outp
+         return;
+     }
+     const auto primary = primaryView();
+-    if (!view || !primary || view == primary) {
++    // while tearing, there can be many frames per refresh cycle. Only the
++    // window that's tearing should render that fast
++    const bool paced = frame && !frame->renderLoop()->isNewRefreshCycle() && !frame->renderLoop()->isTearingItem(this);
++    if (!paced && (!view || !primary || view == primary)) {
+         // some apps don't react to configure events unless they get frame
+         // callbacks, so we need to send frame callbacks even if the item is
+         // on no view at all, or windows can get stuck off-screen
+@@ -312,7 +316,12 @@ void SurfaceItemWayland::handleFramePainted(SceneView *view, LogicalOutput *outp
+     if (const auto timing = m_surface->requestedTimingOfNextCommit()) {
+         scheduleFrame(timing);
+     }
+-    // TODO only call this once per refresh cycle
++    if (paced) {
++        if (m_surface->hasFrameCallbacks() || m_surface->hasFifoBarrier()) {
++            scheduleFrame();
++        }
++        return;
++    }
+     // NOTE that clearFifoBarrier can delete this item, and must be called last!
+     m_surface->clearFifoBarrier(output ? std::optional(std::chrono::nanoseconds(1'000'000'000'000) / output->refreshRate()) : std::nullopt);
+ }

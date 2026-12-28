@@ -12,7 +12,8 @@
 
 use super::Editor;
 use super::sel_bar::{
-    Look, button, common_button, icon_button, menu, more_button, separator, text_button,
+    Look, button, color_mixer, common_button, icon_button, menu, more_button, more_colors,
+    separator, text_button,
 };
 use crate::icons::Icons;
 use crate::theme::Theme;
@@ -321,16 +322,24 @@ pub(super) fn text_item(
                 p.circle_filled(r.center(), 7.0, dot);
                 p.circle_stroke(r.center(), 8.5, egui::Stroke::new(1.8, lk.ink));
             });
+            let mixer = color_mixer(&resp);
             menu(&resp, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.set_max_width(230.0);
-                    for c in palette.iter().copied() {
+                    // White is in no palette, but it is the ink for blueprint and other dark paper.
+                    let white = (!palette.contains(&0xFFFF_FFFF)).then_some(0xFFFF_FFFF);
+                    for c in palette.iter().copied().chain(white) {
                         if swatch(ui, argb(c), color == Some(signed(c)), th, "Farbe") {
                             act.cmd(TextCommand::Color(signed(c)));
                             ui.close();
                         }
                     }
                 });
+                let start = color.map_or(0xFF00_0000, |c| c as u32);
+                if let Some(mixed) = more_colors(ui, th, icons, mixer, start) {
+                    act.cmd(TextCommand::Color(mixed));
+                    ui.close();
+                }
             });
         }
         Item::TextSize => {
