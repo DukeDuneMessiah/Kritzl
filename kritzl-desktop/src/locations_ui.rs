@@ -1,8 +1,9 @@
 //! Native folder picker and linking of local storage locations. The path rules live in the core.
 use super::*;
 use crate::host::fs;
+use crate::onedrive_host::{Account, Provider};
 use crate::theme::AppMenu;
-use kritzl_core::notebook_locations::{NotebookLocation, NotebookLocations};
+use kritzl_core::notebook_locations::{NotebookLocation, NotebookLocations, RemoteFolder};
 use std::sync::mpsc;
 
 #[derive(Default)]
@@ -13,28 +14,34 @@ pub(super) struct LocationsUi {
     subfolder_dirty: bool,
     /// Folders of the Nextcloud client, read once each time the dialog opens (small file).
     client_folders: Option<Vec<kritzl_core::nextcloud_client::ClientFolder>>,
-    /// The dialog shows its Nextcloud sign-in page; the folder choice follows by itself.
-    sign_in: bool,
-    /// Choose a Nextcloud folder for a Nextcloud storage location.
+    /// The dialog shows its sign-in page for this cloud; the folder choice follows by itself.
+    sign_in: Option<Provider>,
+    /// Choose the folder of a subject directly in the cloud.
     remote: Option<RemoteBrowser>,
 }
 
-/// Folder picker in Nextcloud: current path, its subfolders (read in the background).
+/// Folder picker in the cloud: current path, its subfolders (read in the background).
 struct RemoteBrowser {
-    account: crate::nextcloud_host::Account,
+    account: Account,
     path: String,
     folders: Vec<String>,
     error: String,
-    loading: Option<mpsc::Receiver<Result<Vec<String>, String>>>,
+    /// The same folder on this device, kept there by the OneDrive client.
+    local: Option<PathBuf>,
+    loading: Option<mpsc::Receiver<Listing>>,
 }
 
+/// Subfolders, and the local folder of the OneDrive client.
+type Listing = (Result<Vec<String>, String>, Option<PathBuf>);
+
 impl RemoteBrowser {
-    fn open(ctx: &egui::Context, account: crate::nextcloud_host::Account, path: String) -> Self {
+    fn open(ctx: &egui::Context, account: Account, path: String) -> Self {
         let mut browser = RemoteBrowser {
             account,
             path: String::new(),
             folders: vec![],
             error: String::new(),
+            local: None,
             loading: None,
         };
         browser.go(ctx, path);
@@ -46,31 +53,36 @@ impl RemoteBrowser {
         let (tx, rx) = mpsc::channel();
         let (account, target, ctx) = (self.account.clone(), path.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let result = crate::nextcloud_host::dav_children(&account, &target).map(|entries| {
-                let mut names: Vec<String> = entries
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|e| {
-                        e.item.is_folder && !kritzl_core::folder_sync::ignored(&e.item.name)
-                    })
-                    .map(|e| e.item.name)
-                    .collect();
-                names.sort_by_key(|n| n.to_lowercase());
-                names
-            });
-            let _ = tx.send(result);
+            let local = (account.provider() == Provider::OneDrive && !target.is_empty())
+                .then(|| onedrive_client_path(&target))
+                .flatten();
+            let result = crate::folder_cloud::FolderCloud::new(account)
+                .children(&target)
+                .map(|entries| {
+                    let mut names: Vec<String> = entries
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|e| e.is_folder && !kritzl_core::folder_sync::ignored(&e.name))
+                        .map(|e| e.name)
+                        .collect();
+                    names.sort_by_key(|n| n.to_lowercase());
+                    names
+                });
+            let _ = tx.send((result, local));
             ctx.request_repaint();
         });
         self.path = path;
         self.folders.clear();
         self.error.clear();
+        self.local = None;
         self.loading = Some(rx);
     }
 
     fn poll(&mut self) {
         if let Some(rx) = &self.loading
-            && let Ok(result) = rx.try_recv()
+            && let Ok((result, local)) = rx.try_recv()
         {
+            self.local = local;
             match result {
                 Ok(folders) => self.folders = folders,
                 Err(error) => self.error = error,
@@ -88,8 +100,8 @@ enum Action {
     ImportPdfs(String, bool),
     Pick,
     Link(PathBuf),
-    /// Choose a Nextcloud folder (shows the folder picker or, when not signed in, the sign-in page).
-    BrowseRemote,
+    /// Choose a folder in the cloud (shows the folder picker or, when not signed in, the sign-in page).
+    BrowseRemote(Provider),
     LinkRemote(String),
 }
 
@@ -110,10 +122,13 @@ fn nextcloud_note(
     client: &[kritzl_core::nextcloud_client::ClientFolder],
 ) -> Option<String> {
     if let Some(remote) = location.and_then(NotebookLocation::remote) {
-        return Some(format!(
-            "Nextcloud-Ablage · {}",
+        let provider = remote.provider();
+        let place = if remote.is_onedrive() {
+            remote.path
+        } else {
             remote_label(&remote.server, &remote.path)
-        ));
+        };
+        return Some(format!("{provider}-Ablage · {place}"));
     }
     let (folder, remote) = crate::nextcloud_client_host::client_folder_of(dir, client)?;
     Some(format!(
@@ -189,16 +204,17 @@ impl App {
         if let Some(browser) = &mut self.locations_ui.remote {
             browser.poll();
         }
-        if self.locations_ui.sign_in
-            && let Some(account) = self.onedrive.nextcloud_account()
+        if let Some(provider) = self.locations_ui.sign_in
+            && let Some(account) = self.onedrive.subject_account(provider)
         {
-            self.locations_ui.sign_in = false;
+            self.locations_ui.sign_in = None;
             self.onedrive.end_ablage_sign_in();
             self.locations_ui.remote = Some(RemoteBrowser::open(ctx, account, String::new()));
         }
         let client = self.locations_ui.client_folders.clone().unwrap_or_default();
 
         let mut close = false;
+        let mut save_error = None;
         let active = self.cfg.locations.active.clone();
         let width = (ctx.content_rect().width() - 56.0).clamp(260.0, 600.0);
         // The look of the newer dialogs (`material::card`, `widgets`), user feedback 2026-12-13.
@@ -210,16 +226,27 @@ impl App {
             width,
             |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                if self.locations_ui.sign_in {
+                if let Some(provider) = self.locations_ui.sign_in {
                     crate::material::card_title(
                         ui,
                         th,
-                        "Fach aus der Nextcloud",
+                        match provider {
+                            Provider::Nextcloud => "Fach aus der Nextcloud",
+                            Provider::OneDrive => "Fach aus OneDrive",
+                        },
                         Some("Melde dich an, dann wählst du hier den Ordner des Fachs."),
                     );
-                    if self.onedrive.ablage_sign_in_ui(ui, ctx, th, icons) {
-                        self.locations_ui.sign_in = false;
+                    let mut client_id = self.cfg.settings.one_drive_client_id.clone();
+                    if self
+                        .onedrive
+                        .ablage_sign_in_ui(ui, ctx, th, icons, &mut client_id)
+                    {
+                        self.locations_ui.sign_in = None;
                         self.onedrive.end_ablage_sign_in();
+                    }
+                    if client_id != self.cfg.settings.one_drive_client_id {
+                        self.cfg.settings.one_drive_client_id = client_id;
+                        save_error = self.cfg.save().err();
                     }
                     return;
                 }
@@ -401,21 +428,6 @@ impl App {
                     if add.clicked() {
                         action = Some(Action::Pick);
                     }
-                    let remote = crate::widgets::button(
-                        ui,
-                        th,
-                        icons,
-                        Secondary,
-                        Some("r_cloud"),
-                        "Aus der Nextcloud …",
-                        valid.is_ok(),
-                    )
-                    .on_hover_text(
-                        crate::i18n::t("Ein Fach direkt aus der Nextcloud, ohne Nextcloud-Client (z. B. am Tablet): gleiche Ordner und Dateinamen wie am PC."),
-                    );
-                    if remote.clicked() {
-                        action = Some(Action::BrowseRemote);
-                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::widgets::button(ui, th, icons, Secondary, None, "Fertig", true)
                             .clicked()
@@ -424,13 +436,49 @@ impl App {
                         }
                     });
                 });
+                // Without the cloud's own client, which the tablet does not have.
+                crate::widgets::row(ui, |ui| {
+                    use crate::widgets::Kind::Secondary;
+                    for (provider, label, hint) in [
+                        (
+                            Provider::OneDrive,
+                            "Aus OneDrive …",
+                            crate::i18n::t(
+                                "Ein Fach direkt aus OneDrive, ohne OneDrive-App (z. B. am Tablet): gleiche Ordner und Dateinamen wie am PC.",
+                            ),
+                        ),
+                        (
+                            Provider::Nextcloud,
+                            "Aus der Nextcloud …",
+                            crate::i18n::t(
+                                "Ein Fach direkt aus der Nextcloud, ohne Nextcloud-Client (z. B. am Tablet): gleiche Ordner und Dateinamen wie am PC.",
+                            ),
+                        ),
+                    ] {
+                        let from = crate::widgets::button(
+                            ui,
+                            th,
+                            icons,
+                            Secondary,
+                            Some("r_cloud"),
+                            label,
+                            valid.is_ok(),
+                        );
+                        if from.on_hover_text(hint).clicked() {
+                            action = Some(Action::BrowseRemote(provider));
+                        }
+                    }
+                });
             },
         );
+        if let Some(error) = save_error {
+            self.toast(error);
+        }
         if close || modal.should_close() {
             self.locations_ui.open = false;
             self.locations_ui.client_folders = None;
             self.locations_ui.remote = None;
-            self.locations_ui.sign_in = false;
+            self.locations_ui.sign_in = None;
             self.onedrive.end_ablage_sign_in();
             if std::mem::take(&mut self.locations_ui.subfolder_dirty) {
                 if let Err(error) = self.cfg.save() {
@@ -473,7 +521,7 @@ impl App {
                 .select(id)
                 .and_then(|()| self.store_locations(Some(ctx), locations, true)),
             Action::Unlink(id) => {
-                // Nextcloud storage location: the bookmark goes away, the local copy stays (nothing is deleted).
+                // Subject directly in the cloud: the bookmark goes away, the local copy stays (nothing is deleted).
                 if let Some(location) = locations.entries.iter().find(|l| l.id == id)
                     && location.remote().is_some()
                 {
@@ -502,8 +550,8 @@ impl App {
                 self.locations_ui.remote = None;
                 self.link_location(locations, parent)
             }
-            Action::BrowseRemote => {
-                match self.onedrive.nextcloud_account() {
+            Action::BrowseRemote(provider) => {
+                match self.onedrive.subject_account(provider) {
                     Some(account) => {
                         self.locations_ui.remote =
                             Some(RemoteBrowser::open(ctx, account, String::new()));
@@ -511,8 +559,8 @@ impl App {
                     None => {
                         // Sign in first, on a page of this dialog (only for storage locations; the Kritzl folder
                         // keeps syncing as before).
-                        self.locations_ui.sign_in = true;
-                        self.onedrive.begin_ablage_sign_in();
+                        self.locations_ui.sign_in = Some(provider);
+                        self.onedrive.begin_ablage_sign_in(provider);
                     }
                 }
                 Ok(())
@@ -563,25 +611,25 @@ impl App {
         Ok(())
     }
 
-    /// Nextcloud storage location: local copy of the Nextcloud folder under the program data, linked with this folder.
-    /// The
-    /// first sync then downloads everything (starts when switching to the storage location).
+    /// Subject directly in the cloud: local copy of the folder there under the program data, linked with this folder.
+    /// The first sync then downloads everything (starts when switching to the subject).
     fn link_remote(
         &mut self,
         mut locations: NotebookLocations,
-        account: &crate::nextcloud_host::Account,
+        account: &Account,
         path: String,
     ) -> Result<(), String> {
         let subdirectory = match self.cfg.settings.notebook_subfolder.trim() {
             "" => "00_Kritzel".to_string(),
             name => name.to_string(),
         };
-        let path = path.trim_matches('/').to_owned();
-        let name = path
+        let remote = crate::folder_cloud::remote_folder(account, path.trim_matches('/').to_owned());
+        let name = remote
+            .path
             .rsplit('/')
             .next()
             .filter(|n| !n.is_empty())
-            .map_or_else(|| "Nextcloud".to_owned(), str::to_owned);
+            .map_or_else(|| remote.provider().to_owned(), str::to_owned);
         let id = format!("location-{}", now_ms());
         let mirror = crate::nextcloud_ablage::mirror_dir(&id, &name)
             .ok_or("Kein Ordner für die lokale Kopie.")?;
@@ -593,11 +641,7 @@ impl App {
             subdirectory,
             extra: Default::default(),
         };
-        location.set_remote(Some(&kritzl_core::notebook_locations::RemoteFolder {
-            server: account.server.clone(),
-            user: account.user_id.clone(),
-            path,
-        }));
+        location.set_remote(Some(&remote));
         let directory = location_directory(&location, true)?;
         location.parent = directory
             .parent()
@@ -606,7 +650,8 @@ impl App {
         locations.insert(location)?;
         self.store_locations(None, locations, false)?;
         self.toast(format!(
-            "Nextcloud-Ordner „{name}“ verknüpft · wird geladen …"
+            "{}-Ordner „{name}“ verknüpft · wird geladen …",
+            remote.provider()
         ));
         Ok(())
     }
@@ -977,7 +1022,23 @@ fn client_local_path(
         .next()
 }
 
-/// Folder picker in Nextcloud. Returns `true` if it should close.
+/// Local folder of the OneDrive client for a folder in OneDrive (Windows names it in the environment).
+fn onedrive_client_path(remote: &str) -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    ["OneDriveConsumer", "OneDriveCommercial", "OneDrive"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|root| {
+            remote
+                .split('/')
+                .fold(PathBuf::from(root), |p, part| p.join(part))
+        })
+        .find(|p| p.is_dir())
+}
+
+/// Folder picker in the cloud. Returns `true` if it should close.
 fn remote_browser_ui(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
@@ -991,10 +1052,16 @@ fn remote_browser_ui(
     use crate::widgets::button;
     let mut go_to: Option<String> = None;
     let mut cancel = false;
+    let place: RemoteFolder =
+        crate::folder_cloud::remote_folder(&browser.account, browser.path.clone());
     crate::material::card_title(
         ui,
         th,
-        "Nextcloud-Ordner wählen",
+        if place.is_onedrive() {
+            "OneDrive-Ordner wählen"
+        } else {
+            "Nextcloud-Ordner wählen"
+        },
         Some(crate::i18n::t(
             "Wähle das Fach, z. B. Physik 2. Kritzl legt eine Kopie des ganzen Ordners (auch PDFs) auf dieses Gerät und \
              gleicht sie ab; die Hefte liegen darin im Unterordner wie am PC.",
@@ -1002,7 +1069,7 @@ fn remote_browser_ui(
     );
     // Breadcrumbs: account › folder › subfolder
     ui.horizontal_wrapped(|ui| {
-        let host = remote_label(&browser.account.server, "");
+        let host = remote_label(&place.server, "");
         if ui.link(host).clicked() {
             go_to = Some(String::new());
         }
@@ -1018,14 +1085,20 @@ fn remote_browser_ui(
             }
         }
     });
-    // Is the folder already available here via the Nextcloud client? Then better link the local folder.
-    if !browser.path.is_empty()
-        && let Some(local) = client_local_path(&browser.account.server, &browser.path, client)
-    {
+    // Is the folder already available here via the cloud's client? Then better link the local folder.
+    let local = if browser.path.is_empty() {
+        None
+    } else if !place.is_onedrive() {
+        client_local_path(&place.server, &browser.path, client)
+    } else {
+        browser.local.clone()
+    };
+    if let Some(local) = local {
         ui.label(
             egui::RichText::new(crate::i18n::trs(format!(
-                "Dieser Ordner ist auf diesem Gerät schon über den Nextcloud-Client da ({}). Dann besser den lokalen Ordner \
+                "Dieser Ordner ist auf diesem Gerät schon über den {}-Client da ({}). Dann besser den lokalen Ordner \
                  als Fach verknüpfen, sonst liegt er doppelt hier.",
+                place.provider(),
                 kritzl_core::file_browser::display_path(&local)
             )))
             .font(font(12.5, W::Regular))

@@ -1,4 +1,5 @@
-//! Folder sync of a Nextcloud storage location: a local folder and a folder in Nextcloud with the same subfolders
+//! Folder sync of a subject directly in the cloud: a local folder and a folder in Nextcloud (or OneDrive, whose content
+//! tag takes the place of the ETag, `onedrive::parse_content_item`) with the same subfolders
 //! and file names, file by file, without a Nextcloud client (new Android app, later iPad; optional on the PC). Pure
 //! rules: the host reads both sides, calls [`plan`] and executes the steps (`nextcloud_ablage.rs`).
 //!
@@ -339,6 +340,32 @@ pub fn conflict_name(name: &str, stamp: &str) -> String {
     }
 }
 
+/// The sync could not finish these paths (failed, notebook open, cancelled): the folders above them must be read again
+/// next time, although nothing changed there. Otherwise [`unchanged_subtree`] would hide a file that never arrived.
+pub fn reread_folders_of(known: &mut Snapshot, unfinished: &[String]) {
+    for path in unfinished {
+        let mut dir = parent(path);
+        while let Some(d) = dir {
+            if let Some(entry) = known.entries.get_mut(d) {
+                entry.etag.clear();
+            }
+            dir = parent(d);
+        }
+    }
+}
+
+/// Two versions of a notebook that differ only in their times, e.g. because two devices made it from the same PDF: no
+/// conflict worth a copy.
+pub fn same_notebook(a: &[u8], b: &[u8]) -> bool {
+    let read = |bytes: &[u8]| {
+        let mut file = crate::archive::KritzlFile::read(bytes).ok()?;
+        file.meta.created = 0;
+        file.meta.modified = 0;
+        Some(file)
+    };
+    read(a).is_some_and(|a| read(b).is_some_and(|b| a == b))
+}
+
 /// Nextcloud state for a folder whose ETag has not changed since the last sync: everything below it
 /// is unchanged, the host does not need to list it again.
 pub fn unchanged_subtree(known: &Snapshot, folder: &str) -> BTreeMap<String, RemoteFile> {
@@ -364,6 +391,38 @@ pub fn unchanged_subtree(known: &Snapshot, folder: &str) -> BTreeMap<String, Rem
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_above_an_unfinished_file_are_read_again() {
+        let mut known = Snapshot::default();
+        for dir in ["a", "a/b", "c"] {
+            let entry = Known {
+                etag: "1".into(),
+                folder: true,
+                ..Default::default()
+            };
+            known.entries.insert(dir.into(), entry);
+        }
+        reread_folders_of(&mut known, &["a/b/x.pdf".into()]);
+        assert_eq!(known.entries["a"].etag, "");
+        assert_eq!(known.entries["a/b"].etag, "");
+        assert_eq!(known.entries["c"].etag, "1");
+    }
+
+    #[test]
+    fn notebooks_that_differ_only_in_their_times_are_the_same() {
+        let make = |title: &str, now: i64| {
+            let meta = serde_json::from_value(serde_json::json!({
+                "id": "pdf1", "title": title, "created": now, "modified": now,
+                "pages": [{"id": "p0", "w": 595, "h": 842}]
+            }))
+            .unwrap();
+            crate::archive::KritzlFile::new(meta).write().unwrap()
+        };
+        assert!(same_notebook(&make("Serie 1", 1), &make("Serie 1", 2)));
+        assert!(!same_notebook(&make("Serie 1", 1), &make("Serie 2", 1)));
+        assert!(!same_notebook(b"x", b"x"));
+    }
 
     fn lf(size: u64, mtime: i64) -> LocalFile {
         LocalFile {

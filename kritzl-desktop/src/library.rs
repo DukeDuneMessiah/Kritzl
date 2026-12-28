@@ -179,8 +179,8 @@ pub struct SubjectItem {
     pub detail: String,
     /// Data directory counted in the background for the folder badge (`None` if unreachable).
     pub data_dir: Option<PathBuf>,
-    /// Synced Nextcloud storage location.
-    pub nextcloud: bool,
+    /// Lives directly in the cloud (Nextcloud or OneDrive).
+    pub cloud: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2779,7 +2779,7 @@ impl Library {
                     ui.painter(),
                     row.left_center() + vec2(24.0, 0.0),
                     22.0,
-                    if subject.nextcloud {
+                    if subject.cloud {
                         "a_cloud"
                     } else {
                         "m_folderOpen"
@@ -2851,7 +2851,7 @@ impl Library {
                     th,
                     &key,
                 );
-                if subject.nextcloud {
+                if subject.cloud {
                     icons.paint(
                         ui.painter(),
                         pos2(tr.left() + 0.12 * tr.width(), tr.top() + 0.11 * tr.height()),
@@ -6285,7 +6285,7 @@ mod subjects_overview_tests {
             name: name.into(),
             detail: String::new(),
             data_dir: None,
-            nextcloud: false,
+            cloud: false,
         }
     }
 

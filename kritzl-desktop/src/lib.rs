@@ -54,6 +54,8 @@ mod native_wet;
 mod pdf_inbox;
 mod widgets;
 // Nextcloud sync (WebDAV): not in the browser, where CORS blocks the calls (`docs/NEXTCLOUD.md`).
+#[cfg(not(target_arch = "wasm32"))]
+mod folder_cloud;
 mod folder_import;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod git_ablage;
@@ -997,7 +999,7 @@ impl App {
                         name: "Kritzl-Ordner".into(),
                         detail: root.display().to_string(),
                         data_dir: Some(root.join("_data")),
-                        nextcloud: false,
+                        cloud: false,
                     });
                 }
                 for loc in &self.cfg.locations.entries {
@@ -1021,36 +1023,79 @@ impl App {
                         name: loc.name.clone(),
                         detail,
                         data_dir: loc.data_path().ok(),
-                        nextcloud: remote.is_some(),
+                        cloud: remote.is_some(),
                     });
                 }
             }
+            self.onedrive.set_onedrive_subjects(
+                self.cfg
+                    .locations
+                    .entries
+                    .iter()
+                    .any(|l| l.remote().is_some_and(|r| r.is_onedrive())),
+            );
             self.lib
                 .set_subjects(items, self.cfg.locations.active.clone());
         }
     }
 
-    /// Starts the sync of the active storage location if it is a Nextcloud one. If one is already running, this one
-    /// follows.
+    /// Starts the sync of the active subject if it lives directly in the cloud. If one is already running, this one
+    /// follows. `quiet`: started by itself.
     #[cfg(not(target_arch = "wasm32"))]
-    fn start_ablage_sync(&mut self, ctx: &egui::Context) {
+    fn start_ablage_sync(&mut self, ctx: &egui::Context, quiet: bool) {
         let Ok(Some(location)) = self.cfg.locations.active() else {
             return;
         };
-        if location.remote().is_none() {
+        let Some(remote) = location.remote() else {
             return;
-        }
+        };
         let location = location.clone();
-        match self.onedrive.nextcloud_account() {
+        let provider = if remote.is_onedrive() {
+            onedrive_host::Provider::OneDrive
+        } else {
+            onedrive_host::Provider::Nextcloud
+        };
+        match self.onedrive.subject_account(provider) {
             Some(account) => {
-                if !self.ablage.start(ctx, account, location) {
+                if !self.ablage.start(ctx, account, location, quiet) {
                     self.ablage_due = true;
                 }
             }
+            None if quiet => {}
+            None if remote.is_onedrive() => self.toast(format!(
+                "„{}“ liegt in OneDrive: bitte unter „Fächer und Ablagen“ › „Aus OneDrive …“ anmelden.",
+                location.name
+            )),
             None => self.toast(format!(
                 "„{}“ liegt in der Nextcloud: bitte anmelden (Wolkensymbol › Nextcloud).",
                 location.name
             )),
+        }
+    }
+
+    /// A subject directly in the cloud that takes over new PDFs looks for them by itself while the library is open. A
+    /// few comparisons per frame; nothing while a document is open or the window is in the background.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn refresh_ablage_step(&mut self, ctx: &egui::Context) {
+        if self.document_open() || self.ablage.running() {
+            return;
+        }
+        let Ok(Some(location)) = self.cfg.locations.active() else {
+            return;
+        };
+        if !location.imports_pdfs()
+            || !location.is_remote()
+            || !ctx.input(|i| i.viewport().focused.unwrap_or(true))
+        {
+            return;
+        }
+        let wait = self.ablage.refresh_in();
+        if wait.is_zero() {
+            self.start_ablage_sync(ctx, true);
+            // Not signed in: ask again only after the usual time.
+            self.ablage.looked();
+        } else {
+            ctx.request_repaint_after(wait);
         }
     }
 
@@ -1103,21 +1148,35 @@ impl App {
     /// Take over the result of a storage location sync: show changed files, notice on changes or errors.
     #[cfg(not(target_arch = "wasm32"))]
     fn poll_ablage_sync(&mut self) {
-        let Some((location, result)) = self.ablage.poll() else {
+        let Some(nextcloud_ablage::Finished {
+            location,
+            result,
+            quiet,
+        }) = self.ablage.poll()
+        else {
             return;
         };
+        let provider = location.remote().map_or("Nextcloud", |r| r.provider());
         match result {
             Ok(report) => {
+                // PDFs that have just arrived become notebooks now.
+                self.pdf_inbox.check_soon();
+                if quiet && !report.changed_local() && report.uploaded == 0 {
+                    return;
+                }
                 if report.changed_local()
                     && self.cfg.locations.active.as_deref() == Some(location.id.as_str())
                 {
                     self.lib.scan();
                 }
-                if let Some(text) = report.summary(&location.name) {
+                if let Some(text) = report.summary(&location.name, provider) {
                     self.toast(text);
                 }
             }
-            Err(error) => self.toast(format!("Nextcloud-Ablage „{}“: {error}", location.name)),
+            Err(error) if quiet => {
+                onedrive_host::debug_log(&format!("{provider}-Ablage: {error}"));
+            }
+            Err(error) => self.toast(format!("{provider}-Ablage „{}“: {error}", location.name)),
         }
     }
 
@@ -2105,9 +2164,10 @@ impl eframe::App for App {
                 {
                     self.git_due = true;
                 }
-                self.start_ablage_sync(&ctx);
+                self.start_ablage_sync(&ctx, false);
             }
             self.poll_ablage_sync();
+            self.refresh_ablage_step(&ctx);
             #[cfg(not(target_os = "android"))]
             self.git_sync_step(&ctx);
             let sync_status = self.onedrive.status().or(self.ablage.status());

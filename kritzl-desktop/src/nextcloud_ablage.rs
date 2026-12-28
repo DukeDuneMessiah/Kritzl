@@ -1,22 +1,26 @@
-//! Nextcloud storage location (host part): a subject that lives directly in Nextcloud. Kritzl keeps a local copy of
-//! the Nextcloud folder (with the same subfolders and file names as on the PC) and syncs it file by file, without the
-//! Nextcloud client. Meant for the new Android app and later the iPad; on the PC it also works without a client.
+//! Subject directly in the cloud (host part): it lives in the Nextcloud or in OneDrive. Kritzl keeps a local copy of
+//! that folder (with the same subfolders and file names as on the PC) and syncs it file by file, without the
+//! cloud's own client. Meant for the new Android app and later the iPad; on the PC it also works without a client.
 //!
-//! Rules in the core (`kritzl_core::folder_sync`), WebDAV in `nextcloud_host.rs`, flow in `docs/NEXTCLOUD.md`.
+//! Rules in the core (`kritzl_core::folder_sync`), the clouds in `folder_cloud.rs`, flow in `docs/NEXTCLOUD.md`.
+//! Folder, file and type names still say Nextcloud, which came first; existing copies depend on them.
 //! Everything
 //! runs in its own thread; within a frame the app only checks the channel. While a notebook is open, sync rests like
 //! the OneDrive sync (spares the pen path) and never touches the open file.
 
-use crate::nextcloud_host as nch;
-use crate::onedrive_host::{UploadError, debug_log};
+use crate::folder_cloud::{self, FolderCloud};
+use crate::onedrive_host::{Account, UploadError, debug_log};
 use kritzl_core::folder_sync::{self as plan_rules, Known, LocalFile, RemoteFile, Snapshot, Step};
 use kritzl_core::notebook_locations::{NotebookLocation, RemoteFolder};
-use std::collections::BTreeMap;
+use kritzl_core::pdf_inbox;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+/// While the library is open, a subject that takes over new PDFs looks into the cloud this often.
+pub const REFRESH: Duration = Duration::from_secs(60);
 /// Bookmark key for the ETag of the whole folder (starts with ".", so never a synced path).
 const ROOT_KEY: &str = ".";
 /// Files stored here that were deleted in Nextcloud (instead of deleting them right away).
@@ -71,6 +75,8 @@ pub struct Report {
     pub deleted_remote: usize,
     pub conflicts: Vec<String>,
     pub failed: Vec<String>,
+    /// Some notebooks of the cloud are not here yet: PDFs must wait, one of them may already have its notebook.
+    pub notebooks_missing: bool,
 }
 
 impl Report {
@@ -79,8 +85,8 @@ impl Report {
         self.downloaded + self.deleted_local > 0 || !self.conflicts.is_empty()
     }
 
-    /// Short message, `None` if nothing happened.
-    pub fn summary(&self, name: &str) -> Option<String> {
+    /// Short message, `None` if nothing happened. `provider`: "Nextcloud" or "OneDrive".
+    pub fn summary(&self, name: &str, provider: &str) -> Option<String> {
         let mut parts = Vec::new();
         if self.downloaded > 0 {
             parts.push(format!("{} geladen", self.downloaded));
@@ -97,11 +103,11 @@ impl Report {
         let mut text = if parts.is_empty() {
             String::new()
         } else {
-            format!("Nextcloud-Ablage „{name}“: {}.", parts.join(", "))
+            format!("{provider}-Ablage „{name}“: {}.", parts.join(", "))
         };
         if !self.conflicts.is_empty() {
             text += &format!(
-                " {} Datei(en) auf beiden Seiten geändert, die Fassung aus der Nextcloud liegt als „… (Konflikt …)“ daneben: {}.",
+                " {} Datei(en) auf beiden Seiten geändert, die Fassung aus {provider} liegt als „… (Konflikt …)“ daneben: {}.",
                 self.conflicts.len(),
                 self.conflicts.join(", ")
             );
@@ -162,13 +168,16 @@ fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Reads the local folder (without excluded names, without following links).
-fn scan_local(root: &Path) -> BTreeMap<String, LocalFile> {
-    fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, LocalFile>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
+/// Reads the local folder (without excluded names, without following links). A folder that cannot be read is an error:
+/// its files would look deleted here and then go in the cloud too.
+fn scan_local(root: &Path) -> Result<BTreeMap<String, LocalFile>, String> {
+    fn walk(
+        dir: &Path,
+        rel: &str,
+        out: &mut BTreeMap<String, LocalFile>,
+    ) -> Result<(), std::io::Error> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
             if plan_rules::ignored(&name) {
                 continue;
@@ -193,7 +202,7 @@ fn scan_local(root: &Path) -> BTreeMap<String, LocalFile> {
                         folder: true,
                     },
                 );
-                walk(&entry.path(), &child, out);
+                walk(&entry.path(), &child, out)?;
             } else {
                 out.insert(
                     child,
@@ -205,21 +214,27 @@ fn scan_local(root: &Path) -> BTreeMap<String, LocalFile> {
                 );
             }
         }
+        Ok(())
     }
     let mut out = BTreeMap::new();
-    walk(root, "", &mut out);
-    out
+    walk(root, "", &mut out).map_err(|e| format!("Lokale Kopie lesen: {e}"))?;
+    Ok(out)
 }
 
 /// Reads the Nextcloud folder. Subfolders whose ETag has not changed since the last sync come from the
 /// bookmarks (no call). Also returns the ETag of the whole folder.
 fn scan_remote(
-    account: &nch::Account,
+    cloud: &FolderCloud,
     remote: &RemoteFolder,
     known: &Snapshot,
 ) -> Result<(BTreeMap<String, RemoteFile>, String), String> {
-    let root = nch::dav_stat(account, &remote.path)?
-        .ok_or_else(|| format!("Der Ordner „{}“ fehlt in der Nextcloud.", remote.path))?;
+    let root = cloud.stat(&remote.path)?.ok_or_else(|| {
+        format!(
+            "Der Ordner „{}“ fehlt in {}.",
+            remote.path,
+            remote.provider()
+        )
+    })?;
     let root_etag = root.etag.unwrap_or_default();
     // Nothing changed since the last sync: a single request.
     if !root_etag.is_empty()
@@ -247,17 +262,17 @@ fn scan_remote(
         return Ok((all, root_etag));
     }
     fn walk(
-        account: &nch::Account,
+        cloud: &FolderCloud,
         remote: &RemoteFolder,
         rel: &str,
         known: &Snapshot,
         out: &mut BTreeMap<String, RemoteFile>,
     ) -> Result<(), String> {
-        let Some(children) = nch::dav_children(account, &dav_path(remote, rel))? else {
+        let Some(children) = cloud.children(&dav_path(remote, rel))? else {
             return Ok(());
         };
         for child in children {
-            let name = child.item.name.clone();
+            let name = child.name.clone();
             if plan_rules::ignored(&name)
                 || !kritzl_core::backup::safe_path(&name)
                 || name.contains('/')
@@ -270,10 +285,10 @@ fn scan_remote(
                 format!("{rel}/{name}")
             };
             let file = RemoteFile {
-                etag: child.item.etag.clone().unwrap_or_default(),
-                size: child.item.size.max(0) as u64,
-                folder: child.item.is_folder,
-                id: child.item.id.clone(),
+                etag: child.etag.clone().unwrap_or_default(),
+                size: child.size.max(0) as u64,
+                folder: child.is_folder,
+                id: child.id.clone(),
             };
             if file.folder {
                 let unchanged = !file.etag.is_empty()
@@ -284,7 +299,7 @@ fn scan_remote(
                 if unchanged {
                     out.extend(plan_rules::unchanged_subtree(known, &path));
                 } else {
-                    walk(account, remote, &path, known, out)?;
+                    walk(cloud, remote, &path, known, out)?;
                 }
             }
             out.insert(path, file);
@@ -292,7 +307,7 @@ fn scan_remote(
         Ok(())
     }
     let mut out = BTreeMap::new();
-    walk(account, remote, "", known, &mut out)?;
+    walk(cloud, remote, "", known, &mut out)?;
     Ok((out, root_etag))
 }
 
@@ -302,7 +317,7 @@ fn stamp() -> String {
 
 /// Store the Nextcloud version as a conflict copy next to `local`. Notebooks get their own ID and the
 /// reference to the original, so the library lets them be resolved like any conflict copy.
-fn save_conflict_copy(account: &nch::Account, dav: &str, local: &Path) -> Result<PathBuf, String> {
+fn save_conflict_copy(cloud: &FolderCloud, dav: &str, local: &Path) -> Result<PathBuf, String> {
     let name = local
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -314,7 +329,7 @@ fn save_conflict_copy(account: &nch::Account, dav: &str, local: &Path) -> Result
         copy = local.with_file_name(plan_rules::conflict_name(&name, &format!("{stamp} {n}")));
         n += 1;
     }
-    nch::dav_download(account, dav, &copy)?;
+    cloud.download(dav, &copy)?;
     if name.ends_with(".kritzel") {
         mark_conflict(&copy, local, &stamp)?;
     }
@@ -339,7 +354,7 @@ fn mark_conflict(copy: &Path, original: &Path, stamp: &str) -> Result<(), String
             serde_json::json!({
                 "of": original_id,
                 "at": now,
-                "reason": "Nextcloud-Ablage: Beide Seiten hatten das Heft geändert. Dies ist die Fassung aus der Nextcloud.",
+                "reason": "Beide Seiten hatten das Heft geändert. Dies ist die Fassung aus der Cloud.",
             }),
         );
     }
@@ -357,27 +372,104 @@ fn known_local(path: &Path, etag: String, id: String) -> Known {
     }
 }
 
-/// Syncs a Nextcloud storage location. Errors of single files are in the report; an overall error (no connection,
+/// The versions in the cloud and here may differ without anybody having to choose: the same notebook made on two
+/// devices from one PDF, or the list of PDFs taken over, which then holds what both have.
+enum Settled {
+    /// A real conflict: a copy of the version from the cloud lies next to the local one, which must go up.
+    No,
+    /// The version from the cloud is now here.
+    Theirs,
+    /// Both together are now here and must go up.
+    Merged,
+}
+
+fn settle(theirs: &Path, local: &Path) -> Settled {
+    let name = local
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (Ok(there), Ok(here)) = (std::fs::read(theirs), std::fs::read(local)) else {
+        return Settled::No;
+    };
+    if there == here || (name.ends_with(".kritzel") && plan_rules::same_notebook(&there, &here)) {
+        return if std::fs::rename(theirs, local).is_ok() {
+            Settled::Theirs
+        } else {
+            Settled::No
+        };
+    }
+    if pdf_inbox::is_seen_file(&name) {
+        let read = |bytes: &[u8]| {
+            std::str::from_utf8(bytes)
+                .ok()
+                .and_then(|text| pdf_inbox::Seen::read(text).ok())
+        };
+        if let (Some(mut seen), Some(other)) = (read(&there), read(&here)) {
+            seen.merge(other);
+            if std::fs::write(theirs, seen.write()).is_ok()
+                && std::fs::rename(theirs, local).is_ok()
+            {
+                return Settled::Merged;
+            }
+        }
+    }
+    Settled::No
+}
+
+/// Both sides changed `local`. What cannot be settled stays as it is here, and the version from the cloud is placed
+/// next to it. Also returns what to remember about the file.
+fn resolve_conflict(
+    cloud: &FolderCloud,
+    dav: &str,
+    local: &Path,
+    remote_etag: &str,
+    id: String,
+) -> Result<(Known, Settled), String> {
+    let name = local
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = local.with_file_name(format!(".{name}.vergleich"));
+    cloud.download(dav, &tmp)?;
+    let settled = settle(&tmp, local);
+    let _ = std::fs::remove_file(&tmp);
+    let done = known_local(local, remote_etag.to_owned(), id);
+    // Should the upload fail: the version there is dealt with, the next sync only uploads (no second copy).
+    let pending = Known {
+        size: u64::MAX,
+        ..done.clone()
+    };
+    let state = match settled {
+        Settled::Theirs => done,
+        Settled::Merged => pending,
+        Settled::No => {
+            save_conflict_copy(cloud, dav, local)?;
+            pending
+        }
+    };
+    Ok((state, settled))
+}
+
+/// Syncs a subject directly in the cloud. Errors of single files are in the report; an overall error (no connection,
 /// folder missing) aborts without changing anything locally.
 pub fn sync(
-    account: &nch::Account,
+    cloud: &FolderCloud,
     location: &NotebookLocation,
     remote: &RemoteFolder,
     hooks: &Hooks,
 ) -> Result<Report, String> {
-    if remote.server.trim_end_matches('/') != account.server || remote.user != account.user_id {
-        return Err(format!(
-            "Die Ablage „{}“ gehört zu einem anderen Nextcloud-Konto ({}). Bitte dort anmelden.",
-            location.name, remote.server
-        ));
-    }
     wait_while_editing(hooks);
     let root = location.parent.clone();
+    // The local copy is gone as a whole (app data cleared): load it again instead of deleting everything in the cloud.
+    let mut known = if root.is_dir() {
+        load_snapshot(&location.id)
+    } else {
+        Snapshot::default()
+    };
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let mut known = load_snapshot(&location.id);
-    (hooks.progress)(0, 0, "Nextcloud-Ordner lesen …");
-    let (remote_files, root_etag) = scan_remote(account, remote, &known)?;
-    let local_files = scan_local(&root);
+    (hooks.progress)(0, 0, "Ordner lesen …");
+    let (remote_files, root_etag) = scan_remote(cloud, remote, &known)?;
+    let local_files = scan_local(&root)?;
     let editing_rel = |hooks: &Hooks| {
         (hooks.editing)().and_then(|p| {
             p.strip_prefix(&root)
@@ -391,16 +483,23 @@ pub fn sync(
     });
     let mut report = Report::default();
     let mut remote_touched = false;
+    // Paths this run leaves unfinished, and the tags of the folders read: they count only once all below is done (the
+    // app may end at any time on the tablet).
+    let mut unfinished: Vec<String> = open.iter().cloned().collect();
+    let mut folder_tags: Vec<(String, String)> = Vec::new();
+    let notebooks = format!("{}/", location.subdirectory);
     let total = steps.len();
     for (index, step) in steps.iter().enumerate() {
         wait_while_editing(hooks);
         if (hooks.cancelled)() {
             report.failed.push("abgebrochen".into());
+            unfinished.extend(steps[index..].iter().map(|s| s.path().to_owned()));
             break;
         }
         let rel = step.path().to_owned();
         // Opened in the meantime: do not touch, next sync.
         if editing_rel(hooks).as_deref() == Some(rel.as_str()) {
+            unfinished.push(rel);
             continue;
         }
         (hooks.progress)(index, total, &rel);
@@ -420,13 +519,13 @@ pub fn sync(
                         rel.clone(),
                         Known {
                             folder: true,
-                            etag: r.map(|r| r.etag.clone()).unwrap_or_default(),
                             ..Default::default()
                         },
                     );
+                    folder_tags.extend(r.map(|r| (rel.clone(), r.etag.clone())));
                 }
                 Step::MakeRemoteDir(_) => {
-                    nch::dav_mkdir(account, &dav)?;
+                    cloud.mkdir(&dav)?;
                     remote_touched = true;
                     known.entries.insert(
                         rel.clone(),
@@ -441,17 +540,17 @@ pub fn sync(
                         rel.clone(),
                         Known {
                             folder: true,
-                            etag: r.map(|r| r.etag.clone()).unwrap_or_default(),
                             ..Default::default()
                         },
                     );
+                    folder_tags.extend(r.map(|r| (rel.clone(), r.etag.clone())));
                 }
                 Step::Forget(_) => {
                     known.entries.remove(&rel);
                 }
                 Step::Download(_) => {
-                    let r = r.ok_or("in der Nextcloud nicht mehr da")?;
-                    nch::dav_download(account, &dav, &local)?;
+                    let r = r.ok_or("in der Cloud nicht mehr da")?;
+                    cloud.download(&dav, &local)?;
                     known.entries.insert(
                         rel.clone(),
                         known_local(&local, r.etag.clone(), r.id.clone()),
@@ -459,13 +558,7 @@ pub fn sync(
                     report.downloaded += 1;
                 }
                 Step::Upload { if_match, .. } => {
-                    match nch::upload_local_file(
-                        account,
-                        &dav,
-                        &local,
-                        if_match.as_deref(),
-                        if_match.is_none(),
-                    ) {
+                    match cloud.upload(&dav, &local, if_match.as_deref()) {
                         Ok(item) => {
                             remote_touched = true;
                             known.entries.insert(
@@ -475,50 +568,28 @@ pub fn sync(
                             report.uploaded += 1;
                         }
                         // Changed in Nextcloud in the meantime: next sync (then as a conflict).
-                        Err(UploadError::Changed) => {}
+                        Err(UploadError::Changed) => unfinished.push(rel.clone()),
                         Err(UploadError::Other(error)) => return Err(error),
                     }
                 }
-                Step::Conflict { remote_etag, .. } => {
-                    save_conflict_copy(account, &dav, &local)?;
-                    report.conflicts.push(rel.clone());
-                    match nch::upload_local_file(account, &dav, &local, Some(remote_etag), false) {
-                        Ok(item) => {
-                            remote_touched = true;
-                            known.entries.insert(
-                                rel.clone(),
-                                known_local(&local, item.etag.unwrap_or_default(), item.id),
-                            );
-                        }
-                        Err(UploadError::Changed) => {}
-                        Err(UploadError::Other(error)) => return Err(error),
-                    }
-                }
-                Step::Compare { remote_etag, .. } => {
-                    let name = local
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let tmp = local.with_file_name(format!(".{name}.vergleich"));
-                    nch::dav_download(account, &dav, &tmp)?;
-                    let same = std::fs::read(&tmp).ok() == std::fs::read(&local).ok();
-                    let _ = std::fs::remove_file(&tmp);
-                    if same {
-                        let id = r.map(|r| r.id.clone()).unwrap_or_default();
-                        known
-                            .entries
-                            .insert(rel.clone(), known_local(&local, remote_etag.clone(), id));
-                    } else {
-                        save_conflict_copy(account, &dav, &local)?;
+                Step::Conflict { remote_etag, .. } | Step::Compare { remote_etag, .. } => {
+                    let id = r.map(|r| r.id.clone()).unwrap_or_default();
+                    let (state, settled) = resolve_conflict(cloud, &dav, &local, remote_etag, id)?;
+                    known.entries.insert(rel.clone(), state);
+                    if matches!(settled, Settled::No) {
                         report.conflicts.push(rel.clone());
-                        if let Ok(item) =
-                            nch::upload_local_file(account, &dav, &local, Some(remote_etag), false)
-                        {
-                            remote_touched = true;
-                            known.entries.insert(
-                                rel.clone(),
-                                known_local(&local, item.etag.unwrap_or_default(), item.id),
-                            );
+                    }
+                    if !matches!(settled, Settled::Theirs) {
+                        match cloud.upload(&dav, &local, Some(remote_etag)) {
+                            Ok(item) => {
+                                remote_touched = true;
+                                known.entries.insert(
+                                    rel.clone(),
+                                    known_local(&local, item.etag.unwrap_or_default(), item.id),
+                                );
+                            }
+                            Err(UploadError::Changed) => unfinished.push(rel.clone()),
+                            Err(UploadError::Other(error)) => return Err(error),
                         }
                     }
                 }
@@ -539,7 +610,7 @@ pub fn sync(
                     report.deleted_local += 1;
                 }
                 Step::DeleteRemote { if_match, .. } => {
-                    if nch::dav_delete(account, &dav, Some(if_match))? {
+                    if cloud.delete(&dav, Some(if_match))? {
                         remote_touched = true;
                         known.entries.remove(&rel);
                         report.deleted_remote += 1;
@@ -552,7 +623,7 @@ pub fn sync(
                     }
                 }
                 Step::RemoveRemoteDir(_) => {
-                    nch::dav_delete(account, &dav, None)?;
+                    cloud.delete(&dav, None)?;
                     remote_touched = true;
                     known.entries.remove(&rel);
                 }
@@ -561,14 +632,24 @@ pub fn sync(
         })();
         if let Err(error) = result {
             report.failed.push(format!("{rel}: {error}"));
+            if rel.starts_with(&notebooks) && !matches!(step, Step::Upload { .. }) {
+                report.notebooks_missing = true;
+            }
+            unfinished.push(rel);
         }
         if index % 20 == 19 {
             save_snapshot(&location.id, &known);
         }
     }
+    for (path, etag) in folder_tags {
+        if let Some(entry) = known.entries.get_mut(&path) {
+            entry.etag = etag;
+        }
+    }
+    plan_rules::reread_folders_of(&mut known, &unfinished);
     // The ETag of the whole folder only counts if this run changed nothing there and everything succeeded; otherwise
     // the next run reads again (unchanged subfolders still from the bookmarks).
-    if !remote_touched && report.failed.is_empty() && open.is_none() {
+    if !remote_touched && unfinished.is_empty() && !root_etag.is_empty() {
         known.entries.insert(
             ROOT_KEY.into(),
             Known {
@@ -584,7 +665,8 @@ pub fn sync(
     purge_deleted(&root.join(DELETED_DIR), DELETED_KEEP_DAYS);
     (hooks.progress)(total, total, "");
     debug_log(&format!(
-        "Nextcloud-Ablage {}: {} Schritte, {} Fehler",
+        "{}-Ablage {}: {} Schritte, {} Fehler",
+        remote.provider(),
         location.id,
         total,
         report.failed.len()
@@ -650,13 +732,26 @@ struct Job {
     cancel: Arc<AtomicBool>,
     progress: Arc<Mutex<(usize, usize, bool)>>,
     location: NotebookLocation,
+    quiet: bool,
 }
 
-/// At most one sync of a Nextcloud storage location runs at a time.
+/// Finished sync.
+pub struct Finished {
+    pub location: NotebookLocation,
+    pub result: Result<Report, String>,
+    /// Started by itself: says something only when something changed, not every minute that there is no network.
+    pub quiet: bool,
+}
+
+/// At most one sync of a subject directly in the cloud runs at a time.
 #[derive(Default)]
 pub struct AblageSync {
     job: Option<Job>,
     editing: Arc<Mutex<Option<PathBuf>>>,
+    /// End of the last sync.
+    last: Option<Instant>,
+    /// Subjects whose notebooks have all arrived in this session.
+    complete: HashSet<String>,
 }
 
 impl AblageSync {
@@ -664,8 +759,9 @@ impl AblageSync {
     pub fn start(
         &mut self,
         ctx: &eframe::egui::Context,
-        account: nch::Account,
+        account: Account,
         location: NotebookLocation,
+        quiet: bool,
     ) -> bool {
         if self.job.is_some() {
             return false;
@@ -701,7 +797,21 @@ impl AblageSync {
                 editing: &|| editing.lock().ok().and_then(|e| e.clone()),
                 paused: &|paused| update(&|p| p.2 = paused),
             };
-            let _ = tx.send(sync(&account, &loc, &remote, &hooks));
+            let result = if folder_cloud::belongs_to(&account, &remote) {
+                sync(&FolderCloud::new(account), &loc, &remote, &hooks)
+            } else {
+                Err(format!(
+                    "„{}“ gehört zu einem anderen {}-Konto ({}). Bitte dort anmelden.",
+                    loc.name,
+                    remote.provider(),
+                    if remote.is_onedrive() {
+                        &remote.user
+                    } else {
+                        &remote.server
+                    }
+                ))
+            };
+            let _ = tx.send(result);
             ctx2.request_repaint();
         });
         self.job = Some(Job {
@@ -709,12 +819,13 @@ impl AblageSync {
             cancel,
             progress,
             location,
+            quiet,
         });
         true
     }
 
-    /// Finished sync: (storage location, result).
-    pub fn poll(&mut self) -> Option<(NotebookLocation, Result<Report, String>)> {
+    /// Result of a sync that has just ended.
+    pub fn poll(&mut self) -> Option<Finished> {
         let job = self.job.as_ref()?;
         let result = match job.rx.try_recv() {
             Ok(result) => result,
@@ -722,14 +833,56 @@ impl AblageSync {
             Err(mpsc::TryRecvError::Disconnected) => Err("Abgleich unerwartet beendet".into()),
         };
         let job = self.job.take()?;
-        Some((job.location, result))
+        self.last = Some(Instant::now());
+        match &result {
+            Ok(report) if !report.notebooks_missing && !job.cancel.load(Ordering::Relaxed) => {
+                self.complete.insert(job.location.id.clone());
+            }
+            _ => {
+                self.complete.remove(&job.location.id);
+            }
+        }
+        Some(Finished {
+            location: job.location,
+            result,
+            quiet: job.quiet,
+        })
+    }
+
+    /// Counts as a look into the cloud, also when none could start.
+    pub fn looked(&mut self) {
+        self.last = Some(Instant::now());
+    }
+
+    /// Time until a subject should look into the cloud again.
+    pub fn refresh_in(&self) -> Duration {
+        self.last
+            .map_or(Duration::ZERO, |t| REFRESH.saturating_sub(t.elapsed()))
+    }
+
+    pub fn running(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// May PDFs in this subject become notebooks now? Not while files arrive or notebooks are still missing: the PDF
+    /// may already have its notebook, made on another device.
+    pub fn ready_for_pdfs(&self, location: &NotebookLocation) -> bool {
+        location.remote().is_none()
+            || (self.complete.contains(&location.id)
+                && self
+                    .job
+                    .as_ref()
+                    .is_none_or(|j| j.location.id != location.id))
     }
 
     /// (done, total, paused) for the display.
     pub fn status(&self) -> Option<(usize, usize, bool)> {
         self.job
             .as_ref()
-            .and_then(|j| j.progress.lock().ok().map(|p| *p))
+            .and_then(|j| Some((j.quiet, *j.progress.lock().ok()?)))
+            // A look into the cloud that finds nothing stays invisible.
+            .filter(|(quiet, (_, total, _))| !quiet || *total > 0)
+            .map(|(_, progress)| progress)
     }
 
     /// Aborts this storage location's sync (for example because it is being unlinked). Already synced files stay.
@@ -754,6 +907,200 @@ impl AblageSync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A subject "Mathe" in the cloud and its (still empty) copy on this device.
+    struct Subject {
+        dir: PathBuf,
+        cloud: FolderCloud,
+        location: NotebookLocation,
+    }
+
+    impl Drop for Subject {
+        fn drop(&mut self) {
+            forget(&self.location.id);
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    impl Subject {
+        fn new(name: &str, folder_tags: bool) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("kritzl-cloud-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("cloud/Mathe/00_Kritzel")).unwrap();
+            std::fs::create_dir_all(dir.join("cloud/Mathe/Serien")).unwrap();
+            let mut location = NotebookLocation {
+                id: format!("cloud-{name}"),
+                name: "Mathe".into(),
+                parent: dir.join("Mathe"),
+                subdirectory: "00_Kritzel".into(),
+                extra: Default::default(),
+            };
+            location.set_remote(Some(&RemoteFolder {
+                server: kritzl_core::notebook_locations::ONEDRIVE.into(),
+                user: String::new(),
+                path: "Mathe".into(),
+            }));
+            Subject {
+                cloud: FolderCloud::fake(dir.join("cloud"), folder_tags),
+                location,
+                dir,
+            }
+        }
+
+        fn sync(&self) -> Report {
+            let hooks = Hooks {
+                progress: &|_, _, _| {},
+                cancelled: &|| false,
+                editing: &|| None,
+                paused: &|_| {},
+            };
+            let remote = self.location.remote().unwrap();
+            sync(&self.cloud, &self.location, &remote, &hooks).unwrap()
+        }
+
+        fn there(&self, path: &str) -> PathBuf {
+            self.dir.join("cloud/Mathe").join(path)
+        }
+
+        fn here(&self, path: &str) -> PathBuf {
+            self.location.parent.join(path)
+        }
+    }
+
+    fn notebook(title: &str, now: i64) -> Vec<u8> {
+        let meta = serde_json::from_value(serde_json::json!({
+            "id": "pdf1", "title": title, "created": now, "modified": now,
+            "pages": [{"id": "p0", "w": 595, "h": 842}]
+        }))
+        .unwrap();
+        kritzl_core::archive::KritzlFile::new(meta).write().unwrap()
+    }
+
+    #[test]
+    fn a_pdf_put_into_the_cloud_arrives_and_the_notebook_goes_up() {
+        for folder_tags in [true, false] {
+            let s = Subject::new(&format!("arrive-{folder_tags}"), folder_tags);
+            std::fs::write(s.there("Serien/Serie 1.pdf"), b"%PDF-1").unwrap();
+            let report = s.sync();
+            assert_eq!((report.downloaded, report.failed.len()), (1, 0));
+            assert!(!report.notebooks_missing);
+            assert_eq!(
+                std::fs::read(s.here("Serien/Serie 1.pdf")).unwrap(),
+                b"%PDF-1"
+            );
+            // The notebook made from it, then handwriting in it.
+            std::fs::write(s.here("00_Kritzel/a.kritzel"), notebook("Serie 1", 1)).unwrap();
+            assert_eq!(s.sync().uploaded, 1);
+            let written = notebook("Serie 1 mit Notizen", 2);
+            std::fs::write(s.here("00_Kritzel/a.kritzel"), &written).unwrap();
+            assert_eq!(s.sync().uploaded, 1);
+            assert_eq!(
+                std::fs::read(s.there("00_Kritzel/a.kritzel")).unwrap(),
+                written
+            );
+            // Nothing new. With tags for folders this costs one request once a run has seen them.
+            assert_eq!(s.sync().summary("Mathe", "OneDrive"), None);
+            s.cloud.as_fake().listed.borrow_mut().clear();
+            assert_eq!(s.sync().summary("Mathe", "OneDrive"), None);
+            assert_eq!(s.cloud.as_fake().listed.borrow().is_empty(), folder_tags);
+            // Another PDF, deep in the folder.
+            std::fs::write(s.there("Serien/Serie 2.pdf"), b"%PDF-2").unwrap();
+            assert_eq!(s.sync().downloaded, 1);
+        }
+    }
+
+    #[test]
+    fn a_file_that_did_not_arrive_is_fetched_next_time() {
+        let s = Subject::new("retry", true);
+        std::fs::write(s.there("Serien/Serie 1.pdf"), b"%PDF-1").unwrap();
+        std::fs::write(s.there("00_Kritzel/a.kritzel"), notebook("Alt", 1)).unwrap();
+        *s.cloud.as_fake().broken.borrow_mut() = Some(".pdf");
+        let report = s.sync();
+        assert_eq!((report.downloaded, report.failed.len()), (1, 1));
+        assert!(!report.notebooks_missing);
+        *s.cloud.as_fake().broken.borrow_mut() = Some(".kritzel");
+        std::fs::write(s.there("00_Kritzel/b.kritzel"), notebook("Neu", 1)).unwrap();
+        let report = s.sync();
+        assert!(s.here("Serien/Serie 1.pdf").exists());
+        assert!(report.notebooks_missing, "PDFs wait for the notebook");
+        *s.cloud.as_fake().broken.borrow_mut() = None;
+        assert_eq!(s.sync().downloaded, 1);
+        assert!(s.here("00_Kritzel/b.kritzel").exists());
+    }
+
+    #[test]
+    fn two_devices_that_took_over_the_same_pdf_have_no_conflict() {
+        let s = Subject::new("same", true);
+        s.sync();
+        let list = |name: &str| {
+            let mut seen = pdf_inbox::Seen::default();
+            seen.add(name, name);
+            seen.write()
+        };
+        std::fs::write(s.there("00_Kritzel/a.kritzel"), notebook("Serie 1", 1)).unwrap();
+        std::fs::write(s.here("00_Kritzel/a.kritzel"), notebook("Serie 1", 2)).unwrap();
+        let seen = "00_Kritzel/_pdf_import.json";
+        std::fs::write(s.there(seen), list("Serie 1.pdf")).unwrap();
+        std::fs::write(s.here(seen), list("Serie 22.pdf")).unwrap();
+        let report = s.sync();
+        assert!(report.conflicts.is_empty() && report.failed.is_empty());
+        for path in [s.there(seen), s.here(seen)] {
+            let text = std::fs::read_to_string(path).unwrap();
+            let both = pdf_inbox::Seen::read(&text).unwrap();
+            assert!(both.knows_path("Serie 1.pdf") && both.knows_path("Serie 22.pdf"));
+        }
+        assert_eq!(
+            std::fs::read(s.there("00_Kritzel/a.kritzel")).unwrap(),
+            std::fs::read(s.here("00_Kritzel/a.kritzel")).unwrap()
+        );
+        assert_eq!(s.sync().summary("Mathe", "OneDrive"), None);
+        assert_eq!(std::fs::read_dir(s.here("00_Kritzel")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_conflict_gives_one_copy_even_when_the_upload_fails() {
+        let s = Subject::new("conflict", true);
+        s.sync();
+        std::fs::write(s.there("Serien/n.md"), b"dort").unwrap();
+        std::fs::write(s.here("Serien/n.md"), b"hier geschrieben").unwrap();
+        // The download works, the upload does not.
+        let mut readonly = std::fs::metadata(s.there("Serien/n.md"))
+            .unwrap()
+            .permissions();
+        let writable = readonly.clone();
+        readonly.set_readonly(true);
+        std::fs::set_permissions(s.there("Serien/n.md"), readonly).unwrap();
+        let report = s.sync();
+        assert_eq!((report.conflicts.len(), report.failed.len()), (1, 1));
+        // The copy inherits the write protection from the fake cloud only.
+        for entry in std::fs::read_dir(s.here("Serien")).unwrap().flatten() {
+            std::fs::set_permissions(entry.path(), writable.clone()).unwrap();
+        }
+        std::fs::set_permissions(s.there("Serien/n.md"), writable).unwrap();
+        let report = s.sync();
+        assert!(report.conflicts.is_empty() && report.failed.is_empty());
+        assert_eq!(
+            std::fs::read(s.there("Serien/n.md")).unwrap(),
+            b"hier geschrieben"
+        );
+        assert_eq!(std::fs::read_dir(s.there("Serien")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_lost_local_copy_is_loaded_again_and_nothing_is_deleted_in_the_cloud() {
+        let s = Subject::new("lost", false);
+        std::fs::write(s.there("Serien/Serie 1.pdf"), b"%PDF-1").unwrap();
+        s.sync();
+        std::fs::remove_dir_all(&s.location.parent).unwrap();
+        let report = s.sync();
+        assert_eq!((report.downloaded, report.deleted_remote), (1, 0));
+        assert!(s.there("Serien/Serie 1.pdf").exists());
+        // A single deleted file still goes on both sides.
+        std::fs::remove_file(s.here("Serien/Serie 1.pdf")).unwrap();
+        assert_eq!(s.sync().deleted_remote, 1);
+        assert!(!s.there("Serien/Serie 1.pdf").exists());
+    }
 
     #[test]
     fn remote_paths_join_the_linked_folder() {
@@ -784,7 +1131,7 @@ mod tests {
         std::fs::write(dir.join("Skript.pdf"), b"pdf").unwrap();
         std::fs::write(dir.join("x.kritzel.tmp"), b"t").unwrap();
         std::fs::write(dir.join(DELETED_DIR).join("alt.pdf"), b"o").unwrap();
-        let files = scan_local(&dir);
+        let files = scan_local(&dir).unwrap();
         let names: Vec<&str> = files.keys().map(String::as_str).collect();
         assert_eq!(
             names,
@@ -824,13 +1171,13 @@ mod tests {
 
     #[test]
     fn the_report_speaks_only_when_something_happened() {
-        assert_eq!(Report::default().summary("E2"), None);
+        assert_eq!(Report::default().summary("E2", "Nextcloud"), None);
         let report = Report {
             downloaded: 2,
             conflicts: vec!["a.kritzel".into()],
             ..Default::default()
         };
-        let text = report.summary("E2").unwrap();
+        let text = report.summary("E2", "Nextcloud").unwrap();
         assert!(text.contains("2 geladen") && text.contains("Konflikt"));
         assert!(report.changed_local());
     }

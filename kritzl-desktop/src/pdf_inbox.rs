@@ -295,7 +295,7 @@ impl App {
             .locations
             .entries
             .iter()
-            .filter(|l| l.imports_pdfs())
+            .filter(|l| l.imports_pdfs() && self.ablage.ready_for_pdfs(l))
             .cloned()
             .collect();
         let by_title = self.cfg.settings.file_names_from_titles;
@@ -364,7 +364,7 @@ impl App {
                 .any(|(id, ..)| Some(id.as_str()) == active)
             {
                 self.lib.scan_async(ctx);
-                // Nextcloud storage location: upload the new notebooks.
+                // Subject directly in the cloud: upload the new notebooks.
                 self.ablage_due = true;
             }
             self.lib.refresh_subject_counts();

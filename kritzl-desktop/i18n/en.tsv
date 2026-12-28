@@ -594,7 +594,8 @@ Einstellungen konnten nicht gespeichert werden: {}	Settings could not be saved: 
 Ordner	Folder
 Unbekannte Ablage	Unknown storage
 „{}“ liegt in der Nextcloud: bitte anmelden (Wolkensymbol › Nextcloud).	“{}” is in Nextcloud: please sign in (cloud icon › Nextcloud).
-Nextcloud-Ablage „{}“: {}	Nextcloud storage “{}”: {}
+„{}“ liegt in OneDrive: bitte unter „Fächer und Ablagen“ › „Aus OneDrive …“ anmelden.	“{}” is in OneDrive: please sign in under “Subjects and storages” › “From OneDrive …”.
+{}-Ablage „{}“: {}	{} storage “{}”: {}
 Das Heft konnte nicht gelesen werden.	The notebook could not be read.
 {} verknüpfte Tabelle(n) aus ihren Dateien aktualisiert.	{} linked table(s) updated from their files.
 Im Papierkorb. Dort lässt es sich wiederherstellen.	In the trash. It can be restored there.
@@ -791,7 +792,7 @@ Seite {} · {}: {}	Page {} · {}: {}
 einige Hefte nicht lesbar	some notebooks unreadable
 einige PDF-Seiten ohne Text	some PDF pages without text
 Suche wegen knappem Speicher angehalten	Search stopped because memory is low
-Nextcloud-Ablage · {}	Nextcloud storage · {}
+{}-Ablage · {}	{} storage · {}
  · Dateien auf Abruf	 · files on demand
 Fachordner „{}“ ist nicht erreichbar: {}	Subject folder “{}” cannot be reached: {}
 Ablageordner konnte nicht angelegt werden: {}	Storage folder could not be created: {}
@@ -810,11 +811,12 @@ Fachordner wählen (z. B. Mathe)	Choose subject folder (e.g. Math)
 Fach	Subject
 Fach „{}“ verknüpft · Hefte in {}/{}	Subject “{}” linked · notebooks in {}/{}
 Kein Ordner für die lokale Kopie.	No folder for the local copy.
-Nextcloud-Ordner „{}“ verknüpft · wird geladen …	Nextcloud folder “{}” linked · loading …
+{}-Ordner „{}“ verknüpft · wird geladen …	{} folder “{}” linked · loading …
 Fach verschieben	Move subject
 Verknüpfung lösen	Remove link
 Ordner und Hefte bleiben erhalten; Kritzl zeigt das Fach nur nicht mehr an.	Folders and notebooks stay; Kritzl just no longer shows the subject.
 Nextcloud-Ordner wählen	Choose Nextcloud folder
+OneDrive-Ordner wählen	Choose OneDrive folder
 Lädt …	Loading …
 Keine Unterordner.	No subfolders.
 {}  ›	{}  ›
@@ -823,14 +825,15 @@ Diesen Ordner verknüpfen	Link this folder
 Das ganze Konto lässt sich nicht verknüpfen, nur ein Ordner darin.	The whole account cannot be linked, only a folder in it.
 Kein Grafikadapter für dieses Fenster.	No graphics adapter for this window.
 {} gelöscht	{} deleted
-Nextcloud-Ablage „{}“: {}.	Nextcloud storage “{}”: {}.
- {} Datei(en) auf beiden Seiten geändert, die Fassung aus der Nextcloud liegt als „… (Konflikt …)“ daneben: {}.	 {} file(s) changed on both sides, the Nextcloud version lies next to it as “… (Konflikt …)”: {}.
-Der Ordner „{}“ fehlt in der Nextcloud.	The folder “{}” is missing in Nextcloud.
+{}-Ablage „{}“: {}.	{} storage “{}”: {}.
+ {} Datei(en) auf beiden Seiten geändert, die Fassung aus {} liegt als „… (Konflikt …)“ daneben: {}.	 {} file(s) changed on both sides, the version from {} lies next to it as “… (Konflikt …)”: {}.
+Der Ordner „{}“ fehlt in {}.	The folder “{}” is missing in {}.
 Nextcloud-Ablage: Beide Seiten hatten das Heft geändert. Dies ist die Fassung aus der Nextcloud.	Nextcloud storage: both sides had changed the notebook. This is the version from Nextcloud.
-Die Ablage „{}“ gehört zu einem anderen Nextcloud-Konto ({}). Bitte dort anmelden.	The storage “{}” belongs to another Nextcloud account ({}). Please sign in there.
-Nextcloud-Ordner lesen …	Reading Nextcloud folder …
-in der Nextcloud nicht mehr da	no longer in Nextcloud
-Nextcloud-Ablage {}: {} Schritte, {} Fehler	Nextcloud storage {}: {} steps, {} errors
+Beide Seiten hatten das Heft geändert. Dies ist die Fassung aus der Cloud.	Both sides had changed the notebook. This is the version from the cloud.
+„{}“ gehört zu einem anderen {}-Konto ({}). Bitte dort anmelden.	“{}” belongs to another {} account ({}). Please sign in there.
+Ordner lesen …	Reading folder …
+Lokale Kopie lesen: {}	Reading the local copy: {}
+in der Cloud nicht mehr da	no longer in the cloud
 Der Nextcloud-Client läuft nicht: Datei dort „Lokal verfügbar machen“.	The Nextcloud client is not running: make the file “available locally” there.
 Der Nextcloud-Client hat die Datei noch nicht geladen.	The Nextcloud client has not downloaded the file yet.
 Die Nextcloud leitet weiter: Bitte die genaue Adresse eingeben (mit https:// und gegebenenfalls Unterordner).	Nextcloud redirects: please enter the exact address (with https:// and the subfolder if needed).
@@ -1993,7 +1996,7 @@ Handschrift	Handwriting
 Bausteine	Snippets
 Jedes Fach ist ein Ordner, z. B. Mathe. Kritzl legt seine Hefte darin im Unterordner „{}“ ab; PDFs und andere Unterlagen bleiben, wo sie sind.	Every subject is a folder, e.g. Math. Kritzl keeps its notebooks in the subfolder “{}” inside it; PDFs and other documents stay where they are.
 Wähle das Fach, z. B. Physik 2. Kritzl legt eine Kopie des ganzen Ordners (auch PDFs) auf dieses Gerät und gleicht sie ab; die Hefte liegen darin im Unterordner wie am PC.	Choose the subject, e.g. Physics 2. Kritzl puts a copy of the whole folder (PDFs too) on this device and keeps it in sync; the notebooks are in the subfolder, as on the PC.
-Dieser Ordner ist auf diesem Gerät schon über den Nextcloud-Client da ({}). Dann besser den lokalen Ordner als Fach verknüpfen, sonst liegt er doppelt hier.	This folder is already on this device through the Nextcloud client ({}). Better link the local folder as a subject, otherwise it is here twice.
+Dieser Ordner ist auf diesem Gerät schon über den {}-Client da ({}). Dann besser den lokalen Ordner als Fach verknüpfen, sonst liegt er doppelt hier.	This folder is already on this device through the {} client ({}). Better link the local folder as a subject, otherwise it is here twice.
 Lokalen Ordner verknüpfen	Link local folder
 Handschrift, PDF-Ausdrucke, Bilder, Text, Links und Excel-Tabellen werden zu normalen, bearbeitbaren Kritzl-Inhalten. Die OneNote-Dateien bleiben unverändert.	Handwriting, PDF printouts, images, text, links and Excel tables become normal, editable Kritzl content. The OneNote files stay unchanged.
 Was importieren?	What to import?
@@ -2982,6 +2985,8 @@ Einrichten	Set up
 Jedes Fach ist ein Ordner, z. B. Mathe. Kritzl legt seine Hefte darin im Unterordner „{}“ ab; PDFs und andere Unterlagen bleiben, wo sie sind. Das gewählte Fach zeigt die Bibliothek.	Each subject is a folder, e.g. Math. Kritzl keeps its notebooks there in the subfolder “{}”; PDFs and other material stay where they are. The library shows the chosen subject.
 Fach hinzufügen …	Add subject …
 Aus der Nextcloud …	From Nextcloud …
+Aus OneDrive …	From OneDrive …
+Ein Fach direkt aus OneDrive, ohne OneDrive-App (z. B. am Tablet): gleiche Ordner und Dateinamen wie am PC.	A subject straight from OneDrive, without the OneDrive app (e.g. on the tablet): same folders and file names as on the PC.
 Anmeldung läuft …	Signing in …
 Abgleich läuft …	Syncing …
 Deine Hefte auf allen Geräten: Kritzl gleicht seinen Ordner mit deiner Cloud ab.	Your notebooks on all devices: Kritzl syncs its folder with your cloud.
@@ -2989,6 +2994,10 @@ Deine Hefte auf allen Geräten: Kritzl gleicht seinen Ordner mit deiner Cloud ab
 Eigene, Firmen- oder Hochschul-Cloud. Anmeldung im Browser, auch mit Zwei-Faktor.	Your own, company or university cloud. Sign-in in the browser, two-factor works too.
 Microsoft-Konto. Braucht eine Anwendungs-ID (Client-ID) aus dem Azure-Portal, dieselbe wie in Android Alt.	Microsoft account. Needs an application ID (client ID) from the Azure portal, the same as in Android Alt.
 Angemeldet bei Nextcloud	Signed in to Nextcloud
+Angemeldet bei OneDrive	Signed in to OneDrive
+Gilt für Fächer direkt in OneDrive. Der Kritzl-Ordner gleicht damit noch nicht ab.	Used for subjects directly in OneDrive. The Kritzl folder does not sync with it yet.
+Bei OneDrive abgemeldet.	Signed out of OneDrive.
+Der Kritzl-Ordner gleicht nicht mehr mit OneDrive ab. Die Anmeldung bleibt für Fächer direkt in OneDrive.	The Kritzl folder no longer syncs with OneDrive. The sign-in stays for subjects directly in OneDrive.
 Gilt für Nextcloud-Ablagen (Fächer direkt in der Nextcloud). Der Kritzl-Ordner gleicht damit noch nicht ab.	Used for Nextcloud storages (subjects directly in Nextcloud). The Kritzl folder does not sync with it yet.
 2  Anmelden	2  Sign in
 Danach mit dem Microsoft-Konto anmelden, mit dem auch Android Alt abgleicht. Hefte aus „Kritzel/_data“ erscheinen dann hier.	Then sign in with the Microsoft account that Android Alt syncs with. Notebooks from “Kritzel/_data” then appear here.
@@ -3784,6 +3793,8 @@ Microsoft verlangt für den Zugriff eine eigene Anwendungs-ID. Du legst sie einm
 Du meldest dich im Browser an, auch mit Zwei-Faktor. Gleiche diesen Ordner nicht zusätzlich mit dem Nextcloud-Client ab, sonst bearbeiten zwei Programme dieselben Dateien.	You sign in in the browser, two-factor included. Do not also sync this folder with the Nextcloud client, or two programs will edit the same files.
 Du meldest dich im Browser an, auch mit Zwei-Faktor. Kritzl bekommt ein eigenes App-Passwort, das sich in der Nextcloud unter Einstellungen › Sicherheit jederzeit widerrufen lässt.	You sign in in the browser, two-factor included. Kritzl gets its own app password, which you can revoke at any time in Nextcloud under Settings › Security.
 Fach aus der Nextcloud	Subject from Nextcloud
+Fach aus OneDrive	Subject from OneDrive
+Danach zeigt Kritzl einen Code für die Anmeldung bei Microsoft. Abgeglichen wird nur der Ordner, den du dann wählst.	Kritzl then shows a code for signing in to Microsoft. Only the folder you choose afterwards is synced.
 Melde dich an, dann wählst du hier den Ordner des Fachs.	Sign in, then choose the subject's folder here.
 „{}“ angelegt.	“{}” created.
 Ordner „{}“	Folder “{}”

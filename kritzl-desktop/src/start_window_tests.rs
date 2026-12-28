@@ -55,6 +55,18 @@ fn scenes() -> Vec<(&'static str, Setup)> {
             b.run(vec![]);
             b.click("From Nextcloud …");
         }),
+        ("start-klassisch-faecher-leer", |b| {
+            b.app.cfg.settings.one_note_layout = false;
+            b.size = vec2(480.0, 800.0);
+            b.app.locations_ui.open = true;
+        }),
+        ("start-klassisch-onedrive-leer", |b| {
+            b.app.cfg.settings.one_note_layout = false;
+            b.app.locations_ui.open = true;
+            b.settle();
+            b.run(vec![]);
+            b.click("From OneDrive …");
+        }),
         ("start-notiz", |b| {
             b.settle();
             let ctx = b.ctx.clone();
@@ -323,6 +335,62 @@ fn nextcloud_for_a_subject_stays_in_the_same_dialog() {
     b.click("Zurück");
     b.rest();
     assert_eq!(b.text_at("Fächer und Ablagen"), before);
+}
+
+/// Subject directly from OneDrive, in both views: its sign-in page asks for the application ID and leads back.
+#[test]
+fn onedrive_for_a_subject_signs_in_within_the_dialog() {
+    for ribbon in [false, true] {
+        let mut b = first_start(if ribbon {
+            "start-onedrive-ribbon"
+        } else {
+            "start-onedrive-klassisch"
+        });
+        b.app.cfg.settings.one_note_layout = ribbon;
+        b.app.locations_ui.open = true;
+        b.rest();
+        b.click("Aus OneDrive …");
+        b.rest();
+        assert!(!b.app.onedrive.open, "no second window");
+        b.text_at("Fach aus OneDrive");
+        b.click("Anmelden");
+        b.rest();
+        b.text_at("Bitte zuerst die Anwendungs-ID eintragen.");
+        b.click("Zurück");
+        b.rest();
+        b.text_at("Fächer und Ablagen");
+    }
+}
+
+/// Not signed in: the look for new PDFs that starts by itself stays silent, opening the subject says it once.
+#[test]
+fn looking_for_new_pdfs_without_a_sign_in_does_not_nag() {
+    let mut b = first_start("start-onedrive-still");
+    let parent = b.data.join("Mathe");
+    std::fs::create_dir_all(parent.join("00_Kritzel")).unwrap();
+    let mut location = kritzl_core::notebook_locations::NotebookLocation {
+        id: "mathe".into(),
+        name: "Mathe".into(),
+        parent,
+        subdirectory: "00_Kritzel".into(),
+        extra: Default::default(),
+    };
+    location.set_imports_pdfs(true);
+    location.set_remote(Some(&kritzl_core::notebook_locations::RemoteFolder {
+        server: kritzl_core::notebook_locations::ONEDRIVE.into(),
+        user: String::new(),
+        path: "Mathe".into(),
+    }));
+    b.app.cfg.locations.insert(location).unwrap();
+    b.rest();
+    // It looked once and does so again after a while, not in every frame.
+    assert!(b.app.ablage.refresh_in() > Duration::from_secs(30));
+    let ctx = b.ctx.clone();
+    b.app.toast = None;
+    b.app.start_ablage_sync(&ctx, true);
+    assert!(b.app.toast.is_none());
+    b.app.start_ablage_sync(&ctx, false);
+    assert!(b.app.toast.is_some());
 }
 
 #[test]

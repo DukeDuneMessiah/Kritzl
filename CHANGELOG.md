@@ -10,6 +10,15 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **PDFs that arrive by themselves:** switch on "Take over new PDFs automatically" for a linked subject ("Subjects and
   storages"), and every PDF you put into its folder, also through OneDrive or Nextcloud, becomes a notebook. Subfolders
   become Kritzl folders. The PDF files stay unchanged.
+- **Subjects straight from OneDrive, also on the tablet:** "Subjects and storages" › "From OneDrive …" links a folder of
+  your OneDrive without its app. Kritzl keeps a copy on the device, brings new PDFs and notebooks, and sends your notes
+  back. With "Take over new PDFs automatically" it looks for new PDFs every minute while the library is open.
+
+### Improved
+
+- Subjects directly in the cloud: a file that did not arrive because the connection broke is fetched next time, a
+  failed upload no longer leaves a second conflict copy, and a lost local copy is loaded again instead of being taken
+  for deleted.
 
 ## v0.8.1
 
