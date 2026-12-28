@@ -1,0 +1,16 @@
+name: Suggest an improvement
+description: A wish for a feature or a change (English or German).
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: Describe the situation, for example during a lecture or while solving an exercise sheet.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: In Kritzl or in another app.

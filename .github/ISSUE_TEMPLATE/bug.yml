@@ -1,0 +1,31 @@
+name: Report a problem
+description: Something does not work as expected (English or German).
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, Linux (Wayland), Linux (X11), Android, Browser, iPad]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kritzl version and package
+      placeholder: "for example v0.8.0, AppImage"
+  - type: input
+    id: device
+    attributes:
+      label: Device and pen
+      placeholder: "for example Surface Pro 9 with Slim Pen 2"
+  - type: markdown
+    attributes:
+      value: This page is public. Please do not attach private notebooks or names.

@@ -1,0 +1,25 @@
+name: Website (kritzl.org)
+
+# Like the other checks, runs for releases only: on main and on pull requests into main, or by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generated pages are committed
+        run: |
+          python3 website/build.py
+          git diff --exit-code -- website/public
+          test -z "$(git status --porcelain -- website/public)"
+      - name: Links, search engine basics and download names
+        run: python3 website/check.py

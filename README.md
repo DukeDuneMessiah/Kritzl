@@ -4,7 +4,7 @@
 
 # Kritzl
 
-*(formerly known as Kritzl)*
+*(formerly known as Kritzel)*
 
 **[kritzl.org](https://kritzl.org)** · [Download](https://github.com/DukeDuneMessiah/Kritzl/releases) · [Switch from OneNote or Goodnotes](https://kritzl.org/switch)
 
