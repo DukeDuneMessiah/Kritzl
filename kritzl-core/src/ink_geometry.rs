@@ -706,7 +706,7 @@ fn turn_outward(line: &[Point], i: usize) -> Option<(f32, f32)> {
     let (a, b) = (far(-1), far(1));
     let (ux, uy, vx, vy) = (p.x - a.x, p.y - a.y, b.x - p.x, b.y - p.y);
     let (lu, lv) = (ux.hypot(uy), vx.hypot(vy));
-    (lu > 1e-4 && lv > 1e-4).then(|| (ux / lu - vx / lv, uy / lu - vy / lv))
+    (lu > 1e-4 && lv > 1e-4).then_some((ux / lu - vx / lv, uy / lu - vy / lv))
 }
 
 /// Cosine of the direction change at point `i`, measured over neighbors about one stroke width away
@@ -731,7 +731,7 @@ fn turn_cos(line: &[Point], i: usize) -> Option<f32> {
     let (a, b) = (far(-1), far(1));
     let (ux, uy, vx, vy) = (p.x - a.x, p.y - a.y, b.x - p.x, b.y - p.y);
     let (lu, lv) = (ux.hypot(uy), vx.hypot(vy));
-    (lu > 1e-4 && lv > 1e-4).then(|| (ux * vx + uy * vy) / (lu * lv))
+    (lu > 1e-4 && lv > 1e-4).then_some((ux * vx + uy * vy) / (lu * lv))
 }
 
 /// Sharpest point of a reversal (direction change above about 75°) with a thick stroke.

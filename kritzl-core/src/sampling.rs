@@ -51,7 +51,7 @@ pub fn rate(shape: &Shape, axes: &Axes, alias: bool) -> Option<f64> {
         Some(p) => Some(8.0 / p),
         None => {
             let step = axes.geo().spec.x.step.abs();
-            (step > 0.0).then(|| 4.0 / step)
+            (step > 0.0).then_some(4.0 / step)
         }
     }
 }

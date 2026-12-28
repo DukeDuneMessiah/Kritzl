@@ -150,7 +150,7 @@ impl State {
         } else {
             if self.contact.is_none() && !self.direct && self.hover.len() < 64 {
                 let fine = (p.PerformanceCount > 0 && self.frequency > 0.)
-                    .then(|| p.PerformanceCount as f64 * 1000. / self.frequency);
+                    .then_some(p.PerformanceCount as f64 * 1000. / self.frequency);
                 let coarse = (p.dwTime != 0)
                     .then(|| self.clock.observe(p.dwTime))
                     .flatten();
@@ -162,7 +162,7 @@ impl State {
             return;
         };
         let fine = (p.PerformanceCount > 0 && self.frequency > 0.)
-            .then(|| p.PerformanceCount as f64 * 1000. / self.frequency);
+            .then_some(p.PerformanceCount as f64 * 1000. / self.frequency);
         let coarse = (p.dwTime != 0)
             .then(|| self.clock.observe(p.dwTime))
             .flatten();
