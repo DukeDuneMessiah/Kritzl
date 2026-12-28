@@ -84,6 +84,8 @@ enum Action {
     Select(Option<String>),
     Unlink(String),
     Reorder(String, usize),
+    /// Take over new PDFs of this subject automatically (on or off).
+    ImportPdfs(String, bool),
     Pick,
     Link(PathBuf),
     /// Choose a Nextcloud folder (shows the folder picker or, when not signed in, the sign-in page).
@@ -248,17 +250,17 @@ impl App {
                             if let Some(note) = nextcloud_note(None, &root.join("_data"), &client) {
                                 path = format!("{note} · {path}");
                             }
-                            match location_card(
+                            if let Some(CardAction::Select) = location_card(
                                 ui,
                                 th,
+                                icons,
                                 crate::i18n::t("Kritzl-Ordner"),
                                 &path,
                                 active.is_none(),
                                 None,
                                 &mut Vec::new(),
                             ) {
-                                Some(CardAction::Select) => action = Some(Action::Select(None)),
-                                Some(CardAction::Unlink | CardAction::Move(_)) | None => {}
+                                action = Some(Action::Select(None));
                             }
                         }
                         let mut rows = Vec::new();
@@ -278,13 +280,19 @@ impl App {
                                 };
                             }
                             let selected = active.as_deref() == Some(location.id.as_str());
+                            let imports = location.imports_pdfs();
+                            if imports {
+                                path =
+                                    format!("{} · {path}", crate::i18n::t("Neue PDFs automatisch"));
+                            }
                             match location_card(
                                 ui,
                                 th,
+                                icons,
                                 &location.name,
                                 &path,
                                 selected,
-                                Some((&location.id, i, total)),
+                                Some((&location.id, i, total, imports)),
                                 &mut rows,
                             ) {
                                 Some(CardAction::Select) => {
@@ -292,6 +300,9 @@ impl App {
                                 }
                                 Some(CardAction::Unlink) => {
                                     action = Some(Action::Unlink(location.id.clone()))
+                                }
+                                Some(CardAction::ImportPdfs(on)) => {
+                                    action = Some(Action::ImportPdfs(location.id.clone(), on))
                                 }
                                 Some(CardAction::Move(to)) => {
                                     action = Some(Action::Reorder(location.id.clone(), to))
@@ -312,6 +323,30 @@ impl App {
                             );
                         }
                     });
+                // For the subject shown in the library; the others have the same switch in their menu.
+                if let Some(location) = self
+                    .cfg
+                    .locations
+                    .entries
+                    .iter()
+                    .find(|l| Some(&l.id) == active.as_ref())
+                {
+                    let mut on = location.imports_pdfs();
+                    if crate::widgets::switch_row(
+                        ui,
+                        th,
+                        &mut on,
+                        &crate::i18n::trs(format!(
+                            "Neue PDFs in „{}“ automatisch übernehmen",
+                            location.name
+                        )),
+                    )
+                    .on_hover_text(crate::i18n::t(IMPORT_PDFS_HINT))
+                    .changed()
+                    {
+                        action = Some(Action::ImportPdfs(location.id.clone(), on));
+                    }
+                }
                 ui.add_space(4.0);
                 // Subfolder for new subjects (same setting as under Settings › storage location).
                 crate::widgets::row(ui, |ui| {
@@ -421,6 +456,18 @@ impl App {
                 } else {
                     Ok(())
                 }
+            }
+            Action::ImportPdfs(id, on) => {
+                if let Some(location) = locations.entries.iter_mut().find(|l| l.id == id) {
+                    location.set_imports_pdfs(on);
+                }
+                // Only a mark in the configuration: the library stays as it is.
+                let previous = std::mem::replace(&mut self.cfg.locations, locations);
+                self.pdf_inbox.check_soon();
+                ctx.request_repaint();
+                self.cfg
+                    .save()
+                    .inspect_err(|_| self.cfg.locations = previous)
             }
             Action::Select(id) => locations
                 .select(id)
@@ -670,14 +717,23 @@ pub(super) fn location_order_handle(
     }
 }
 
-fn location_order_buttons(ui: &mut egui::Ui, index: usize, count: usize) -> Option<usize> {
-    for (to, label) in [
-        (index.checked_sub(1), "Nach oben"),
-        ((index + 1 < count).then_some(index + 1), "Nach unten"),
+fn location_order_buttons(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    icons: &mut crate::icons::Icons,
+    index: usize,
+    count: usize,
+) -> Option<usize> {
+    for (to, icon, label) in [
+        (index.checked_sub(1), "r_up", "Nach oben"),
+        (
+            (index + 1 < count).then_some(index + 1),
+            "r_down",
+            "Nach unten",
+        ),
     ] {
-        if ui
-            .add_enabled(to.is_some(), egui::Button::new(crate::i18n::tx(label)))
-            .clicked()
+        if crate::editor::menu_row(ui, icons, th, icon, label, "", to.is_some()).clicked()
+            && to.is_some()
         {
             return to;
         }
@@ -689,16 +745,21 @@ enum CardAction {
     Select,
     Unlink,
     Move(usize),
+    ImportPdfs(bool),
 }
 
-/// Card of a subject: name, path of the storage location, active mark and a menu to unlink.
+const IMPORT_PDFS_HINT: &str = "Jede PDF im Fachordner und seinen Unterordnern wird einmal ein Heft, auch die schon vorhandenen. Die PDF-Dateien bleiben unverändert.";
+
+/// Card of a subject: name, path of the storage location, active mark and a menu (order, take over PDFs, unlink).
+#[allow(clippy::too_many_arguments)]
 fn location_card(
     ui: &mut egui::Ui,
     th: &Theme,
+    icons: &mut crate::icons::Icons,
     name: &str,
     path: &str,
     active: bool,
-    location: Option<(&str, usize, usize)>,
+    location: Option<(&str, usize, usize, bool)>,
     rows: &mut Vec<Rect>,
 ) -> Option<CardAction> {
     let width = ui.available_width();
@@ -749,7 +810,7 @@ fn location_card(
         .galley(pos2(r.left() + 44.0, r.top() + 33.0), sub, th.muted);
     let mut act = None;
     let mut right = r.right() - 12.0;
-    if let Some((id, i, count)) = location {
+    if let Some((id, i, count, imports)) = location {
         rows.push(r);
         let more = Rect::from_center_size(pos2(right - 24.0, r.center().y), vec2(48.0, 48.0));
         let more_resp = ui
@@ -770,12 +831,25 @@ fn location_card(
             th.muted,
         );
         egui::Popup::menu(&more_resp).app_menu().show(|ui| {
-            if let Some(to) = location_order_buttons(ui, i, count) {
+            if let Some(to) = location_order_buttons(ui, th, icons, i, count) {
                 act = Some(CardAction::Move(to));
                 ui.close();
             }
-            if ui
-                .button(crate::i18n::t("Verknüpfung lösen"))
+            if crate::editor::menu_toggle(
+                ui,
+                icons,
+                th,
+                "r_pdf",
+                "Neue PDFs automatisch übernehmen",
+                imports,
+            )
+            .on_hover_text(crate::i18n::t(IMPORT_PDFS_HINT))
+            .clicked()
+            {
+                act = Some(CardAction::ImportPdfs(!imports));
+                ui.close();
+            }
+            if crate::editor::menu_row(ui, icons, th, "r_close", "Verknüpfung lösen", "", true)
                 .on_hover_text(crate::i18n::t(
                     "Ordner und Hefte bleiben erhalten; Kritzl zeigt das Fach nur nicht mehr an.",
                 ))

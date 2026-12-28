@@ -2010,6 +2010,7 @@ plural:{} Ordner|{} Ordner	{} folder|{} folders
 plural:{} Fach|{} Fächer	{} subject|{} subjects
 plural:{} Heft|{} Hefte	{} notebook|{} notebooks
 plural:{} Seite|{} Seiten	{} page|{} pages
+plural:{} neue PDF|{} neue PDFs	{} new PDF|{} new PDFs
 plural:{} Heft in den Papierkorb?|{} Hefte in den Papierkorb?	Move {} notebook to the trash?|Move {} notebooks to the trash?
 plural:{} Heft endgültig löschen?|{} Hefte endgültig löschen?	Permanently delete {} notebook?|Permanently delete {} notebooks?
  · stummer Stift gelöst {}	 · silent pen released {}
@@ -3808,3 +3809,10 @@ Wacom-Stifttasten: {}	Wacom pen buttons: {}
 Stiftlooks.kritzel-pens	Pen looks.kritzel-pens
 Kritzl-Einstellungen.kritzel-settings	Kritzl settings.kritzel-settings
 Fokus-Timer …	Focus timer …
+Neue PDFs automatisch	New PDFs automatically
+Neue PDFs automatisch übernehmen	Take over new PDFs automatically
+Neue PDFs in „{}“ automatisch übernehmen	Take over new PDFs in “{}” automatically
+Jede PDF im Fachordner und seinen Unterordnern wird einmal ein Heft, auch die schon vorhandenen. Die PDF-Dateien bleiben unverändert.	Every PDF in the subject folder and its subfolders becomes a notebook once, including those already there. The PDF files stay unchanged.
+{} in „{}“ übernommen.	{} in “{}” taken over.
+PDF nicht übernommen: {}	PDF not taken over: {}
+Die PDF ist beschädigt.	The PDF is damaged.

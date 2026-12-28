@@ -623,7 +623,7 @@ fn common_folder(folders: &[&str]) -> (String, Vec<String>) {
 /// into the Kritzl folder `folder` of the library, or with [`Store::Files`] as a file in `dir`. Runs in the import
 /// thread.
 #[allow(clippy::too_many_arguments)]
-fn import_file(
+pub(super) fn import_file(
     format: &str,
     ext: &str,
     bytes: &[u8],

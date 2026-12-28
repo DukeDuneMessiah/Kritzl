@@ -28,6 +28,7 @@ pub struct RemoteFolder {
 }
 
 const REMOTE_KEY: &str = "nextcloud";
+const IMPORT_PDFS_KEY: &str = "importPdfs";
 
 impl NotebookLocation {
     /// Linked Nextcloud folder if the storage location is a Nextcloud storage location.
@@ -45,6 +46,22 @@ impl NotebookLocation {
             None => {
                 self.extra.remove(REMOTE_KEY);
             }
+        }
+    }
+
+    /// New PDFs in the subject folder become notebooks by themselves (`pdf_inbox`). Off unless switched on.
+    pub fn imports_pdfs(&self) -> bool {
+        self.extra
+            .get(IMPORT_PDFS_KEY)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    pub fn set_imports_pdfs(&mut self, on: bool) {
+        if on {
+            self.extra.insert(IMPORT_PDFS_KEY.into(), true.into());
+        } else {
+            self.extra.remove(IMPORT_PDFS_KEY);
         }
     }
 
@@ -257,5 +274,12 @@ mod tests {
         assert_eq!(back.remote(), Some(remote));
         location.set_remote(None);
         assert_eq!(location.remote(), None);
+        assert!(!location.imports_pdfs());
+        location.set_imports_pdfs(true);
+        let text = serde_json::to_string(&location).unwrap();
+        let mut back: NotebookLocation = serde_json::from_str(&text).unwrap();
+        assert!(back.imports_pdfs());
+        back.set_imports_pdfs(false);
+        assert!(!back.imports_pdfs());
     }
 }

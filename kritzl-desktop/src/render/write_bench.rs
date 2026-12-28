@@ -436,6 +436,19 @@ fn app_write_bench() {
     if let Ok(style) = std::env::var("KRITZL_BENCH_INKSTYLE") {
         cfg.settings.ink_style = style;
     }
+    // `KRITZL_BENCH_PDF_INBOX=1`: a linked subject takes over new PDFs automatically (`pdf_inbox`), `=0`: only linked,
+    // for comparison.
+    if let Ok(on) = std::env::var("KRITZL_BENCH_PDF_INBOX") {
+        let mut location = kritzl_core::notebook_locations::NotebookLocation {
+            id: "bench".into(),
+            name: "Fach".into(),
+            parent: root.clone(),
+            subdirectory: "_data".into(),
+            extra: Default::default(),
+        };
+        location.set_imports_pdfs(on != "0");
+        cfg.locations.insert(location).unwrap();
+    }
     let mut app = crate::App::build(cfg, PenInput::empty(), None);
     app.open_wait(&path);
     let mut frame = eframe::Frame::_new_kittest();

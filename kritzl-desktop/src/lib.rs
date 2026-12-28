@@ -50,6 +50,8 @@ mod native_latency;
 mod native_present_linux;
 #[cfg(any(windows, target_os = "linux"))]
 mod native_wet;
+#[cfg(not(target_arch = "wasm32"))]
+mod pdf_inbox;
 mod widgets;
 // Nextcloud sync (WebDAV): not in the browser, where CORS blocks the calls (`docs/NEXTCLOUD.md`).
 mod folder_import;
@@ -593,6 +595,9 @@ struct App {
     new_notebook_dialog: Option<library_notebooks::NewNotebookDialog>,
     #[cfg(not(target_arch = "wasm32"))]
     locations_ui: locations_ui::LocationsUi,
+    /// New PDFs in the subject folders become notebooks.
+    #[cfg(not(target_arch = "wasm32"))]
+    pdf_inbox: pdf_inbox::PdfInbox,
     /// Visual check without interaction (`KRITZL_SCREENSHOT=bild.png`).
     #[cfg(not(target_arch = "wasm32"))]
     qa_screenshot: Option<qa_screenshot::Screenshot>,
@@ -775,6 +780,8 @@ impl App {
             new_notebook_dialog: None,
             #[cfg(not(target_arch = "wasm32"))]
             locations_ui: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            pdf_inbox: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             qa_screenshot: qa_screenshot::Screenshot::from_env(),
             lib: Library::new(),
@@ -3508,6 +3515,7 @@ impl eframe::App for App {
             let busy = pen.near
                 || ctx.input(|i| !i.events.is_empty() || i.pointer.any_down() || i.any_touches());
             self.autosave(&ctx, busy);
+            self.pdf_inbox_step(&ctx, busy);
         }
         if ctx.input(|i| i.viewport().close_requested())
             && let Err(error) = self.save_documents()

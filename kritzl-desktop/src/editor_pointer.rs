@@ -1679,7 +1679,7 @@ pub(crate) fn menu_separator(ui: &mut Ui, th: &Theme) {
 }
 
 /// Row with icon, label and a switch on the right (a mode or a view that is on or off). Click toggles.
-pub(super) fn menu_toggle(
+pub(crate) fn menu_toggle(
     ui: &mut Ui,
     icons: &mut Icons,
     th: &Theme,

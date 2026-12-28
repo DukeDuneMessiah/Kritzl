@@ -91,6 +91,7 @@ pub mod paper;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod pdf_export;
+pub mod pdf_inbox;
 #[cfg(feature = "pdf")]
 pub mod pdf_ink;
 #[cfg(feature = "pdf")]

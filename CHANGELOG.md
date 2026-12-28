@@ -3,6 +3,14 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## Unreleased
+
+### New
+
+- **PDFs that arrive by themselves:** switch on "Take over new PDFs automatically" for a linked subject ("Subjects and
+  storages"), and every PDF you put into its folder, also through OneDrive or Nextcloud, becomes a notebook. Subfolders
+  become Kritzl folders. The PDF files stay unchanged.
+
 ## v0.8.1
 
 ### New name
