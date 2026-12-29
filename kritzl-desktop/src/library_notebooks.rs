@@ -1462,12 +1462,11 @@ mod tests {
         for (i, (line, y)) in [
             ("Optional: nur die wichtigsten Werkzeuge, mehr Platz für die Seite.", 118.0),
             ("Einschalten: Einstellungen › Darstellung › Anordnung › Vereinfacht", 170.0),
-            ("Oder im Menü: am Fachnamen in der Ribbon-Ansicht, solange der vereinfachte Bereich aktiv ist.", 202.0),
-            ("Ribbon-Ansicht: oben bleiben Zurück, Fach, Notizbuch und die Bereiche Zeichnen, Einfügen, Seite, Lernen.", 250.0),
-            ("Die wichtigsten Werkzeuge schweben kompakt über dem oberen Rand der Seite; weitere liegen hinter dem Plus am Ende der Leiste.", 282.0),
-            ("Der Fach-Button links bleibt wie gewohnt; der Notizbuchname steht ohne Schrägstrich daneben.", 330.0),
-            ("Eigene Einstellung: „Stifte in der vereinfachten Leiste“; bei „Abschnitte und Seiten“ erscheint der Knopf für die Seitenleiste.", 378.0),
-            ("Ausschalten geht jederzeit über dasselbe Menü oder die Anordnung in den Einstellungen.", 426.0),
+            ("Ribbon-Ansicht: oben bleiben Zurück, Fach, Notizbuch und die Bereiche Zeichnen, Einfügen, Seite, Lernen.", 202.0),
+            ("Die wichtigsten Werkzeuge schweben kompakt über dem oberen Rand der Seite; weitere liegen hinter dem «⋯» am Ende der Leiste.", 250.0),
+            ("Der Fach-Button links bleibt wie gewohnt; der Notizbuchname steht ohne Schrägstrich daneben.", 298.0),
+            ("Eigene Einstellung: „Stifte in der vereinfachten Leiste“. Die Abschnitte-und-Seiten-Liste öffnet und schliesst der Knopf in der Kopfzeile.", 346.0),
+            ("Ausschalten geht jederzeit über die Anordnung in den Einstellungen.", 394.0),
         ]
         .into_iter()
         .enumerate()
