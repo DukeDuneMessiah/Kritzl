@@ -40,11 +40,11 @@
   <url type="vcs-browser">https://github.com/DukeDuneMessiah/Kritzl</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.9.0/docs/media/library-new.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.2/docs/media/library-new.png</image>
       <caption>The library with your notebooks</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.9.0/docs/media/notebook-import.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.2/docs/media/notebook-import.png</image>
       <caption>Importing a OneNote notebook</caption>
     </screenshot>
   </screenshots>
@@ -61,7 +61,7 @@
     <binary>kritzl-desktop</binary>
   </provides>
   <releases>
-    <release version="0.9.0" date="2026-12-29">
+    <release version="0.8.2" date="2026-12-29">
       <description>
         <p>PDFs that arrive by themselves, subjects straight from OneDrive, the task sheet beside your solution, a simplified layout, and more safety with files from other people.</p>
       </description>
