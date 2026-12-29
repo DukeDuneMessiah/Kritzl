@@ -1772,7 +1772,7 @@ fn render_section(
                 );
                 c.stacked(
                     "Anordnung",
-                    Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben. Vereinfacht: reduzierte Kopfzeile mit kompakter schwebender Werkzeugleiste; Seitenleisten sind ausgeblendet, lassen sich bei „Abschnitte und Seiten“ über die Schaltfläche in der Kopfzeile öffnen."),
+                    Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben. Vereinfacht: reduzierte Kopfzeile mit kompakter schwebender Werkzeugleiste. Abschnitte und Seiten lassen sich über die Schaltfläche in der Kopfzeile aus- und einblenden."),
                     |ui| {
                         // The tiles select among the existing views and the simplified layout (`simplifiedUi`,
                         // based on the Ribbon view with its own settings); it reuses the shared header/ribbon/editor
@@ -1806,7 +1806,7 @@ fn render_section(
                     },
                 );
                 // Own settings of the simplified layout (based on the Ribbon view).
-                if s.simplified_ui {
+                if s.simplified_ui && s.one_note_layout {
                     c.choice(
                         &mut s.simplified_pen_count,
                         &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")],
@@ -1814,7 +1814,9 @@ fn render_section(
                         Some("Wie viele Stifte neben dem Radierer fest in der kompakten Werkzeugleiste stehen. Die übrigen bleiben über das Pfeilchen erreichbar."),
                     );
                 }
-                if s.one_note_layout {
+                // The simplified layout has no notebook tabs; it always uses sections and pages (toggled in its
+                // header), so the choice between tabs and side navigation only fits the full Ribbon view.
+                if s.one_note_layout && !s.simplified_ui {
                     c.stacked(
                         "Notizbuch-Navigation",
                         Some("Wähle zwischen Heft-Tabs oben und einer Seitenleiste mit Abschnittsgruppen und Seiten."),
@@ -4957,6 +4959,73 @@ mod tests {
                     assert!(result.groups[0].height() > 200.);
                 }
             }
+        }
+    }
+
+    /// The simplified layout has no notebook tabs: the "Notebook navigation" choice with "Notebook tabs" is hidden
+    /// there, while the full Ribbon view keeps it.
+    #[test]
+    fn simplified_layout_hides_the_notebook_navigation_choice() {
+        fn has_text(shape: &egui::Shape, needle: &str) -> bool {
+            match shape {
+                egui::Shape::Text(text) => text.galley.text() == needle,
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| has_text(shape, needle)),
+                _ => false,
+            }
+        }
+        let title = crate::i18n::t("Notizbuch-Navigation");
+        for (simplified, expected) in [(false, true), (true, false)] {
+            let ctx = egui::Context::default();
+            crate::theme::install_fonts(&ctx);
+            let mut settings = Settings {
+                one_note_layout: true,
+                simplified_ui: simplified,
+                ..Default::default()
+            };
+            let mut state = PageState {
+                section: 0,
+                ..Default::default()
+            };
+            let info = Info {
+                backend: String::new(),
+                last_signal: String::new(),
+                press_gap: None,
+                root: "C:/notes".into(),
+                error: None,
+                crash_log: None,
+                browser: false,
+                view: None,
+                cloud: None,
+                git: None,
+            };
+            let mut icons = Icons::default();
+            let mut result = PageResult::default();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(1200., 4000.))),
+                    ..Default::default()
+                },
+                |ui| {
+                    render_section(
+                        ui,
+                        &mut settings,
+                        &mut state,
+                        &info,
+                        &Theme::LIGHT,
+                        &mut icons,
+                        &mut result,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            let shown = output
+                .shapes
+                .iter()
+                .any(|clipped| has_text(&clipped.shape, title));
+            assert_eq!(
+                shown, expected,
+                "Notebook navigation shown={shown} in simplified={simplified}"
+            );
         }
     }
 

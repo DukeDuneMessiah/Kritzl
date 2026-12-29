@@ -877,12 +877,18 @@ impl Settings {
         self.last_eraser_pixel = mode != EraserMode::Stroke;
     }
 
+    /// Whether the Ribbon-based layout uses the section tree and page list instead of notebook tabs. The simplified
+    /// layout has no notebook tabs, so it always uses the side navigation (the header button shows and hides it).
+    pub fn notebook_navigation(&self) -> bool {
+        self.one_note_layout && (self.show_notebook_navigation || self.simplified_ui)
+    }
+
     /// Whether the library lists the notebooks in rows instead of cards with a preview ([`Self::library_layout`]).
     pub fn library_list(&self) -> bool {
         match self.library_layout.as_str() {
             "list" => true,
             "cards" => false,
-            _ => self.one_note_layout && self.show_notebook_navigation,
+            _ => self.notebook_navigation(),
         }
     }
 

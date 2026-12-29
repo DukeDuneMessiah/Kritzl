@@ -716,8 +716,7 @@ impl App {
     }
 
     fn uses_notebook_navigation(&self) -> bool {
-        self.cfg.settings.one_note_layout
-            && self.cfg.settings.show_notebook_navigation
+        self.cfg.settings.notebook_navigation()
             && self.full_view.is_none()
             && match &self.editor {
                 Some(ed) => ed.navigation_visible(),
@@ -2475,8 +2474,7 @@ impl eframe::App for App {
             ui.disable();
         }
         let navigation_was_modal = self.navigation.modal_open();
-        let history_in_head = self.uses_notebook_navigation()
-            || (self.cfg.settings.simplified_ui && self.cfg.settings.one_note_layout);
+        let history_in_head = self.uses_notebook_navigation();
         if let Some(ed) = &mut self.editor {
             ed.history_in_head = history_in_head;
         }
@@ -2486,7 +2484,10 @@ impl eframe::App for App {
             &mut navigation_body
         } else {
             if let Some(ed) = &mut self.editor {
-                ed.navigation_pages = false;
+                // The simplified layout always uses the sections-and-pages navigation; hiding it leaves the page
+                // full width without falling back to the separate page sidebar.
+                ed.navigation_pages =
+                    self.cfg.settings.one_note_layout && self.cfg.settings.simplified_ui;
             }
             self.navigation.dismiss_modal();
             ui

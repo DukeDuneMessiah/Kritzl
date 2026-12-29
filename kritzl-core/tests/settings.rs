@@ -114,10 +114,15 @@ fn simplified_interface_is_off_by_default_and_roundtrips() {
     assert_eq!(defaults.simplified_pens(), 4);
     let old: Settings = serde_json::from_value(json!({"oneNoteLayout": true})).unwrap();
     assert!(!old.simplified_ui, "older files keep the full interface");
+    assert!(!old.notebook_navigation());
     let on: Settings =
         serde_json::from_value(json!({"simplifiedUi": true, "simplifiedPens": 9, "future": 7}))
             .unwrap();
     assert!(on.simplified_ui);
+    assert!(
+        on.notebook_navigation(),
+        "the simplified layout has no notebook tabs"
+    );
     assert_eq!(on.simplified_pens(), 6);
     let value = serde_json::to_value(on).unwrap();
     assert_eq!(value["simplifiedUi"], json!(true));

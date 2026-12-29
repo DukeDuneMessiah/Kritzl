@@ -1420,9 +1420,9 @@ impl App {
             act = Some(HeadAction::Library);
         }
         let mut x = back.right() + 4.0;
-        // With "Abschnitte und Seiten" chosen in the settings, the header keeps a button to open the side tabs.
-        if self.cfg.settings.show_notebook_navigation
-            && self.full_view.is_none()
+        // The simplified layout always uses the sections-and-pages navigation; its header keeps the button to show
+        // and hide the side list.
+        if self.full_view.is_none()
             && self
                 .editor
                 .as_ref()

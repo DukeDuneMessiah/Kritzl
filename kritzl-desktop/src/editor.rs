@@ -2390,8 +2390,11 @@ impl Editor {
         let classic = !self.one_note_layout && !present;
         let floating = classic && !self.is_endless_page();
         // OneNote view: sheet flush below the ribbon, unless the page bar is open.
+        // The simplified layout has no separate page sidebar: its sections-and-pages navigation (or the header
+        // toggle) owns the side list.
         let strip_open = self.show_pages
             && !self.navigation_pages
+            && !(self.one_note_layout && self.simplified_ui)
             && !self.is_endless_page()
             && !present
             && !full_view;
