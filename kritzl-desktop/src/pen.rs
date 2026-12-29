@@ -447,6 +447,9 @@ pub struct PenInput {
     tablet_stroke: bool,
     tablet_pos: Pos2,
     active_touch: Option<(egui::TouchDeviceId, egui::TouchId)>,
+    /// Event times (ms) of the Android `Touch` events not yet read from egui's input.
+    #[cfg(target_os = "android")]
+    android_touch_times: std::collections::VecDeque<f64>,
     mouse_down: bool,
     pointer_pos: Pos2,
     /// Time of the last pen point (for displaying the input rate).
@@ -561,6 +564,8 @@ impl PenInput {
             tablet_stroke: false,
             tablet_pos: pos2(0.0, 0.0),
             active_touch: None,
+            #[cfg(target_os = "android")]
+            android_touch_times: std::collections::VecDeque::new(),
             mouse_down: false,
             pointer_pos: Pos2::ZERO,
             last_sample: None,
@@ -1363,17 +1368,25 @@ impl PenInput {
         {
             self.signals
                 .extend(winit::platform::android::take_stylus_signals());
+            self.android_touch_times.extend(
+                winit::platform::android::take_touch_times()
+                    .into_iter()
+                    .map(|time_ns| time_ns as f64 / 1_000_000.0),
+            );
             // Hovering pen: remember the position for the prediction and for pasting.
             let scale = ctx.pixels_per_point().max(0.1);
             let id = egui::Id::unique("kritzl_pen_hover");
-            for (x, y, inside) in winit::platform::android::take_stylus_hover() {
+            for (x, y, inside, time_ns) in winit::platform::android::take_stylus_hover() {
                 // Keep `tablet_near` synchronized with Android stylus hover so palm rejection
                 // is already active while the S-Pen hovers between strokes.
                 self.tablet_near = inside;
                 if inside {
                     let pos = pos2(x / scale, y / scale);
                     if self.hover.len() < 64 {
-                        self.hover.push(HoverPoint { time_ms: None, pos });
+                        self.hover.push(HoverPoint {
+                            time_ms: Some(time_ns as f64 / 1_000_000.0),
+                            pos,
+                        });
                     }
                     let now = ctx.input(|i| i.time);
                     ctx.data_mut(|d| d.insert_temp(id, (pos, now)));
@@ -1686,6 +1699,10 @@ impl PenInput {
                 pos,
                 force,
             } => {
+                #[cfg(target_os = "android")]
+                let sample_time_ms = self.android_touch_times.pop_front();
+                #[cfg(target_os = "android")]
+                let samples_before = out.samples.len();
                 // Android: the pen buttons sit in bits 34/35 of the ID (patched winit); report them as signals
                 // and strip them from the ID, so the contact stays the same during the stroke.
                 let id = if cfg!(target_os = "android") {
@@ -1747,6 +1764,13 @@ impl PenInput {
                         );
                     }
                     _ => {}
+                }
+                #[cfg(target_os = "android")]
+                if out.samples.len() > samples_before
+                    && let Some(time_ms) = sample_time_ms
+                    && let Some(sample) = out.samples.last_mut()
+                {
+                    sample.time_ms = Some(time_ms);
                 }
             }
             // Touch additionally produces mouse events in egui: these are skipped

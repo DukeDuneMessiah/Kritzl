@@ -40,8 +40,13 @@ static HAS_FOCUS: AtomicBool = AtomicBool::new(true);
 static STYLUS_SIGNALS: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 static STYLUS_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-// Hovering pen: position in screen pixels and "in range" (false when leaving).
-static STYLUS_HOVER: Mutex<Vec<(f32, f32, bool)>> = Mutex::new(Vec::new());
+// Hovering pen: position in screen pixels, "in range" (false when leaving) and the event time in nanoseconds
+// (`System.nanoTime()` base). Historical samples arrive first.
+static STYLUS_HOVER: Mutex<Vec<(f32, f32, bool, i64)>> = Mutex::new(Vec::new());
+
+// KRITZL_PATCH: MotionEvent history and its time base are lost in winit's `Touch` event. Keep one event time per
+// emitted `Touch` in order; the UI takes them together with `take_touch_times()`.
+static TOUCH_TIMES: Mutex<Vec<i64>> = Mutex::new(Vec::new());
 
 // KRITZL_PATCH: back key (release) for the UI; `platform::android::take_back_pressed()`.
 static BACK_PRESSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -59,12 +64,24 @@ pub fn take_typed_text_pending() -> bool {
     TYPED_TEXT_PENDING.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
-pub fn take_stylus_hover() -> Vec<(f32, f32, bool)> {
+pub fn take_stylus_hover() -> Vec<(f32, f32, bool, i64)> {
     STYLUS_HOVER.lock().map(|mut h| std::mem::take(&mut *h)).unwrap_or_default()
 }
 
 pub fn take_stylus_signals() -> Vec<(String, bool)> {
     STYLUS_SIGNALS.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default()
+}
+
+pub fn take_touch_times() -> Vec<i64> {
+    TOUCH_TIMES.lock().map(|mut t| std::mem::take(&mut *t)).unwrap_or_default()
+}
+
+fn push_touch_time(time_ns: i64) {
+    if let Ok(mut times) = TOUCH_TIMES.lock() {
+        if times.len() < 8192 {
+            times.push(time_ns);
+        }
+    }
 }
 
 fn push_stylus_signal(name: String, down: bool) {
@@ -444,8 +461,25 @@ impl<T: 'static> EventLoop<T> {
                                 | android_activity::input::ToolType::Eraser
                         ) {
                             if let Ok(mut hover) = STYLUS_HOVER.lock() {
+                                // KRITZL_PATCH: stylus hover is batched as well; keep its history in time order.
+                                for historical in pointer.history() {
+                                    if hover.len() >= 128 {
+                                        break;
+                                    }
+                                    hover.push((
+                                        historical.x(),
+                                        historical.y(),
+                                        true,
+                                        historical.event_time(),
+                                    ));
+                                }
                                 if hover.len() < 128 {
-                                    hover.push((pointer.x(), pointer.y(), true));
+                                    hover.push((
+                                        pointer.x(),
+                                        pointer.y(),
+                                        true,
+                                        motion_event.event_time(),
+                                    ));
                                 }
                             }
                             // Hovering creates no egui event: without a request no frame would come, and the eraser circle
@@ -455,7 +489,7 @@ impl<T: 'static> EventLoop<T> {
                     },
                     MotionAction::HoverExit => {
                         if let Ok(mut hover) = STYLUS_HOVER.lock() {
-                            hover.push((0.0, 0.0, false));
+                            hover.push((0.0, 0.0, false, motion_event.event_time()));
                         }
                         self.redraw_flag.flag.store(true, Ordering::Release);
                     },
@@ -476,6 +510,11 @@ impl<T: 'static> EventLoop<T> {
                     },
                 };
                 if let Some(phase) = phase {
+                    let single_pointer = motion_event.pointer_count() == 1;
+                    let state = motion_event.button_state();
+                    let primary = state.stylus_primary();
+                    let secondary = state.stylus_secondary();
+                    let event_time = motion_event.event_time();
                     let pointers: Box<dyn Iterator<Item = android_activity::input::Pointer<'_>>> =
                         match phase {
                             event::TouchPhase::Started | event::TouchPhase::Ended => {
@@ -489,32 +528,53 @@ impl<T: 'static> EventLoop<T> {
                         };
 
                     for pointer in pointers {
-                        let location =
-                            PhysicalPosition { x: pointer.x() as _, y: pointer.y() as _ };
-                        trace!(
-                            "Input event {device_id:?}, {phase:?}, loc={location:?}, \
-                             pointer={pointer:?}"
-                        );
-                        let event = event::Event::WindowEvent {
-                            window_id,
-                            event: event::WindowEvent::Touch(event::Touch {
-                                device_id,
-                                phase,
-                                location,
-                                // KRITZL_PATCH: tool type in the upper bits of the touch ID (1 = pen, 2 = eraser).
-                                // Bits 34 and 35: pen buttons (primary, secondary) according to `MotionEvent.getButtonState()`.
-                                id: (pointer.pointer_id() as u64)
-                                    | match pointer.tool_type() {
-                                        android_activity::input::ToolType::Stylus => 1u64 << 32,
-                                        android_activity::input::ToolType::Eraser => 2u64 << 32,
-                                        _ => 0,
-                                    }
-                                    | if motion_event.button_state().stylus_primary() { 1u64 << 34 } else { 0 }
-                                    | if motion_event.button_state().stylus_secondary() { 1u64 << 35 } else { 0 },
-                                force: Some(Force::Normalized(pointer.pressure() as f64)),
-                            }),
+                        let tool_bits = match pointer.tool_type() {
+                            android_activity::input::ToolType::Stylus => 1u64 << 32,
+                            android_activity::input::ToolType::Eraser => 2u64 << 32,
+                            _ => 0,
                         };
-                        callback(event, self.window_target());
+                        // KRITZL_PATCH: tool type in the upper bits of the touch ID (1 = pen, 2 = eraser).
+                        // Bits 34 and 35: pen buttons (primary, secondary) according to `MotionEvent.getButtonState()`.
+                        let id = (pointer.pointer_id() as u64)
+                            | tool_bits
+                            | if primary { 1u64 << 34 } else { 0 }
+                            | if secondary { 1u64 << 35 } else { 0 };
+                        let mut emit = |phase: event::TouchPhase,
+                                        x: f32,
+                                        y: f32,
+                                        pressure: f32,
+                                        time_ns: i64| {
+                            push_touch_time(time_ns);
+                            let location = PhysicalPosition { x: x as _, y: y as _ };
+                            trace!(
+                                "Input event {device_id:?}, {phase:?}, loc={location:?}, id={id}"
+                            );
+                            let event = event::Event::WindowEvent {
+                                window_id,
+                                event: event::WindowEvent::Touch(event::Touch {
+                                    device_id,
+                                    phase,
+                                    location,
+                                    id,
+                                    force: Some(Force::Normalized(pressure as f64)),
+                                }),
+                            };
+                            callback(event, self.window_target());
+                        };
+                        // KRITZL_PATCH: forward the batched historical samples before the newest one. Only for a
+                        // single pointer: interleaving the histories of fingers would invent orderings.
+                        if phase == event::TouchPhase::Moved && single_pointer {
+                            for historical in pointer.history() {
+                                emit(
+                                    event::TouchPhase::Moved,
+                                    historical.x(),
+                                    historical.y(),
+                                    historical.pressure(),
+                                    historical.event_time(),
+                                );
+                            }
+                        }
+                        emit(phase, pointer.x(), pointer.y(), pointer.pressure(), event_time);
                     }
                 }
             },

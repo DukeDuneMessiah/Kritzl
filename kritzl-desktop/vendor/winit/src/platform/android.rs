@@ -92,9 +92,16 @@ pub fn take_typed_text_pending() -> bool {
     crate::platform_impl::take_typed_text_pending()
 }
 
-/// Hovering pen positions since the last call (screen pixels; `false` = the pen left the area).
-pub fn take_stylus_hover() -> Vec<(f32, f32, bool)> {
+/// Hovering pen positions since the last call: screen pixels, in range (`false` = the pen left the area) and the
+/// event time in nanoseconds (`System.nanoTime()` base).
+pub fn take_stylus_hover() -> Vec<(f32, f32, bool, i64)> {
     crate::platform_impl::take_stylus_hover()
+}
+
+/// Event times in nanoseconds (`System.nanoTime()` base) of the `Touch` events since the last call, in the order
+/// they were emitted. Historical stylus samples are included.
+pub fn take_touch_times() -> Vec<i64> {
+    crate::platform_impl::take_touch_times()
 }
 
 pub trait EventLoopExtAndroid {
