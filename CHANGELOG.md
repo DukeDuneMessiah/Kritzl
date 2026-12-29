@@ -3,7 +3,7 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
-## Unreleased
+## v0.9.0
 
 ### New
 
@@ -16,7 +16,6 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **Task sheet beside your solution:** in a solution notebook, "Aufgaben einblenden" (show tasks) at the top left opens the
   linked task sheet next to your page, and one more tap hides it again. It stays at the same place. Also under Learn ›
   "Task sheet alongside" and, in the classic view, in the ⋮ menu under View.
-
 - **Simplified layout:** a fourth layout under Settings › Appearance › Layout with a reduced header and a small tool bar
   that floats over the page. Sections and pages open with the button in the header. Thanks to wesleydanieell.
 - **Paper like the last notebook:** switch on "Use the paper of the last notebook" in the settings (search for "paper"),
