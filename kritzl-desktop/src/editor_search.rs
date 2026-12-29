@@ -321,7 +321,7 @@ impl Editor {
             .map_or(0.0, |r| (canvas.right() - r.left() + 16.0).max(0.0))
             .min(canvas.width() * 0.45);
         let safe = Rect::from_min_max(
-            pos2(canvas.left() + 48.0, canvas.top() + 64.0),
+            pos2(canvas.left() + 48.0, canvas.top() + self.inset_top + 64.0),
             pos2(
                 (canvas.right() - card_right_pad.max(48.0)).max(canvas.left() + 120.0),
                 (canvas.bottom() - 64.0).max(canvas.top() + 120.0),
@@ -344,7 +344,7 @@ impl Editor {
         if self.is_endless_page() {
             if self.canvas_mode() == kritzl_core::endless::CanvasMode::OneNote {
                 self.offset.x = self.offset.x.min(0.0);
-                self.offset.y = self.offset.y.min(0.0);
+                self.offset.y = self.offset.y.min(self.inset_top);
             }
         } else {
             self.scroll_clamp(canvas);
@@ -397,7 +397,11 @@ impl Editor {
             });
         }
         let width = (canvas.width() - 32.0).clamp(220.0, 400.0);
-        let at = pos2(canvas.right() - width - 16.0, canvas.top() + 12.0);
+        let inset_top = editor.inset_top;
+        let at = pos2(
+            canvas.right() - width - 16.0,
+            canvas.top() + inset_top + 12.0,
+        );
         let current_page = editor.page_ref().id.clone();
         let area = egui::Area::new(egui::Id::unique("notebook_search"))
             .order(egui::Order::Foreground)

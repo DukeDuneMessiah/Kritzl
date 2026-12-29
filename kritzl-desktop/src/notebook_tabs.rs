@@ -1374,10 +1374,9 @@ impl App {
         enabled: bool,
         th: &Theme,
     ) -> bool {
-        enabled
-            && self
-                .head_icon_response(ui, r, icon, tip, enabled, th)
-                .clicked()
+        // Drawn first: a disabled button stays visible, only muted.
+        let resp = self.head_icon_response(ui, r, icon, tip, enabled, th);
+        enabled && resp.clicked()
     }
 
     /// Display title of the open notebook or note for the simplified breadcrumb.

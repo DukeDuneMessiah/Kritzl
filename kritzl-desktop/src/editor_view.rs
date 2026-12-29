@@ -213,11 +213,12 @@ impl Editor {
         self.stop_wheel_motion();
         if endless {
             self.zoom = 1.0;
-            self.offset = if self.canvas_mode() == CanvasMode::OneNote {
+            let margin = if self.canvas_mode() == CanvasMode::OneNote {
                 Vec2::ZERO
             } else {
                 vec2(24.0, 24.0)
             };
+            self.offset = margin + vec2(0.0, self.inset_top);
         } else if self.view_locked {
             // A comment's writing sheet fills its area exactly (no desk margin around it).
             self.zoom = (rect.width() / page_w).max(0.1);
@@ -307,7 +308,7 @@ impl Editor {
         let (h, ph) = (rect.height(), self.page_ref().h as f32 * self.zoom);
         let before = self.offset.y - dy;
         let at_bottom = before + ph <= h + 1.0;
-        let at_top = before >= -1.0;
+        let at_top = before >= self.inset_top - 1.0;
         if (dy < 0.0 && at_bottom && self.flip_over >= 0.0)
             || (dy > 0.0 && at_top && self.flip_over <= 0.0)
         {
@@ -423,14 +424,15 @@ impl Editor {
         };
         if self.page_ref().endless == Some(true)
             && self.canvas_mode() == CanvasMode::OneNote
-            && self.offset.max_elem().max((self.offset + delta).max_elem()) > 0.0
+            && self.past_top_left(self.offset.max(self.offset + delta))
         {
+            let top = self.inset_top as f64;
             let [x, y] = self.endless_edge().pan(
                 self.zoom as f64,
-                [self.offset.x as f64, self.offset.y as f64],
+                [self.offset.x as f64, self.offset.y as f64 - top],
                 [delta.x as f64, delta.y as f64],
             );
-            self.offset = vec2(x as f32, y as f32);
+            self.offset = vec2(x as f32, (y + top) as f32);
         } else {
             self.offset += delta;
             if !self.scroll_mode() && self.page_ref().endless != Some(true) {
@@ -446,12 +448,36 @@ impl Editor {
         }
     }
 
+    /// Whether an endless canvas at `offset` lies past its resting place at the top left (below the floating bar).
+    fn past_top_left(&self, offset: Vec2) -> bool {
+        offset.x > 0.0 || offset.y > self.inset_top
+    }
+
+    /// Height the floating tool bar takes at the top of the canvas. A view resting at the top of the notebook moves
+    /// along, so switching the layout or the full view never leaves the first lines under the bar. (A single paper
+    /// page is moved with its top margin, see `page_top_margin`.)
+    pub(super) fn set_inset_top(&mut self, inset: f32) {
+        let by = inset - std::mem::replace(&mut self.inset_top, inset);
+        if by == 0.0 || self.fit_pending {
+            return;
+        }
+        let old = inset - by;
+        let resting = if self.is_endless_page() {
+            self.canvas_mode() == CanvasMode::OneNote && self.offset.y >= old - 0.5
+        } else {
+            self.scroll_mode() && self.at_notebook_top(old)
+        };
+        if resting {
+            self.offset.y += by;
+        }
+    }
+
     pub(super) fn settle_endless_view(&mut self, ui: &Ui) {
         if self.drawing()
             || self.erasing
             || self.ruler_drag.is_some()
             || self.canvas_mode() != CanvasMode::OneNote
-            || self.offset.max_elem() <= 0.0
+            || !self.past_top_left(self.offset)
         {
             return;
         }
@@ -470,12 +496,13 @@ impl Editor {
             return;
         }
         let dt = ui.input(|i| i.stable_dt);
+        let top = self.inset_top as f64;
         let [x, y] = self.endless_edge().settle(
             self.zoom as f64,
-            [self.offset.x as f64, self.offset.y as f64],
+            [self.offset.x as f64, self.offset.y as f64 - top],
             dt as f64,
         );
-        let next = vec2(x as f32, y as f32);
+        let next = vec2(x as f32, (y + top) as f32);
         if next != self.offset {
             self.offset = next;
             ui.ctx().request_repaint();
@@ -650,12 +677,13 @@ impl Editor {
                 self.keep_page_in_view(rect);
             }
             if self.page_ref().endless == Some(true) && self.canvas_mode() == CanvasMode::OneNote {
+                let top = self.inset_top as f64;
                 let (x, y) = self.endless_edge().clamp_offset(
                     nz as f64,
                     self.offset.x as f64,
-                    self.offset.y as f64,
+                    self.offset.y as f64 - top,
                 );
-                self.offset = vec2(x as f32, y as f32);
+                self.offset = vec2(x as f32, (y + top) as f32);
             }
         } else if let Some(touch) = multi {
             if touch.translation_delta != Vec2::ZERO {

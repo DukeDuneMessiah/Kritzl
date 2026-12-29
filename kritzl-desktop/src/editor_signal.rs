@@ -7126,7 +7126,7 @@ impl Editor {
         if !self.is_endless_page() {
             self.scroll_clamp(canvas);
         } else if self.canvas_mode() == kritzl_core::endless::CanvasMode::OneNote {
-            self.offset = self.offset.min(Vec2::ZERO);
+            self.offset = self.offset.min(vec2(0.0, self.inset_top));
         }
     }
 

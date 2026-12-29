@@ -956,6 +956,8 @@ pub struct Editor {
     /// The same on the right (favorites column on the right) and at the bottom (favorites row).
     pub(super) inset_right: f32,
     pub(super) inset_bottom: f32,
+    /// The same at the top: the compact tool bar of the simplified layout.
+    pub(super) inset_top: f32,
     inset_seen: bool,
     show_pages: bool,
     pub(super) navigation_pages: bool,
@@ -1576,6 +1578,7 @@ impl Editor {
             inset_left: 0.0,
             inset_right: 0.0,
             inset_bottom: 0.0,
+            inset_top: 0.0,
             inset_seen: false,
             show_pages: true,
             navigation_pages: false,
@@ -2068,14 +2071,8 @@ impl Editor {
     pub(super) fn page_fit_top_margin(&self) -> f32 {
         if self.full_view_flush {
             0.0
-        } else if self.one_note_layout
-            && self.simplified_ui
-            && self.presentation.is_none()
-            && self.changes.is_none()
-        {
-            PAGE_TOP_MARGIN + ribbon::BAR_HEIGHT
         } else {
-            PAGE_TOP_MARGIN
+            PAGE_TOP_MARGIN + self.inset_top
         }
     }
 
@@ -2371,6 +2368,12 @@ impl Editor {
         // above the page and next to the floating pens (user report 2026-11-20). Leaving restores the margin; the
         // simplified layout reserves the ribbon height above the page so its floating bar does not cover the page.
         self.full_view_flush = full_view;
+        let inset_top = if simplified_float {
+            ribbon::BAR_HEIGHT
+        } else {
+            0.0
+        };
+        self.set_inset_top(inset_top);
         let desired_top = self.page_fit_top_margin();
         if (desired_top - self.page_top_margin).abs() > 0.01 {
             if !self.is_endless_page() && !self.scroll_mode() {
@@ -5313,7 +5316,7 @@ impl Editor {
         let top = if o > 0.0 {
             canvas.bottom() - h - 24.0
         } else {
-            canvas.top() + 24.0
+            canvas.top() + self.inset_top + 24.0
         };
         let r = Rect::from_min_size(pos2(canvas.center().x - w / 2.0, top), vec2(w, h));
         p.rect_filled(

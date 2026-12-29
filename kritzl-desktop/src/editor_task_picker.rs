@@ -190,8 +190,8 @@ impl Editor {
             )),
             Some(("task_sheet", sheet, th.surface, th.ink, EdAction::TaskSheet)),
         ];
-        // Next to the floating bars of the classic view, not below them.
-        let start = canvas.min + vec2(self.inset_left + 16.0, 16.0);
+        // Next to the floating bars of the classic view and below the compact bar of the simplified layout.
+        let start = canvas.min + vec2(self.inset_left + 16.0, self.inset_top + 16.0);
         let mut at = start;
         let mut act = None;
         for (id, label, fill, ink, action) in pills.into_iter().flatten() {

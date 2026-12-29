@@ -4575,6 +4575,78 @@ mod tests {
         );
     }
 
+    /// The top of a notebook can always be scrolled out from under the floating bar: pages one below the other, a jump
+    /// to a page, momentum on a single page and the endless canvas with its fixed corner.
+    #[test]
+    fn simplified_bar_never_keeps_the_top_of_the_notebook_covered() {
+        let simplified = |scroll: bool, endless: bool| {
+            let (mut ed, ctx) = onenote_editor();
+            ed.simplified_ui = true;
+            ed.set_scroll_pages(scroll);
+            if endless {
+                ed.file.meta.pages[0].endless = Some(true);
+                ed.endless_canvas_mode = kritzl_core::endless::CanvasMode::OneNote;
+            }
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+            (ed, ctx)
+        };
+        let free = |ed: &Editor, what: &str| {
+            let top = ed.canvas_rect.unwrap().top() + ed.offset.y;
+            let bar = simplified_bar(ed).bottom();
+            assert!(top >= bar, "{what}: page top {top} under the bar {bar}");
+        };
+        for (scroll, endless) in [(true, false), (false, true)] {
+            let what = format!("scroll {scroll}, endless {endless}");
+            let (mut ed, ctx) = simplified(scroll, endless);
+            free(&ed, &what);
+            ed.pan_view(vec2(0.0, -400.0));
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+            ed.pan_view(vec2(0.0, 900.0));
+            for _ in 0..60 {
+                frame(&mut ed, &ctx, 1000.0, vec![]);
+            }
+            free(&ed, &what);
+        }
+        let (mut ed, ctx) = simplified(true, false);
+        ed.go_aligned(1, super::super::scroll::Align::Top);
+        frame(&mut ed, &ctx, 1000.0, vec![]);
+        free(&ed, "jump to page 2");
+        let (mut ed, ctx) = simplified(false, false);
+        ed.offset.y = -300.0;
+        ed.fling = Some(kritzl_core::scroll_view::Fling {
+            vx: 0.0,
+            vy: 3000.0,
+        });
+        for _ in 0..400 {
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+        }
+        assert!(ed.fling.is_none());
+        free(&ed, "momentum");
+    }
+
+    /// Switching to the simplified layout and back moves a notebook that rests at its top along with the bar.
+    #[test]
+    fn switching_the_layout_keeps_the_notebook_at_its_top() {
+        for endless in [false, true] {
+            let (mut ed, ctx) = onenote_editor();
+            ed.set_scroll_pages(true);
+            if endless {
+                ed.file.meta.pages[0].endless = Some(true);
+                ed.endless_canvas_mode = kritzl_core::endless::CanvasMode::OneNote;
+            }
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+            let before = ed.offset;
+            ed.simplified_ui = true;
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+            assert_eq!(ed.offset.y, before.y + BAR_HEIGHT, "endless {endless}");
+            ed.simplified_ui = false;
+            frame(&mut ed, &ctx, 1000.0, vec![]);
+            assert_eq!(ed.offset, before, "endless {endless}");
+        }
+    }
+
     /// Narrow windows and the page sidebar: the floating bar stays centered over the canvas, inside its edges, and
     /// its "⋯" button stays visible and clickable even at 480 pt.
     #[test]

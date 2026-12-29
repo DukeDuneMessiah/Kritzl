@@ -112,6 +112,7 @@ impl Editor {
         // center).
         let top = self.selection_bar_top;
         let top_y = canvas.top() + 10.0 + self.diagram_bar_offset();
+        let inset_top = self.inset_top;
         let lk = Look::for_mode(top, th);
         let icons = &mut self.text_icons;
         let Some(draft) = &mut self.text_edit else {
@@ -130,7 +131,7 @@ impl Editor {
                 egui::pos2(canvas.center().x, top_y),
                 egui::Align2::CENTER_TOP,
             )
-        } else if above >= canvas.top() + 4.0 {
+        } else if above >= canvas.top() + inset_top + 4.0 {
             (egui::pos2(field.left(), above), egui::Align2::LEFT_TOP)
         } else {
             (

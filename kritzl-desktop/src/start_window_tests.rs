@@ -491,6 +491,8 @@ fn simplified_interface_opens_the_side_tabs_with_the_navigation_button() {
     b.app.open_wait(&b.data.join("simp.kritzel"));
     b.settle();
     b.rest();
+    // Nothing to undo yet: the buttons are muted, not missing.
+    assert!(b.find("Rückgängig").is_some() && b.find("Wiederholen").is_some());
     // The side tabs start open and the header has the button to hide and open them again.
     assert!(b.app.navigation.is_expanded());
     assert!(

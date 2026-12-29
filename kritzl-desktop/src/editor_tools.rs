@@ -741,7 +741,7 @@ impl Editor {
         };
         let pos = egui::pos2(
             (rect.right() - w - 14.0).max(rect.left() + 8.0),
-            rect.top() + 12.0,
+            rect.top() + self.inset_top + 12.0,
         );
         let mut toggle = false;
         let mut stop = false;

@@ -379,7 +379,7 @@ impl Editor {
         let area = egui::Area::new(ui.scope_id().with("frame_panel"))
             .order(egui::Order::Foreground)
             .pivot(Align2::CENTER_TOP)
-            .fixed_pos(pos2(canvas.center().x, canvas.top() + 10.0))
+            .fixed_pos(pos2(canvas.center().x, canvas.top() + self.inset_top + 10.0))
             .constrain(true)
             .show(ui.ctx(), |ui| {
                 super::pointer::menu_frame(ui, th)
