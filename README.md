@@ -18,7 +18,7 @@
 ![Browser](https://img.shields.io/badge/Browser-WebAssembly-6A2FD0?logo=webassembly&logoColor=white)
 ![English and German](https://img.shields.io/badge/UI-English%20%C2%B7%20Deutsch-555)
 
-<img src="docs/media/hero.gif" width="860" alt="A tour through Kritzl: writing on a PDF problem set, a mind map on an endless canvas, an Excel table with a live chart, math that tidies itself up, then all four side by side">
+<img src="docs/media/hero.gif" width="860" alt="A tour through Kritzl: a drawn sine with its formula and integrals, note sheets beside the pages of a PDF, the four layouts, a second document alongside, a mind map on an endless canvas, Excel and CSV tables with live charts, then all of it at a glance">
 
 </div>
 

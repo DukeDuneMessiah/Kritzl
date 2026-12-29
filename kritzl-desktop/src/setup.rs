@@ -255,14 +255,19 @@ mod tests {
 
     #[test]
     fn setup_draft_does_not_modify_preferences_before_confirmation() {
-        let settings = Settings::default();
+        let settings = Settings {
+            simplified_ui: true,
+            ..Default::default()
+        };
         let original = settings.clone();
         let mut setup = Setup::new(&settings);
+        assert!(!setup.draft.simplified_ui, "quick setup leaves Simplified");
         setup.profile = Profile::TopToolRow;
         setup.profile.apply(&mut setup.draft);
         assert_eq!(settings, original);
         assert!(setup.draft.goodnotes_style);
         assert!(!setup.draft.one_note_layout);
+        assert!(!setup.draft.simplified_ui);
     }
 
     #[test]

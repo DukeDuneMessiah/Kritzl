@@ -104,8 +104,12 @@ pub struct OneDrive {
     nc_root: String,
     /// Nextcloud sign-in only for Nextcloud storage locations (the Kritzl folder does not sync with it).
     nc_ablage: Option<nch::Account>,
-    /// "Fächer und Ablagen" (subjects and storage locations) shows its sign-in page for a Nextcloud storage location.
-    for_ablage: bool,
+    /// The same for subjects directly in OneDrive.
+    od_ablage: Option<host::Tokens>,
+    /// "Fächer und Ablagen" (subjects and storage locations) shows its sign-in page for a subject in this cloud.
+    for_ablage: Option<Provider>,
+    /// Some subject lives directly in OneDrive: signing the Kritzl folder out keeps the sign-in for it.
+    od_subjects: bool,
 }
 
 /// Text of a dialog.
@@ -191,6 +195,22 @@ impl OneDrive {
         }
     }
 
+    /// Sign-in for subjects directly in this cloud: the Kritzl folder's one or a separate one only for them.
+    pub fn subject_account(&mut self, provider: Provider) -> Option<host::Account> {
+        self.ensure_loaded();
+        match (provider, &self.account) {
+            (Provider::Nextcloud, _) => self.nextcloud_account().map(host::Account::Nextcloud),
+            (Provider::OneDrive, Some(account @ host::Account::OneDrive(_))) => {
+                Some(account.clone())
+            }
+            (Provider::OneDrive, _) => self.od_ablage.clone().map(host::Account::OneDrive),
+        }
+    }
+
+    pub fn set_onedrive_subjects(&mut self, some: bool) {
+        self.od_subjects = some;
+    }
+
     /// As on a new device: never reads a stored account.
     #[cfg(test)]
     pub(crate) fn no_account_for_test(&mut self) {
@@ -222,6 +242,9 @@ impl OneDrive {
             self.loaded = true;
             self.account = host::load_account();
             self.nc_ablage = crate::nextcloud_host::load_account().filter(|a| !a.data_sync);
+            if !matches!(self.account, Some(host::Account::OneDrive(_))) {
+                self.od_ablage = host::load_tokens().filter(|t| !t.data_sync);
+            }
             // Without an account: Nextcloud first, it needs nothing but its address.
             self.choice = Provider::Nextcloud;
             if let Some(account) = &self.account {
@@ -476,7 +499,9 @@ impl OneDrive {
         match result {
             // Signed in only for Nextcloud storage locations: the Kritzl folder keeps syncing as before (or not at
             // all).
-            Ok(host::Account::Nextcloud(mut account)) if self.for_ablage => {
+            Ok(host::Account::Nextcloud(mut account))
+                if self.for_ablage == Some(Provider::Nextcloud) =>
+            {
                 account.data_sync = false;
                 let label = account.label();
                 self.message = match crate::nextcloud_host::save_account(&account) {
@@ -487,7 +512,23 @@ impl OneDrive {
                     }
                 };
                 self.nc_ablage = Some(account);
-                self.for_ablage = false;
+                self.for_ablage = None;
+            }
+            Ok(host::Account::OneDrive(mut tokens))
+                if self.for_ablage == Some(Provider::OneDrive) =>
+            {
+                tokens.data_sync = false;
+                self.message = match host::save_tokens(&tokens) {
+                    Ok(()) => String::new(),
+                    Err(error) => {
+                        format!(
+                            "Angemeldet als {}, aber nicht gespeichert: {error}",
+                            tokens.account
+                        )
+                    }
+                };
+                self.od_ablage = Some(tokens);
+                self.for_ablage = None;
             }
             Ok(account) => {
                 let label = account.label();
@@ -502,8 +543,10 @@ impl OneDrive {
                 if matches!(account, host::Account::Nextcloud(_)) {
                     // The same sign-in now applies to the Kritzl folder and storage locations.
                     self.nc_ablage = None;
+                } else {
+                    self.od_ablage = None;
                 }
-                self.for_ablage = false;
+                self.for_ablage = None;
                 self.account = Some(account);
                 self.last_sync = host::load_last_sync();
                 self.reload_sync();
@@ -715,25 +758,13 @@ impl OneDrive {
         let width = ui.available_width();
         match provider {
             Provider::OneDrive => {
-                crate::widgets::group_label(ui, th, "Anwendungs-ID (Client-ID)");
-                let field = crate::widgets::text_field(
-                    ui,
-                    th,
-                    &mut self.client_edit,
-                    "z. B. 1a2b3c4d-…",
-                    width,
-                );
-                hint(
-                    ui,
-                    th,
-                    "Microsoft verlangt für den Zugriff eine eigene Anwendungs-ID. Du legst sie einmal kostenlos im Azure-Portal unter „App-Registrierungen“ an und trägst sie auf jedem Gerät ein.",
-                );
+                let enter = self.client_field(ui, th);
                 hint(
                     ui,
                     th,
                     "Danach öffnet sich die Anmeldung bei Microsoft. Hefte aus dem Ordner „Kritzel“ in deinem OneDrive erscheinen dann hier.",
                 );
-                entered(ui, &field)
+                enter
             }
             Provider::Nextcloud => {
                 let mut enter = self.server_field(ui, th);
@@ -761,6 +792,32 @@ impl OneDrive {
                 enter
             }
         }
+    }
+
+    /// Application ID for OneDrive. True when Enter was pressed in it.
+    fn client_field(&mut self, ui: &mut egui::Ui, th: &Theme) -> bool {
+        crate::widgets::group_label(ui, th, "Anwendungs-ID (Client-ID)");
+        let width = ui.available_width();
+        let field =
+            crate::widgets::text_field(ui, th, &mut self.client_edit, "z. B. 1a2b3c4d-…", width);
+        hint(
+            ui,
+            th,
+            "Microsoft verlangt für den Zugriff eine eigene Anwendungs-ID. Du legst sie einmal kostenlos im Azure-Portal unter „App-Registrierungen“ an und trägst sie auf jedem Gerät ein.",
+        );
+        entered(ui, &field)
+    }
+
+    /// Starts the sign-in with the entered application ID and keeps it in `client_id`.
+    fn sign_in_onedrive(&mut self, ctx: &egui::Context, client_id: &mut String) {
+        if self.client_edit.trim().is_empty() {
+            self.message = "Bitte zuerst die Anwendungs-ID eintragen.".into();
+            return;
+        }
+        self.client_edit = self.client_edit.trim().to_owned();
+        client_id.clone_from(&self.client_edit);
+        let id = client_id.clone();
+        self.start_onedrive_login(ctx, &id);
     }
 
     /// Address of the Nextcloud, with a warning for an unencrypted one. True when Enter was pressed in it.
@@ -798,20 +855,44 @@ impl OneDrive {
         }
     }
 
-    /// Nextcloud sign-in as a page of "Fächer und Ablagen" (user report 2026-12-23: a second, different window opened
-    /// for it). True when the user wants back to the subjects; once signed in, [`Self::nextcloud_account`] has the
-    /// account.
+    /// Sign-in as a page of "Fächer und Ablagen" (user report 2026-12-23: a second, different window opened for it).
+    /// True when the user wants back to the subjects; once signed in, [`Self::subject_account`] has the account.
+    /// `client_id`: application ID for OneDrive from the settings, changed when the user enters another one.
     pub fn ablage_sign_in_ui(
         &mut self,
         ui: &mut egui::Ui,
         ctx: &egui::Context,
         th: &Theme,
         icons: &mut crate::icons::Icons,
+        client_id: &mut String,
     ) -> bool {
         use crate::widgets::Kind::{Primary, Secondary};
         let mut back = false;
         if self.login.is_some() {
             self.login_ui(ui, ctx, th, icons);
+        } else if self.for_ablage == Some(Provider::OneDrive) {
+            if !self.client_loaded {
+                self.client_edit.clone_from(client_id);
+                self.client_loaded = true;
+            }
+            let enter = self.client_field(ui, th);
+            hint(
+                ui,
+                th,
+                "Danach zeigt Kritzl einen Code für die Anmeldung bei Microsoft. Abgeglichen wird nur der Ordner, den du dann wählst.",
+            );
+            ui.add_space(6.0);
+            let hit = crate::widgets::dialog_buttons(
+                ui,
+                th,
+                icons,
+                &[("Zurück", Secondary), ("Anmelden", Primary)],
+            );
+            if hit == Some(0) {
+                back = true;
+            } else if hit == Some(1) || enter {
+                self.sign_in_onedrive(ctx, client_id);
+            }
         } else {
             let enter = self.server_field(ui, th);
             hint(
@@ -836,18 +917,20 @@ impl OneDrive {
         back
     }
 
-    /// The next Nextcloud sign-in is only for storage locations: the Kritzl folder keeps syncing as before.
-    pub fn begin_ablage_sign_in(&mut self) {
+    /// The next sign-in is only for subjects in this cloud: the Kritzl folder keeps syncing as before.
+    pub fn begin_ablage_sign_in(&mut self, provider: Provider) {
         self.ensure_loaded();
-        self.for_ablage = true;
+        self.for_ablage = Some(provider);
+        self.client_loaded = false;
         self.message.clear();
     }
 
     /// The subjects dialog left its sign-in page: a sign-in still waiting for the browser ends with it.
     pub fn end_ablage_sign_in(&mut self) {
-        if !std::mem::take(&mut self.for_ablage) {
+        if self.for_ablage.take().is_none() {
             return;
         }
+        self.client_loaded = false;
         if let Some(login) = self.login.take() {
             login.cancel.store(true, Ordering::Relaxed);
         }
@@ -1083,6 +1166,42 @@ impl OneDrive {
                         }
                         _ => {}
                     }
+                } else if self.account.is_none()
+                    && let Some(tokens) = self.od_ablage.clone()
+                {
+                    status(
+                        ui,
+                        true,
+                        "Angemeldet bei OneDrive",
+                        &[
+                            tokens.account.clone(),
+                            crate::i18n::t("Gilt für Fächer direkt in OneDrive. Der Kritzl-Ordner gleicht damit noch nicht ab.").to_string(),
+                        ],
+                    );
+                    match crate::widgets::dialog_buttons(
+                        ui,
+                        th,
+                        icons,
+                        &[
+                            ("Ganz abmelden", Secondary),
+                            ("Schliessen", Secondary),
+                            ("Kritzl-Ordner auch abgleichen", Primary),
+                        ],
+                    ) {
+                        Some(0) => {
+                            self.od_ablage = None;
+                            host::forget_tokens();
+                            self.message = "Bei OneDrive abgemeldet.".into();
+                        }
+                        Some(1) => close = true,
+                        Some(2) => {
+                            self.finish_login(Ok(host::Account::OneDrive(host::Tokens {
+                                data_sync: true,
+                                ..tokens
+                            })));
+                        }
+                        _ => {}
+                    }
                 } else if self.account.is_none() {
                     if !self.client_loaded {
                         self.client_edit.clone_from(client_id);
@@ -1130,17 +1249,10 @@ impl OneDrive {
                     } else if hit == Some(1) || enter {
                         match self.choice {
                             Provider::Nextcloud => self.start_nextcloud_login(ctx),
-                            Provider::OneDrive if self.client_edit.trim().is_empty() => {
-                                self.message = "Bitte zuerst die Anwendungs-ID eintragen.".into();
-                            }
                             Provider::OneDrive => {
-                                self.client_edit = self.client_edit.trim().to_owned();
-                                if self.client_edit != client_id.as_str() {
-                                    client_id.clone_from(&self.client_edit);
-                                    updates.save_client_id = true;
-                                }
-                                let id = client_id.clone();
-                                self.start_onedrive_login(ctx, &id);
+                                let before = client_id.clone();
+                                self.sign_in_onedrive(ctx, client_id);
+                                updates.save_client_id |= *client_id != before;
                             }
                         }
                     }
@@ -1197,6 +1309,13 @@ impl OneDrive {
                                     let _ = nch::save_account(&nc_account);
                                     self.nc_ablage = Some(nc_account);
                                     self.message = "Der Kritzl-Ordner gleicht nicht mehr mit der Nextcloud ab. Die Anmeldung bleibt für Nextcloud-Ablagen; ganz abmelden hier unter Nextcloud.".into();
+                                }
+                                // The same with subjects directly in OneDrive.
+                                host::Account::OneDrive(mut tokens) if self.od_subjects => {
+                                    tokens.data_sync = false;
+                                    let _ = host::save_tokens(&tokens);
+                                    self.od_ablage = Some(tokens);
+                                    self.message = "Der Kritzl-Ordner gleicht nicht mehr mit OneDrive ab. Die Anmeldung bleibt für Fächer direkt in OneDrive.".into();
                                 }
                                 host::Account::OneDrive(_) => {
                                     host::forget_account(&account);

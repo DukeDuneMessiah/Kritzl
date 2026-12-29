@@ -13,6 +13,9 @@ impl Profile {
     pub fn apply(self, settings: &mut Settings) {
         let ribbon = self == Self::OneNote;
         settings.one_note_layout = ribbon;
+        // Both profiles choose a layout of their own: the simplified layout is off until selected again in the
+        // layout settings.
+        settings.simplified_ui = false;
         settings.show_notebook_navigation = ribbon;
         settings.navigation_pages = true;
         settings.goodnotes_style = !ribbon;
@@ -75,16 +78,22 @@ mod tests {
         settings
             .extra
             .insert("futureOption".into(), serde_json::json!({"keep": true}));
+        settings.simplified_ui = true;
         Profile::OneNote.apply(&mut settings);
         assert!(
             settings.one_note_layout
+                && !settings.simplified_ui
                 && settings.show_notebook_navigation
                 && settings.new_notes_endless
         );
         assert_eq!(settings.endless_canvas_mode, CanvasMode::OneNote);
+        settings.simplified_ui = true;
         Profile::TopToolRow.apply(&mut settings);
         assert!(
-            !settings.one_note_layout && settings.goodnotes_style && !settings.new_notes_endless
+            !settings.one_note_layout
+                && !settings.simplified_ui
+                && settings.goodnotes_style
+                && !settings.new_notes_endless
         );
         assert_eq!(settings.page_view, "scroll");
         assert_eq!(settings.language, "en");

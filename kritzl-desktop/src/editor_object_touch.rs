@@ -809,6 +809,15 @@ impl Editor {
             return Some(target);
         }
         let multi = multi?;
+        // A second finger: the first one was the start of a pinch, not of moving the selection.
+        if self
+            .drag_sel
+            .as_ref()
+            .is_some_and(|drag| drag.source == Source::Touch)
+        {
+            self.drag_sel = None;
+            self.end_move_snap();
+        }
         if self.live.is_some() || self.lasso.is_some() || self.erasing || self.drag_sel.is_some() {
             return None;
         }

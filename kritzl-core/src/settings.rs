@@ -87,6 +87,9 @@ pub struct Settings {
     pub endless_canvas_mode: crate::endless::CanvasMode,
     #[serde(rename = "newNotesEndless")]
     pub new_notes_endless: bool,
+    /// New paper notebooks take size and template of the last one ([`crate::notebook_new::last_paper`]).
+    #[serde(rename = "newNotesLikeLast")]
+    pub new_notes_like_last: bool,
     #[serde(rename = "stylusOnly")]
     pub stylus_only: bool,
     /// Selection bar (copy, delete …) like the legacy Android app at the top center of the surface (`true`, default)
@@ -122,8 +125,7 @@ pub struct Settings {
     /// (touching is enough). See [`crate::selection::LassoMode`].
     #[serde(rename = "lassoMode")]
     pub lasso_mode: String,
-    /// Pen prediction (drawn piece ahead of the real tip). Off by default for new installations (`None` = off;
-    /// existing desktop configs without this key keep it on via `Config::from_json`). See [`Settings::prediction_ms`].
+    /// Pen prediction (drawn piece ahead of the real tip). Off unless the user switches it on (`None` = off). See [`Settings::prediction_ms`].
     #[serde(rename = "penPrediction", skip_serializing_if = "Option::is_none")]
     pub pen_prediction: Option<bool>,
     /// Highest prediction time in milliseconds (10–80), default 60.
@@ -420,6 +422,13 @@ pub struct Settings {
     /// installations; saved configs keep their stored `oneNoteLayout` value.
     #[serde(rename = "oneNoteLayout")]
     pub one_note_layout: bool,
+    /// Simplified layout (tile under Settings › Darstellung › Anordnung, based on the Ribbon view): reduced header
+    /// with a compact floating tool bar. Off by default; stored separately from the Ribbon view's own options.
+    #[serde(rename = "simplifiedUi")]
+    pub simplified_ui: bool,
+    /// Number of pens in the compact tool bar of the simplified layout (clamped to 1..=6, default 4).
+    #[serde(rename = "simplifiedPens")]
+    pub simplified_pen_count: u8,
     #[serde(rename = "showNotebookNavigation")]
     pub show_notebook_navigation: bool,
     /// The list of pages beside the sections of the navigation.
@@ -624,6 +633,7 @@ impl Default for Settings {
             page_view: "flip".into(),
             endless_canvas_mode: Default::default(),
             new_notes_endless: false,
+            new_notes_like_last: false,
             pen_prediction: None,
             pen_prediction_ms: 60,
             present_mode: String::new(),
@@ -732,6 +742,8 @@ impl Default for Settings {
             ui_theme: "atelier".into(),
             // The Ribbon view is the default for new installations.
             one_note_layout: true,
+            simplified_ui: false,
+            simplified_pen_count: 4,
             show_notebook_navigation: false,
             navigation_pages: true,
             navigation_sections_width: 0.0,
@@ -868,12 +880,18 @@ impl Settings {
         self.last_eraser_pixel = mode != EraserMode::Stroke;
     }
 
+    /// Whether the Ribbon-based layout uses the section tree and page list instead of notebook tabs. The simplified
+    /// layout has no notebook tabs, so it always uses the side navigation (the header button shows and hides it).
+    pub fn notebook_navigation(&self) -> bool {
+        self.one_note_layout && (self.show_notebook_navigation || self.simplified_ui)
+    }
+
     /// Whether the library lists the notebooks in rows instead of cards with a preview ([`Self::library_layout`]).
     pub fn library_list(&self) -> bool {
         match self.library_layout.as_str() {
             "list" => true,
             "cards" => false,
-            _ => self.one_note_layout && self.show_notebook_navigation,
+            _ => self.notebook_navigation(),
         }
     }
 
@@ -941,6 +959,11 @@ impl Settings {
             "Die Einstellungsdatei passt nicht zu dieser Kritzl-Version.".to_string()
         })?;
         Ok(taken)
+    }
+
+    /// Pens shown in the compact tool bar of the simplified layout (clamped to 1..=6).
+    pub fn simplified_pens(&self) -> usize {
+        self.simplified_pen_count.clamp(1, 6) as usize
     }
 
     /// Whether the own header bar (`toolbarMore`, `toolbarOrder`) applies; see `custom_header_bar`.

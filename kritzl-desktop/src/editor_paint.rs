@@ -1515,12 +1515,13 @@ impl Editor {
         let below = r.bottom() + 16.0;
         // Not under the tool row or the side panels that float over the page.
         let rect = self.free_canvas(rect, size);
-        let top = if above >= rect.top() + 8.0 {
+        let highest = rect.top() + self.inset_top + 8.0;
+        let top = if above >= highest {
             above
         } else if below + size.y <= rect.bottom() - 8.0 {
             below
         } else {
-            rect.top() + 8.0
+            highest
         };
         let (left, top) = if self.selection_bar_top {
             // Like Android: always at the top center of the canvas.

@@ -357,19 +357,20 @@ impl Rec {
         name
     }
 
-    /// The pictures (up to four, 16:9) side by side in two rows as one more frame, shown for `seconds`.
+    /// The pictures (16:9, as many rows as columns: 4 or 9) side by side as one more frame, shown for `seconds`.
     pub(super) fn collage(&mut self, names: &[String], seconds: f32) {
         let (w, h) = ((self.w * PPP) as u32, (self.h * PPP) as u32);
+        let columns = if names.len() > 4 { 3 } else { 2 };
         let gap = 14;
-        let th = (h - 3 * gap) / 2;
+        let th = (h - (columns + 1) * gap) / columns;
         let tw = th * 16 / 9;
-        let left = (w - 2 * tw - gap) / 2;
+        let left = (w - columns * tw - (columns - 1) * gap) / 2;
         let mut out = image::RgbaImage::from_pixel(w, h, image::Rgba([14, 15, 18, 255]));
-        for (i, name) in names.iter().take(4).enumerate() {
+        for (i, name) in names.iter().take((columns * columns) as usize).enumerate() {
             let picture = image::open(self.dir.join(name)).unwrap().to_rgba8();
             let small =
-                image::imageops::resize(&picture, tw, th, image::imageops::FilterType::Triangle);
-            let (col, row) = (i as u32 % 2, i as u32 / 2);
+                image::imageops::resize(&picture, tw, th, image::imageops::FilterType::CatmullRom);
+            let (col, row) = (i as u32 % columns, i as u32 / columns);
             let (x, y) = (left + col * (tw + gap), gap + row * (th + gap));
             image::imageops::overlay(&mut out, &small, i64::from(x), i64::from(y));
         }
@@ -379,6 +380,18 @@ impl Rec {
         self.list
             .push((name.clone(), (seconds * 100.0).round() as u32));
         self.last = Some(name);
+    }
+
+    /// Puts a recorded picture in front of everything: it is what people see before the animation runs.
+    pub(super) fn poster(&mut self, name: &str, seconds: f32) {
+        let recorded = std::mem::take(&mut self.list);
+        self.last = recorded.first().map(|(n, _)| n.clone());
+        self.list.extend(recorded.first().cloned());
+        self.crossfade(name, 6);
+        self.list.extend(recorded.into_iter().skip(1));
+        self.list
+            .insert(0, (name.to_owned(), (seconds * 100.0).round() as u32));
+        self.last = self.list.last().map(|(n, _)| n.clone());
     }
 
     /// Name of the last recorded picture.
@@ -551,6 +564,206 @@ pub(super) struct Study {
 
 const BLUE: u32 = 0xff1565c0;
 const RED: u32 = 0xffd32f2f;
+
+/// A made-up lecture handout with colored figures, written as plain PDF: superposition, a prism, two slits.
+fn lecture_pdf() -> Vec<u8> {
+    use std::fmt::Write as _;
+    /// Content of one page; y runs down from the top edge.
+    #[derive(Default)]
+    struct Sheet(String);
+    impl Sheet {
+        fn color(&mut self, rgb: u32, op: &str) {
+            let c = |shift: u32| f64::from(rgb >> shift & 255) / 255.0;
+            writeln!(self.0, "{:.3} {:.3} {:.3} {op}", c(16), c(8), c(0)).unwrap();
+        }
+        fn text(&mut self, bold: bool, size: f64, x: f64, y: f64, rgb: u32, text: &str) {
+            self.color(rgb, "rg");
+            let (font, y) = (if bold { "B" } else { "R" }, 560.0 - y);
+            let text = text.replace('(', "\\(").replace(')', "\\)");
+            writeln!(self.0, "BT /{font} {size} Tf {x} {y} Td ({text}) Tj ET").unwrap();
+        }
+        fn path(&mut self, points: &[(f64, f64)], op: &str) {
+            for (i, (x, y)) in points.iter().enumerate() {
+                let step = if i == 0 { "m" } else { "l" };
+                writeln!(self.0, "{x:.2} {:.2} {step}", 560.0 - y).unwrap();
+            }
+            writeln!(self.0, "{op}").unwrap();
+        }
+        fn fill(&mut self, points: &[(f64, f64)], rgb: u32) {
+            self.color(rgb, "rg");
+            self.path(points, "h f");
+        }
+        fn line(&mut self, points: &[(f64, f64)], rgb: u32, width: f64) {
+            self.color(rgb, "RG");
+            writeln!(self.0, "1 J 1 j {width} w").unwrap();
+            self.path(points, "S");
+        }
+        fn panel(&mut self, top: f64, bottom: f64, rgb: u32) {
+            let (l, r, round) = (56.0, 539.0, 14.0);
+            let mut edge = Vec::new();
+            for (x, y, from) in [
+                (r - round, top + round, 270.0_f64),
+                (r - round, bottom - round, 0.0),
+                (l + round, bottom - round, 90.0),
+                (l + round, top + round, 180.0),
+            ] {
+                for i in 0..=8 {
+                    let a = (from + f64::from(i) * 11.25).to_radians();
+                    edge.push((x + round * a.cos(), y + round * a.sin()));
+                }
+            }
+            self.fill(&edge, rgb);
+        }
+        fn head(&mut self, title: &str, lines: [&str; 2]) {
+            self.fill(
+                &[(0.0, 0.0), (595.0, 0.0), (595.0, 8.0), (0.0, 8.0)],
+                0x5B6CFF,
+            );
+            self.text(true, 10.0, 56.0, 62.0, 0x5B6CFF, "WAVES AND LIGHT");
+            self.text(true, 34.0, 56.0, 106.0, 0x14161C, title);
+            for (i, line) in lines.iter().enumerate() {
+                let y = 142.0 + 20.0 * i as f64;
+                self.text(false, 13.0, 56.0, y, 0x5A6070, line);
+            }
+        }
+    }
+    let wave = |phase: f64, height: f64, middle: f64| -> Vec<(f64, f64)> {
+        (0..=220)
+            .map(|i| f64::from(i) / 220.0)
+            .map(|t| {
+                let turn = t * 3.0 * std::f64::consts::TAU + phase;
+                (80.0 + t * 435.0, middle - height * turn.sin())
+            })
+            .collect()
+    };
+    let mut first = Sheet::default();
+    first.head(
+        "Superposition",
+        [
+            "Two waves meet, and for a moment they are one.",
+            "Nothing is lost: afterwards each goes on as before.",
+        ],
+    );
+    first.text(
+        true,
+        14.0,
+        56.0,
+        196.0,
+        0x14161C,
+        "Where waves meet, their heights add up.",
+    );
+    first.panel(222.0, 520.0, 0xF1F3FB);
+    first.line(&wave(0.0, 26.0, 282.0), 0x3D7BFF, 3.0);
+    first.line(&wave(0.9, 26.0, 354.0), 0xFF6B6B, 3.0);
+    // Sum of two sines with the same height: twice the cosine of half the shift.
+    first.line(&wave(0.45, 52.0 * 0.45_f64.cos(), 450.0), 0x8A4DFF, 4.5);
+    first.text(true, 12.0, 80.0, 246.0, 0x3D7BFF, "f1");
+    first.text(true, 12.0, 80.0, 322.0, 0xFF6B6B, "f2");
+    first.text(true, 12.0, 80.0, 394.0, 0x8A4DFF, "f1 + f2");
+    let mut prism = Sheet::default();
+    prism.head(
+        "Refraction",
+        [
+            "Glass slows light down, blue a little more than red.",
+            "That is all it takes to turn white into a rainbow.",
+        ],
+    );
+    prism.panel(190.0, 520.0, 0x12141C);
+    let rainbow = [
+        0xFF4D4D, 0xFF9F40, 0xFFE14D, 0x4DDB7A, 0x40C4FF, 0x4D6BFF, 0xA64DFF,
+    ];
+    for (i, rgb) in rainbow.into_iter().enumerate() {
+        let (inner, outer) = (
+            |k: usize| 332.0 + 4.0 * k as f64,
+            |k: usize| 318.0 + 22.0 * k as f64,
+        );
+        prism.fill(
+            &[
+                (331.0 + 2.0 * i as f64, inner(i)),
+                (539.0, outer(i)),
+                (539.0, outer(i + 1)),
+                (333.0 + 2.0 * i as f64, inner(i + 1)),
+            ],
+            rgb,
+        );
+    }
+    prism.fill(&[(258.0, 345.0), (331.0, 332.0), (345.0, 360.0)], 0x3A4052);
+    prism.line(&[(56.0, 400.0), (258.0, 345.0)], 0xFFFFFF, 4.0);
+    prism.line(
+        &[
+            (295.0, 262.0),
+            (210.0, 430.0),
+            (380.0, 430.0),
+            (295.0, 262.0),
+        ],
+        0xC9D2E8,
+        3.0,
+    );
+    let mut slits = Sheet::default();
+    slits.head(
+        "Interference",
+        [
+            "Two slits, one light: bright where the waves agree,",
+            "dark where they cancel each other out.",
+        ],
+    );
+    slits.panel(190.0, 520.0, 0x12141C);
+    for (y, rgb) in [(320.0, 0x40C4FF), (390.0, 0xFF6BB5)] {
+        for ring in 1..=9 {
+            let radius = 18.0 * f64::from(ring);
+            let arc: Vec<(f64, f64)> = (0..=48)
+                .map(|i| (f64::from(i) * 3.0 - 72.0).to_radians())
+                .map(|a| (170.0 + radius * a.cos(), y + radius * a.sin()))
+                .filter(|&(_, y)| (200.0..510.0).contains(&y))
+                .collect();
+            slits.line(&arc, rgb, 1.8);
+        }
+    }
+    slits.line(&[(170.0, 205.0), (170.0, 505.0)], 0xC9D2E8, 5.0);
+    for i in 0..150 {
+        let y = 206.0 + 2.0 * f64::from(i);
+        let bright = ((y - 355.0) / 22.0).cos().powi(2) * (-((y - 355.0) / 110.0).powi(2)).exp();
+        let level = |c: f64| (18.0 + bright * (c - 18.0)) as u32;
+        let rgb = level(190.0) << 16 | level(170.0) << 8 | level(255.0);
+        slits.fill(
+            &[(420.0, y), (500.0, y), (500.0, y + 2.2), (420.0, y + 2.2)],
+            rgb,
+        );
+    }
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count 3 >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".into(),
+    ];
+    for (i, Sheet(content)) in [first, prism, slits].into_iter().enumerate() {
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 560] /Contents {} 0 R /Resources << /Font << /R 3 0 R /B 4 0 R >> >> >>",
+            6 + 2 * i
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+    }
+    let mut out = String::from("%PDF-1.4\n");
+    let mut places = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        places.push(out.len());
+        write!(out, "{} 0 obj\n{object}\nendobj\n", i + 1).unwrap();
+    }
+    let (table, count) = (out.len(), objects.len() + 1);
+    write!(out, "xref\n0 {count}\n0000000000 65535 f \n").unwrap();
+    for place in places {
+        writeln!(out, "{place:010} 00000 n ").unwrap();
+    }
+    write!(
+        out,
+        "trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n"
+    )
+    .unwrap();
+    out.into_bytes()
+}
 
 /// The solution of task a) as finished notes on the exercise sheet (highlighter, blue ink, red check).
 fn analysis_notes() -> Vec<Element> {
@@ -727,97 +940,225 @@ pub(super) fn study_notebooks(root: &std::path::Path, notes: bool) -> Study {
 mod tests {
     use super::*;
 
-    /// Writing on the exercise sheet in the OneNote view, dark.
+    #[test]
+    fn the_lecture_of_the_tour_is_a_readable_pdf() {
+        let file = kritzl_core::assets::pdf_notebook("l".into(), "L".into(), 0, lecture_pdf());
+        assert_eq!(file.unwrap().meta.pages.len(), 3);
+        if let Ok(out) = std::env::var("LECTURE_OUT") {
+            std::fs::write(out, lecture_pdf()).unwrap();
+        }
+    }
+
+    /// The tour at the top of the README: a drawn sine first, then notes beside a lecture PDF, the main features, the
+    /// four layouts, and all of it on one picture at the end.
     #[test]
     #[ignore = "Fensterlose GPU-Aufnahme für das README"]
     fn readme_media_hero() {
         let root = study_folder("hero");
         let study = study_notebooks(&root, false);
         let (lab, xlsx_path, bytes) = lab_notebook(&root);
-        let mut rec = Rec::new("hero", app_for(&root, true));
-        // 1. Write on the PDF: highlight the task, the solution of a) in blue, checked in red.
-        rec.app.open_wait(&study.analysis);
+        let signals = canvas(&root, "signals", "Signals", Some(DARK));
+        let notes = canvas(&root, "notes", "Optics", Some(DARK));
+        let lecture = lecture_notebook(&root);
+        let mut rec = Rec::new(
+            "hero",
+            app_with(&root, true, |s| s.page_view = "scroll".into()),
+        );
+        // Only the content counts here: no zoom and page pills, the caption at the lower edge.
+        rec.low = true;
+        crate::editor::zoom::HIDDEN.set(true);
+        // 1. A drawn curve gets its formula, hatched areas their integrals.
+        rec.app.open_wait(&signals);
+        rec.ed().show_pages = false;
+        rec.settle(8);
+        rec.caption = Some("Draw a curve, get its formula and integrals".into());
+        let finished = super::charts::areas(&mut rec, 0xff64b5f6, |rec| rec.hold(0.4));
+        rec.hold(0.8);
+        rec.poster(&finished, 1.6);
+        let mut before = rec.last_name();
+        let mut tiles = vec![rec.snapshot()];
+        // 2. A lecture as PDF: mark a line, add a note sheet beside the page and write on it.
+        rec.app.open_wait(&lecture);
         rec.ed().show_pages = false;
         rec.settle(12);
-        rec.caption = Some("Write right on your PDFs …".into());
-        rec.hold(1.0);
+        rec.caption = Some("Write right on your PDFs".into());
+        rec.hold(0.6);
+        rec.crossfade(&before, 5);
         let marker = preset(rec.ed(), "HIGHLIGHTER", 0xffffe600);
         rec.ed().apply_preset(marker);
-        rec.stroke(
-            &[
-                (54.0, 136.0),
-                (150.0, 135.0),
-                (250.0, 136.5),
-                (318.0, 136.0),
-            ],
-            2,
-            0.6,
-        );
-        let blue = preset(rec.ed(), "FOUNTAIN", 0xff1565c0);
-        rec.ed().apply_preset(blue);
-        for stroke in script("f'(x) = 2x · sin(x) + x² · cos(x)", 96.0, 214.0, 15.0) {
-            rec.stroke(&stroke, 16, 0.6);
+        rec.stroke(&along(&[(56.0, 191.0), (330.0, 191.0)], 8), 2, 0.6);
+        rec.hold(0.6);
+        before = rec.last_name();
+        rec.ed().add_comment_page(None);
+        rec.settle(6);
+        rec.ed().pending_toast = None;
+        side_by_side(&mut rec);
+        rec.caption = Some("Add a note sheet right beside the page".into());
+        rec.hold(0.5);
+        rec.crossfade(&before, 6);
+        let blue = preset(rec.ed(), "FOUNTAIN", BLUE);
+        rec.ed().apply_preset(blue.clone());
+        for (line, base) in [
+            ("f1 = sin(x)", 130.0),
+            ("f2 = sin(x + 1)", 195.0),
+            ("→ f = f1 + f2", 280.0),
+        ] {
+            for stroke in script(line, 70.0, base, 38.0) {
+                rec.stroke(&stroke, 24, 0.6);
+            }
         }
-        for stroke in script("= x · (2 sin(x) + x cos(x))", 140.0, 244.0, 15.0) {
-            rec.stroke(&stroke, 16, 0.6);
-        }
-        let red = preset(rec.ed(), "FOUNTAIN", 0xffd32f2f);
+        let red = preset(rec.ed(), "FOUNTAIN", RED);
         rec.ed().apply_preset(red);
-        for stroke in script("✓", 330.0, 246.0, 18.0) {
-            rec.stroke(&stroke, 5, 0.7);
+        rec.stroke(&along(&[(116.0, 298.0), (352.0, 294.0)], 12), 4, 0.6);
+        rec.hold(0.7);
+        tiles.push(rec.snapshot());
+        // Down through the next pages, each with its own sheet.
+        rec.caption = Some("Scroll through the pages, notes stay beside them".into());
+        for _ in 0..2 {
+            for _ in 0..13 {
+                rec.ed().pan_view(vec2(0.0, -34.0));
+                rec.run(Vec::new(), Vec::new(), true);
+            }
+            rec.hold(0.7);
         }
-        rec.hold(1.0);
-        let pdf = rec.last_name();
-        let tiles = vec![rec.snapshot()];
-        // 2. Endless canvas: the mind map, zooming out.
+        rec.ed().pan_view(vec2(0.0, 442.0));
+        before = rec.last_name();
+        // 3. The four layouts, each on the same page.
+        let mut views = Vec::new();
+        for (classic, top_row, simplified, caption) in [
+            (false, false, false, "Four layouts: Ribbon …"),
+            (true, false, false, "… classic with floating bars …"),
+            (true, true, false, "… classic with the tools on top …"),
+            (false, false, true, "… and simplified"),
+        ] {
+            let from = rec.last_name();
+            let s = &mut rec.app.cfg.settings;
+            s.one_note_layout = !classic;
+            s.goodnotes_style = top_row;
+            s.simplified_ui = simplified;
+            rec.caption = Some(caption.into());
+            rec.settle(8);
+            rec.hold(1.2);
+            if !views.is_empty() {
+                rec.crossfade(&from, 5);
+            }
+            before = rec.last_name();
+            views.push(rec.snapshot());
+        }
+        rec.app.cfg.settings.simplified_ui = false;
+        // 4. The PDF as a second document beside an endless canvas.
+        rec.app.open_wait(&notes);
+        rec.ed().show_pages = false;
+        rec.settle(6);
+        let file = root.join("Waves and Light.pdf");
+        std::fs::write(&file, lecture_pdf()).unwrap();
+        rec.ed().open_split_pdf_direct(file, lecture_pdf()).unwrap();
+        let light = preset(rec.ed(), "FOUNTAIN", 0xffffd866);
+        rec.ed().apply_preset(light);
+        rec.caption = Some("Or open a second document beside your notes".into());
+        rec.settle(12);
+        super::charts::look_at(&mut rec, [30.0, 60.0, 400.0, 330.0]);
+        rec.hold(0.5);
+        rec.crossfade(&before, 5);
+        for stroke in script("n = c/v = 3/2", 60.0, 130.0, 26.0) {
+            rec.stroke(&stroke, 24, 0.6);
+        }
+        for _ in 0..18 {
+            let ed = rec.ed();
+            let right = ed.split.editor.as_deref_mut().expect("right document");
+            right.pan_view(vec2(0.0, -26.0));
+            rec.run(Vec::new(), Vec::new(), true);
+        }
+        rec.hold(0.8);
+        before = rec.last_name();
+        tiles.push(rec.snapshot());
+        // 5. Endless canvas: the mind map, zooming out.
         rec.app.open_wait(&study.ideen);
         rec.settle(10);
         rec.ed().offset += vec2(-140.0, -250.0);
         rec.settle(2);
-        rec.caption = Some("… plan the semester on an endless canvas …".into());
-        rec.hold(0.6);
-        rec.crossfade(&pdf, 6);
+        rec.caption = Some("Plan on an endless canvas".into());
+        rec.hold(0.4);
+        rec.crossfade(&before, 5);
         let middle = rec.ed().canvas_rect.expect("Zeichenfläche").center();
         for _ in 0..12 {
             rec.zoom_at(middle, 0.94);
         }
-        rec.hold(1.0);
-        let endless = rec.last_name();
-        let mut tiles = tiles;
+        rec.hold(0.8);
+        before = rec.last_name();
         tiles.push(rec.snapshot());
-        // 3. Excel table and chart: a value typed in, the chart grows.
+        // 6. Excel table and chart: a value typed in, the chart grows.
         rec.app.open_wait(&lab);
         rec.settle(6);
         let table = lab_table(&mut rec, xlsx_path, bytes);
-        rec.caption = Some("… keep Excel tables and charts in sync …".into());
-        rec.settle(8);
-        rec.hold(0.6);
-        rec.crossfade(&endless, 6);
+        lab_csv(&mut rec, &root);
+        rec.caption = Some("Excel and CSV files with live charts".into());
+        rec.settle(14);
+        rec.hold(0.4);
+        rec.crossfade(&before, 5);
         type_lab_value(&mut rec, &table);
-        rec.hold(1.0);
-        let charts = rec.last_name();
+        rec.hold(0.9);
+        before = rec.last_name();
         tiles.push(rec.snapshot());
-        // 4. Math that tidies itself up (the setting; the editor takes it from there each frame).
-        rec.app.cfg.settings.math_mode = true;
-        rec.app.open_wait(&study.physik);
-        rec.ed().show_pages = false;
-        rec.settle(10);
-        rec.ed().go(2);
-        let blue = preset(rec.ed(), "FOUNTAIN", 0xff1565c0);
-        rec.ed().apply_preset(blue);
-        rec.settle(4);
-        write_math_demo(&mut rec, false, 12, |rec| {
-            rec.caption = Some("… and math that tidies itself up".into());
-            rec.hold(0.4);
-            rec.crossfade(&charts, 6);
-        });
-        rec.hold(1.2);
-        let math = rec.last_name();
-        tiles.push(rec.snapshot());
-        // 5. Everything at a glance.
-        rec.collage(&tiles, 3.2);
-        rec.crossfade(&math, 8);
+        // 7. Everything at a glance: the four layouts and five features.
+        tiles.extend(views);
+        rec.collage(&tiles, 4.0);
+        rec.crossfade(&before, 6);
         rec.finish();
+        crate::editor::zoom::HIDDEN.set(false);
+    }
+
+    /// Slate paper, as in the mind map.
+    const DARK: u32 = 0x2B2F36;
+
+    /// Shows a page and its note sheet across the canvas.
+    fn side_by_side(rec: &mut Rec) {
+        super::charts::look_at(rec, [-20.0, 0.0, 1230.0, 520.0]);
+        rec.settle(6);
+    }
+
+    /// The lecture as a notebook; its second and third page already have a filled note sheet.
+    fn lecture_notebook(root: &std::path::Path) -> PathBuf {
+        let mut file = kritzl_core::assets::pdf_notebook(
+            "lecture".into(),
+            "Waves and Light".into(),
+            0,
+            lecture_pdf(),
+        )
+        .unwrap();
+        let sheets = [
+            ("n2", 1, ["n = c/v", "sin(a) = n · sin(r)"]),
+            ("n3", 3, ["d · sin(a) = m · l", "m = 0 / 1 / 2 / 3"]),
+        ];
+        for (id, page, lines) in sheets {
+            let sheet =
+                kritzl_core::page_template::paper_page(id, 595.0, 560.0, "BLANK", 0.0, None)
+                    .unwrap();
+            kritzl_core::page_attach::attach(&mut file, page, sheet).unwrap();
+            let notes = &mut file.pages.entry(id.into()).or_default().elements;
+            for (i, line) in lines.into_iter().enumerate() {
+                let base = 150.0 + 75.0 * i as f32;
+                notes.extend(ink(&format!("{id}{i}"), line, 60.0, base, 38.0, BLUE));
+            }
+            notes.extend(ink("ok", "✓", 460.0, 225.0, 44.0, RED));
+        }
+        save_notebook(&file, root, "lecture")
+    }
+
+    /// An empty squared sheet without edges, saved in the study folder.
+    fn canvas(root: &std::path::Path, id: &str, title: &str, paper: Option<u32>) -> PathBuf {
+        let meta: kritzl_core::DocMeta = serde_json::from_value(serde_json::json!({
+            "id": id, "title": title, "pages": [kritzl_core::endless::new_page("p0".into())]
+        }))
+        .unwrap();
+        let mut file = kritzl_core::KritzlFile::new(meta);
+        let paper = kritzl_core::endless::Config {
+            bg: "GRID".into(),
+            paper,
+            ..Default::default()
+        };
+        file.set_endless("p0", paper).unwrap();
+        save_notebook(&file, root, id)
     }
 
     /// The three kinds of notebooks one after the other: pages, endless canvas, PDF.
@@ -1518,6 +1859,37 @@ mod tests {
         rec.ed().zoom = 1.0;
         rec.ed().offset = vec2(30.0, 30.0);
         table
+    }
+
+    /// A CSV file from the subject folder as a second table with its own chart, below the workbook.
+    fn lab_csv(rec: &mut Rec, root: &std::path::Path) {
+        use kritzl_core::chart::ChartKind;
+        let path = root.join("Groups.csv");
+        let bytes = b"Group,Points\nA,14\nB,18\nC,11\nD,16\n".to_vec();
+        std::fs::write(&path, &bytes).unwrap();
+        rec.ed()
+            .import_table(crate::host::PickedFile {
+                name: "Groups.csv".into(),
+                bytes,
+                path: Some(path),
+            })
+            .unwrap();
+        let table = rec.ed().sel[0].clone();
+        rec.ed().insert_chart(&table, None, ChartKind::Bar).unwrap();
+        let bars = rec.ed().sel[0].clone();
+        for e in rec.ed().elements_mut() {
+            if let Element::Image(image) = e {
+                if image.id == table {
+                    (image.x, image.y) = (40.0, 420.0);
+                } else if image.id == bars {
+                    (image.x, image.y) = (420.0, 420.0);
+                }
+            }
+        }
+        rec.ed().sel.clear();
+        rec.ed().invalidate_shapes();
+        rec.ed().zoom = 0.57;
+        rec.ed().offset = vec2(240.0, 14.0);
     }
 
     /// Types the missing distance into the last row: the table writes back into the .xlsx, the chart redraws.

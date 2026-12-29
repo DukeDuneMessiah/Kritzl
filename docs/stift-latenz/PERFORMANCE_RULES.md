@@ -165,6 +165,9 @@ alternately. Writing p50 before 0.216 / 0.223 ms, after 0.219 / 0.224 ms; lift-o
 Workspace branches were removed. (On battery the same machine measured about three times slower in every view, so
 compare only runs taken under the same power state.)
 
+2026-12-28: simplified layout with the compact tool bar floating over the page (`KRITZL_BENCH_SIMPLIFIED=1`). Linux, AMD Radeon RX 7600 (RADV, Vulkan), windowless `app_write_bench`, release without LTO, 16 codegen units, 12 pages × 600 strokes with an 8 MB PDF, default synthetic input, one run per view, alternating before/after:
+Writing p50 / p99: `dev` `765f14a` Ribbon 0.173 / 0.245 ms, simplified PR Ribbon 0.176 / 0.251 ms, simplified layout on 0.165 / 0.256 ms. Lift-off p50 / p99: before 0.231 / 0.316 ms, after Ribbon 0.239 / 0.306 ms, simplified on 0.236 / 0.291 ms. No full redraws while writing in any run (196–224 unchanged, the rest partial); largest quiet frame 2.072 / 2.078 / 3.132 ms. The bar only draws header and ribbon helpers; the canvas and pen path are unchanged.
+
 Windowless benchmarks (CPU of the UI thread; with a software GPU in WSL, GPU times are not meaningful):
 
 ```bash

@@ -15,7 +15,8 @@ pub struct NotebookLocation {
 }
 
 /// Nextcloud folder mirrored by a storage location (Nextcloud storage location, `docs/NEXTCLOUD.md`): the subject
-/// folder `parent` is then a local copy of this folder, and Kritzl syncs both file by file (`folder_sync`).
+/// folder `parent` is then a local copy of this folder, and Kritzl syncs both file by file (`folder_sync`). A OneDrive
+/// folder is the same with [`ONEDRIVE`] as the server.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteFolder {
@@ -28,23 +29,68 @@ pub struct RemoteFolder {
 }
 
 const REMOTE_KEY: &str = "nextcloud";
+/// Own key: a version that only knows the Nextcloud then sees an ordinary folder and does not sync it wrongly.
+const ONEDRIVE_KEY: &str = "onedrive";
+/// Server of a OneDrive folder ([`RemoteFolder::server`]); `user` is then the Microsoft account.
+pub const ONEDRIVE: &str = "OneDrive";
+const IMPORT_PDFS_KEY: &str = "importPdfs";
+
+impl RemoteFolder {
+    pub fn is_onedrive(&self) -> bool {
+        self.server == ONEDRIVE
+    }
+
+    /// "Nextcloud" or "OneDrive", for messages.
+    pub fn provider(&self) -> &'static str {
+        if self.is_onedrive() {
+            ONEDRIVE
+        } else {
+            "Nextcloud"
+        }
+    }
+}
 
 impl NotebookLocation {
-    /// Linked Nextcloud folder if the storage location is a Nextcloud storage location.
+    /// Linked cloud folder if the subject lives directly in the Nextcloud or in OneDrive.
     pub fn remote(&self) -> Option<RemoteFolder> {
-        self.extra
-            .get(REMOTE_KEY)
+        [REMOTE_KEY, ONEDRIVE_KEY]
+            .iter()
+            .find_map(|key| self.extra.get(*key))
             .and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 
+    /// Does the subject live directly in the cloud? Cheap enough for every frame.
+    pub fn is_remote(&self) -> bool {
+        self.extra.contains_key(REMOTE_KEY) || self.extra.contains_key(ONEDRIVE_KEY)
+    }
+
     pub fn set_remote(&mut self, remote: Option<&RemoteFolder>) {
-        match remote.and_then(|r| serde_json::to_value(r).ok()) {
-            Some(value) => {
-                self.extra.insert(REMOTE_KEY.into(), value);
-            }
-            None => {
-                self.extra.remove(REMOTE_KEY);
-            }
+        self.extra.remove(REMOTE_KEY);
+        self.extra.remove(ONEDRIVE_KEY);
+        if let Some((remote, value)) = remote.and_then(|r| Some((r, serde_json::to_value(r).ok()?)))
+        {
+            let key = if remote.is_onedrive() {
+                ONEDRIVE_KEY
+            } else {
+                REMOTE_KEY
+            };
+            self.extra.insert(key.into(), value);
+        }
+    }
+
+    /// New PDFs in the subject folder become notebooks by themselves (`pdf_inbox`). Off unless switched on.
+    pub fn imports_pdfs(&self) -> bool {
+        self.extra
+            .get(IMPORT_PDFS_KEY)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    pub fn set_imports_pdfs(&mut self, on: bool) {
+        if on {
+            self.extra.insert(IMPORT_PDFS_KEY.into(), true.into());
+        } else {
+            self.extra.remove(IMPORT_PDFS_KEY);
         }
     }
 
@@ -255,7 +301,24 @@ mod tests {
         assert!(text.contains("\"nextcloud\""));
         let back: NotebookLocation = serde_json::from_str(&text).unwrap();
         assert_eq!(back.remote(), Some(remote));
+        let onedrive = RemoteFolder {
+            server: ONEDRIVE.into(),
+            user: "anna@example.org".into(),
+            path: "Studium/Mathe".into(),
+        };
+        location.set_remote(Some(&onedrive));
+        let text = serde_json::to_string(&location).unwrap();
+        assert!(text.contains("\"onedrive\"") && !text.contains("\"nextcloud\""));
+        let back: NotebookLocation = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.remote().unwrap().provider(), "OneDrive");
         location.set_remote(None);
         assert_eq!(location.remote(), None);
+        assert!(!location.imports_pdfs());
+        location.set_imports_pdfs(true);
+        let text = serde_json::to_string(&location).unwrap();
+        let mut back: NotebookLocation = serde_json::from_str(&text).unwrap();
+        assert!(back.imports_pdfs());
+        back.set_imports_pdfs(false);
+        assert!(!back.imports_pdfs());
     }
 }

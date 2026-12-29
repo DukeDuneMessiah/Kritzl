@@ -62,6 +62,7 @@ wants to drag the axis, so let him; he drew over it, so take it over; he is draw
 - With the pen, draw into the coordinate system as on paper. When the pen lifts, a stroke that clearly is a signal
   becomes one, snapped to half steps (finer when zoomed in), so 1.5 stays 1.5: two undo steps, undo gives the ink
   back. Small strokes (labels such as "T", "1", "x(t)") and anything that is not clearly a signal stay handwriting.
+  Small means under 30 points on screen and, zoomed in, also under 30 points on the page (or one step of a smaller grid).
 - **Area hatching & fill:** drawing 2+ short diagonal strokes (`///`) or a zig-zag scribble strictly between an
   existing signal curve and the x-axis (`y = 0`) converts those strokes into clean 45° clipped diagonal hatching
   (two undo steps). Selected signals also have a 1-tap **Fläche** toggle (`Keine` → `Schraffiert` → `Gefüllt`) with
@@ -101,7 +102,8 @@ wants to drag the axis, so let him; he drew over it, so take it over; he is draw
 ### 3.5 Editing and conversion
 
 - Only axes, handles and visible curves are hit targets in a linear plot. A selected frame can be moved by its
-  border. Keep writing inside it. A second input source cannot cancel an active pen drag.
+  border, with pen or finger. Keep writing inside it. A finger grabs the handles that show, however the chart was
+  selected. A second input source cannot cancel an active pen drag.
 - **Periodisch** always fills the entire time axis, including negative time and partial cycles at both ends.
   Lengthening the axis extends the graph with the same timing. Dragging an open endpoint selects an excerpt
   and clears **Periodisch**. Turn it back on to restore the full range with the same T.

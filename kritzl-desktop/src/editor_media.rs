@@ -490,7 +490,7 @@ impl Editor {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let path = self.path.as_ref()?;
-            let side = path.with_extension("src").join(format!("{source}.pdf"));
+            let side = kritzl_core::link_guard::side_pdf(path, source)?;
             return std::fs::read(side).ok();
         }
         #[allow(unreachable_code)]
@@ -1538,6 +1538,12 @@ impl Editor {
         let comments_shown = self.active().show_comments;
         let scroll_possible = self.active().scroll_possible();
         let scrolling = self.active().scroll_mode();
+        let has_task_sheet = self.linked_task().is_some();
+        let task_sheet_title = if self.task_sheet_shown() {
+            "Aufgabenblatt ausblenden"
+        } else {
+            "Aufgabenblatt daneben einblenden"
+        };
         let mut section = self.media.menu_section;
         // Sections like Android (⋮ menu); desktop functions without an Android counterpart are under "Einfügen"
         // (insert). Entry: (action, icon, text, available). Action 0 = not ported yet (grayed out).
@@ -1588,6 +1594,7 @@ impl Editor {
                 "ANSICHT",
                 vec![
                     (6, "a_school", study_title, true),
+                    (36, "r_split", task_sheet_title, has_task_sheet),
                     (31, "r_study", "Fokus-Timer …", true),
                     (5, "mi_VisibilityOff", "Abdecken", true),
                     (29, "a_addComment", "Alle Kommentare", true),
@@ -1677,6 +1684,9 @@ impl Editor {
         }
         if action == 24 {
             return Some(EdAction::TaskPicker);
+        }
+        if action == 36 {
+            return Some(EdAction::TaskSheet);
         }
         if action == 25 {
             self.active_mut().open_extract_dialog();

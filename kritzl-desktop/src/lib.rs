@@ -50,8 +50,12 @@ mod native_latency;
 mod native_present_linux;
 #[cfg(any(windows, target_os = "linux"))]
 mod native_wet;
+#[cfg(not(target_arch = "wasm32"))]
+mod pdf_inbox;
 mod widgets;
 // Nextcloud sync (WebDAV): not in the browser, where CORS blocks the calls (`docs/NEXTCLOUD.md`).
+#[cfg(not(target_arch = "wasm32"))]
+mod folder_cloud;
 mod folder_import;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod git_ablage;
@@ -260,19 +264,16 @@ impl Config {
         {
             settings.one_note_layout = true;
         }
+        // The simplified layout lives inside the Ribbon view; an explicit classic choice wins over a leftover flag
+        // (for example after choosing "Werkzeugzeile oben" in the quick setup).
+        if !settings.one_note_layout {
+            settings.simplified_ui = false;
+        }
         // Existing configs without `uiTheme` keep the Classic look; new installations start in Atelier.
         if v.get("settings")
             .is_some_and(|s| s.get("uiTheme").is_none())
         {
             settings.ui_theme = "paper".into();
-        }
-        // Existing desktop configs that never saved `penPrediction` relied on the previous desktop-on default;
-        // brand-new installations (`v.get("settings").is_none()`) start with prediction off.
-        if !cfg!(target_arch = "wasm32")
-            && v.get("settings")
-                .is_some_and(|s| s.get("penPrediction").is_none())
-        {
-            settings.pen_prediction = Some(true);
         }
         if v.get("settings").and_then(|s| s.get("darkMode")).is_none() {
             settings.dark_mode = match v.get("theme").and_then(|t| t.as_str()) {
@@ -493,6 +494,9 @@ struct App {
     /// Full view of the OneNote view (`EdAction::FullView`): no header bar; `Some` holds whether the window was
     /// already in full screen before, so that leaving restores it.
     full_view: Option<bool>,
+    /// Editor action chosen in the simplified header (search, share, split …): handed to the editor's action handling
+    /// later in the same frame.
+    pending_editor_action: Option<EdAction>,
     /// Screen clip from another program (`screen_clip.rs`).
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     screen_clip: screen_clip::ScreenClip,
@@ -593,6 +597,9 @@ struct App {
     new_notebook_dialog: Option<library_notebooks::NewNotebookDialog>,
     #[cfg(not(target_arch = "wasm32"))]
     locations_ui: locations_ui::LocationsUi,
+    /// New PDFs in the subject folders become notebooks.
+    #[cfg(not(target_arch = "wasm32"))]
+    pdf_inbox: pdf_inbox::PdfInbox,
     /// Visual check without interaction (`KRITZL_SCREENSHOT=bild.png`).
     #[cfg(not(target_arch = "wasm32"))]
     qa_screenshot: Option<qa_screenshot::Screenshot>,
@@ -701,8 +708,7 @@ impl App {
     }
 
     fn uses_notebook_navigation(&self) -> bool {
-        self.cfg.settings.one_note_layout
-            && self.cfg.settings.show_notebook_navigation
+        self.cfg.settings.notebook_navigation()
             && self.full_view.is_none()
             && match &self.editor {
                 Some(ed) => ed.navigation_visible(),
@@ -722,6 +728,10 @@ impl App {
         theme::install_fonts(&cc.egui_ctx);
         if let Some(gpu) = &cc.wgpu_render_state {
             let _ = render::GPU.set(gpu.clone());
+            title_bar::NEEDS_SYSTEM_FRAME.store(
+                title_bar::needs_system_frame(cfg!(windows), gpu.adapter.get_info().backend),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
         #[cfg(any(windows, target_os = "linux"))]
         if pen_direct::requested_drawing() {
@@ -731,7 +741,8 @@ impl App {
     }
 
     fn build(mut cfg: Config, pen: PenInput, arg: Option<PathBuf>) -> Self {
-        let frame_decorated = !title_bar::custom_frame(&cfg.settings);
+        // How `run_native` opened the window: from the setting alone, the graphics chip is known only now.
+        let frame_decorated = cfg.settings.system_frame;
         // Tests run in parallel and read German texts: there only an explicitly chosen language applies.
         if !cfg!(test) || !cfg.settings.language.is_empty() {
             i18n::set(i18n::from_setting(&cfg.settings.language));
@@ -775,6 +786,8 @@ impl App {
             new_notebook_dialog: None,
             #[cfg(not(target_arch = "wasm32"))]
             locations_ui: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            pdf_inbox: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             qa_screenshot: qa_screenshot::Screenshot::from_env(),
             lib: Library::new(),
@@ -834,6 +847,7 @@ impl App {
             archive_export: None,
             ribbon: editor::Ribbon::Draw,
             full_view: None,
+            pending_editor_action: None,
             #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             screen_clip: Default::default(),
             tab_group: String::new(),
@@ -990,7 +1004,7 @@ impl App {
                         name: "Kritzl-Ordner".into(),
                         detail: root.display().to_string(),
                         data_dir: Some(root.join("_data")),
-                        nextcloud: false,
+                        cloud: false,
                     });
                 }
                 for loc in &self.cfg.locations.entries {
@@ -1014,36 +1028,79 @@ impl App {
                         name: loc.name.clone(),
                         detail,
                         data_dir: loc.data_path().ok(),
-                        nextcloud: remote.is_some(),
+                        cloud: remote.is_some(),
                     });
                 }
             }
+            self.onedrive.set_onedrive_subjects(
+                self.cfg
+                    .locations
+                    .entries
+                    .iter()
+                    .any(|l| l.remote().is_some_and(|r| r.is_onedrive())),
+            );
             self.lib
                 .set_subjects(items, self.cfg.locations.active.clone());
         }
     }
 
-    /// Starts the sync of the active storage location if it is a Nextcloud one. If one is already running, this one
-    /// follows.
+    /// Starts the sync of the active subject if it lives directly in the cloud. If one is already running, this one
+    /// follows. `quiet`: started by itself.
     #[cfg(not(target_arch = "wasm32"))]
-    fn start_ablage_sync(&mut self, ctx: &egui::Context) {
+    fn start_ablage_sync(&mut self, ctx: &egui::Context, quiet: bool) {
         let Ok(Some(location)) = self.cfg.locations.active() else {
             return;
         };
-        if location.remote().is_none() {
+        let Some(remote) = location.remote() else {
             return;
-        }
+        };
         let location = location.clone();
-        match self.onedrive.nextcloud_account() {
+        let provider = if remote.is_onedrive() {
+            onedrive_host::Provider::OneDrive
+        } else {
+            onedrive_host::Provider::Nextcloud
+        };
+        match self.onedrive.subject_account(provider) {
             Some(account) => {
-                if !self.ablage.start(ctx, account, location) {
+                if !self.ablage.start(ctx, account, location, quiet) {
                     self.ablage_due = true;
                 }
             }
+            None if quiet => {}
+            None if remote.is_onedrive() => self.toast(format!(
+                "„{}“ liegt in OneDrive: bitte unter „Fächer und Ablagen“ › „Aus OneDrive …“ anmelden.",
+                location.name
+            )),
             None => self.toast(format!(
                 "„{}“ liegt in der Nextcloud: bitte anmelden (Wolkensymbol › Nextcloud).",
                 location.name
             )),
+        }
+    }
+
+    /// A subject directly in the cloud that takes over new PDFs looks for them by itself while the library is open. A
+    /// few comparisons per frame; nothing while a document is open or the window is in the background.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn refresh_ablage_step(&mut self, ctx: &egui::Context) {
+        if self.document_open() || self.ablage.running() {
+            return;
+        }
+        let Ok(Some(location)) = self.cfg.locations.active() else {
+            return;
+        };
+        if !location.imports_pdfs()
+            || !location.is_remote()
+            || !ctx.input(|i| i.viewport().focused.unwrap_or(true))
+        {
+            return;
+        }
+        let wait = self.ablage.refresh_in();
+        if wait.is_zero() {
+            self.start_ablage_sync(ctx, true);
+            // Not signed in: ask again only after the usual time.
+            self.ablage.looked();
+        } else {
+            ctx.request_repaint_after(wait);
         }
     }
 
@@ -1096,21 +1153,35 @@ impl App {
     /// Take over the result of a storage location sync: show changed files, notice on changes or errors.
     #[cfg(not(target_arch = "wasm32"))]
     fn poll_ablage_sync(&mut self) {
-        let Some((location, result)) = self.ablage.poll() else {
+        let Some(nextcloud_ablage::Finished {
+            location,
+            result,
+            quiet,
+        }) = self.ablage.poll()
+        else {
             return;
         };
+        let provider = location.remote().map_or("Nextcloud", |r| r.provider());
         match result {
             Ok(report) => {
+                // PDFs that have just arrived become notebooks now.
+                self.pdf_inbox.check_soon();
+                if quiet && !report.changed_local() && report.uploaded == 0 {
+                    return;
+                }
                 if report.changed_local()
                     && self.cfg.locations.active.as_deref() == Some(location.id.as_str())
                 {
                     self.lib.scan();
                 }
-                if let Some(text) = report.summary(&location.name) {
+                if let Some(text) = report.summary(&location.name, provider) {
                     self.toast(text);
                 }
             }
-            Err(error) => self.toast(format!("Nextcloud-Ablage „{}“: {error}", location.name)),
+            Err(error) if quiet => {
+                onedrive_host::debug_log(&format!("{provider}-Ablage: {error}"));
+            }
+            Err(error) => self.toast(format!("{provider}-Ablage „{}“: {error}", location.name)),
         }
     }
 
@@ -1617,6 +1688,12 @@ impl App {
         }
     }
 
+    /// Paper of the last notebook, when the setting asks for it.
+    fn last_paper(&self, folder: &str, id: String) -> Option<PageRef> {
+        let wanted = self.cfg.settings.new_notes_like_last;
+        wanted.then(|| self.lib.last_paper(folder, id)).flatten()
+    }
+
     fn new_note_in(&mut self, quick: bool, endless: Option<bool>, folder: &str) {
         self.pen_router.cancel();
         let data = match self.cfg.prepare_data_directory() {
@@ -1654,6 +1731,8 @@ impl App {
                 self.cfg.settings.quick_page(format!("{id}p1"))
             } else if endless {
                 kritzl_core::endless::new_page(format!("{id}p1"))
+            } else if let Some(page) = self.last_paper(folder, format!("{id}p1")) {
+                page
             } else {
                 PageRef {
                     id: format!("{id}p1"),
@@ -2098,9 +2177,10 @@ impl eframe::App for App {
                 {
                     self.git_due = true;
                 }
-                self.start_ablage_sync(&ctx);
+                self.start_ablage_sync(&ctx, false);
             }
             self.poll_ablage_sync();
+            self.refresh_ablage_step(&ctx);
             #[cfg(not(target_os = "android"))]
             self.git_sync_step(&ctx);
             let sync_status = self.onedrive.status().or(self.ablage.status());
@@ -2409,7 +2489,10 @@ impl eframe::App for App {
             &mut navigation_body
         } else {
             if let Some(ed) = &mut self.editor {
-                ed.navigation_pages = false;
+                // The simplified layout always uses the sections-and-pages navigation; hiding it leaves the page
+                // full width without falling back to the separate page sidebar.
+                ed.navigation_pages =
+                    self.cfg.settings.one_note_layout && self.cfg.settings.simplified_ui;
             }
             self.navigation.dismiss_modal();
             ui
@@ -2490,6 +2573,8 @@ impl eframe::App for App {
                 let _ = self.cfg.save();
             }
             ed.one_note_layout = self.cfg.settings.one_note_layout;
+            ed.simplified_ui = self.cfg.settings.simplified_ui;
+            ed.simplified_pen_count = self.cfg.settings.simplified_pen_count;
             ed.full_view = self.full_view.is_some();
             ed.ribbon = self.ribbon;
             ed.tab_color = ed
@@ -2534,7 +2619,9 @@ impl eframe::App for App {
             ed.hover_style = editor::HoverStyle::from_setting(&self.cfg.settings.hover_style);
             ed.hover_opacity = self.cfg.settings.hover_opacity;
             ed.hold_animation = self.cfg.settings.hold_animation;
-            ed.show_icon_labels = self.cfg.settings.show_icon_labels;
+            // The simplified interface never shows the small extra labels under the icons.
+            ed.show_icon_labels =
+                self.cfg.settings.show_icon_labels && !self.cfg.settings.simplified_ui;
             ed.ribbon_draw_tools = self.cfg.settings.ribbon_draw_tools;
             ed.git_tracked = git_tracked;
             ed.git_incoming = ed
@@ -2592,7 +2679,11 @@ impl eframe::App for App {
             let t_ed = Instant::now();
             ed.pending_hover.append(&mut self.pen.hover);
             let editor_rect = ui.max_rect();
-            let act = ed.ui(ui, &th, &mut self.icons, &pen, &self.pen);
+            let mut act = ed.ui(ui, &th, &mut self.icons, &pen, &self.pen);
+            // A command from the simplified app header (search, share, second notebook …) runs like one of the editor.
+            if let Some(header_act) = self.pending_editor_action.take() {
+                act = Some(header_act);
+            }
             if let Some(opening) = &self.opening {
                 loading_overlay(ui, &th, editor_rect, opening);
             }
@@ -2720,6 +2811,14 @@ impl eframe::App for App {
                     if let Err(e) =
                         ed.begin_task_picker(docs, &s.task_doc_id, s.task_page, s.task_remove_bg)
                     {
+                        msg = Some(e);
+                    }
+                }
+                Some(EdAction::TaskSheet) => {
+                    let docs = self.lib.split_candidates(&ed.file.meta.id);
+                    let (root, label, data) = split_places(&self.cfg);
+                    ed.split_places(root, label, data);
+                    if let Err(e) = ed.toggle_task_sheet(docs, &ctx) {
                         msg = Some(e);
                     }
                 }
@@ -3508,6 +3607,7 @@ impl eframe::App for App {
             let busy = pen.near
                 || ctx.input(|i| !i.events.is_empty() || i.pointer.any_down() || i.any_touches());
             self.autosave(&ctx, busy);
+            self.pdf_inbox_step(&ctx, busy);
         }
         if ctx.input(|i| i.viewport().close_requested())
             && let Err(error) = self.save_documents()
@@ -4263,8 +4363,7 @@ mod config_tests {
     use serde_json::json;
 
     #[test]
-    fn fresh_install_disables_prediction_scribble_and_tap_gestures_while_existing_configs_keep_them()
-     {
+    fn fresh_install_disables_scribble_and_tap_gestures_while_existing_configs_keep_them() {
         let fresh = Config::from_json(serde_json::Value::Null);
         assert!(!fresh.settings.pen_prediction_enabled());
         assert_eq!(fresh.settings.prediction_ms(false), 0);
@@ -4283,8 +4382,7 @@ mod config_tests {
                 "tripleTipNextPen": true
             }
         }));
-        assert!(existing_classic.settings.pen_prediction_enabled());
-        assert_eq!(existing_classic.settings.prediction_ms(false), 60);
+        assert!(!existing_classic.settings.pen_prediction_enabled());
         assert!(existing_classic.settings.scribble_erase);
         assert!(existing_classic.settings.finger_undo);
         assert!(existing_classic.settings.double_tip_toggle);
@@ -4296,5 +4394,37 @@ mod config_tests {
         }));
         assert!(!existing_explicit.settings.pen_prediction_enabled());
         assert_eq!(existing_explicit.settings.ui_theme(), "sage");
+    }
+
+    /// A fresh installation stores its settings without `penPrediction` (nobody chose it); the second start took that
+    /// for an old config and switched the prediction on. It stays off until the user switches it on.
+    #[test]
+    fn prediction_stays_off_after_a_restart_until_it_is_chosen() {
+        let mut cfg = Config::from_json(serde_json::Value::Null);
+        for _ in 0..3 {
+            cfg = Config::from_json(cfg.json());
+            assert_eq!(cfg.settings.prediction_ms(false), 0);
+        }
+        cfg.settings.pen_prediction = Some(true);
+        let cfg = Config::from_json(cfg.json());
+        assert_eq!(cfg.settings.prediction_ms(false), 60);
+    }
+
+    #[test]
+    fn simplified_layout_requires_the_ribbon_view_and_roundtrips() {
+        let simplified = Config::from_json(json!({
+            "settings": { "oneNoteLayout": true, "simplifiedUi": true }
+        }));
+        assert!(simplified.settings.one_note_layout && simplified.settings.simplified_ui);
+        let round = Config::from_json(simplified.json());
+        assert!(round.settings.one_note_layout && round.settings.simplified_ui);
+        // An explicit classic layout (quick setup "Werkzeugzeile oben") wins over a leftover flag.
+        let classic = Config::from_json(json!({
+            "settings": { "oneNoteLayout": false, "simplifiedUi": true }
+        }));
+        assert!(!classic.settings.one_note_layout && !classic.settings.simplified_ui);
+        // Existing configs without `oneNoteLayout` use the Ribbon default, so the simplified layout stays active.
+        let old = Config::from_json(json!({ "settings": { "simplifiedUi": true } }));
+        assert!(old.settings.one_note_layout && old.settings.simplified_ui);
     }
 }

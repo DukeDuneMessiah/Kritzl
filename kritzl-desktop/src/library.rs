@@ -179,8 +179,8 @@ pub struct SubjectItem {
     pub detail: String,
     /// Data directory counted in the background for the folder badge (`None` if unreachable).
     pub data_dir: Option<PathBuf>,
-    /// Synced Nextcloud storage location.
-    pub nextcloud: bool,
+    /// Lives directly in the cloud (Nextcloud or OneDrive).
+    pub cloud: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1523,6 +1523,20 @@ impl Library {
                     .any(|a| a.starts_with(&inside)))
     }
 
+    /// Paper of the most recently used notebook, for a new one in `folder` (setting `newNotesLikeLast`).
+    pub(crate) fn last_paper(
+        &self,
+        folder: &str,
+        id: String,
+    ) -> Option<kritzl_core::model::PageRef> {
+        let used = self
+            .entries
+            .iter()
+            .filter(|e| !self.is_arch(&e.meta.folder))
+            .map(|e| (&e.meta, self.used(&e.meta)));
+        kritzl_core::notebook_new::last_paper(used, folder, id)
+    }
+
     fn is_arch(&self, folder: &str) -> bool {
         let p = parts(folder);
         (1..=p.len()).any(|i| self.info.archived_folders.contains(&p[..i].join("/")))
@@ -2779,7 +2793,7 @@ impl Library {
                     ui.painter(),
                     row.left_center() + vec2(24.0, 0.0),
                     22.0,
-                    if subject.nextcloud {
+                    if subject.cloud {
                         "a_cloud"
                     } else {
                         "m_folderOpen"
@@ -2851,7 +2865,7 @@ impl Library {
                     th,
                     &key,
                 );
-                if subject.nextcloud {
+                if subject.cloud {
                     icons.paint(
                         ui.painter(),
                         pos2(tr.left() + 0.12 * tr.width(), tr.top() + 0.11 * tr.height()),
@@ -6285,7 +6299,7 @@ mod subjects_overview_tests {
             name: name.into(),
             detail: String::new(),
             data_dir: None,
-            nextcloud: false,
+            cloud: false,
         }
     }
 

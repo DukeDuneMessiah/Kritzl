@@ -46,6 +46,11 @@ pub fn list_url(path: &str) -> String {
     format!("{node}/children?$top=200&$select={SELECT}")
 }
 
+/// Folder listing for a linked subject folder: like [`list_url`], with the content tag ([`content_tag`]).
+pub fn content_list_url(path: &str) -> String {
+    format!("{},cTag", list_url(path))
+}
+
 /// Address of an entry in the path (without a trailing colon).
 pub fn item_url(path: &str) -> String {
     format!("{GRAPH}/root:/{}", encode_path(path))
@@ -126,6 +131,42 @@ pub fn parse_item(item: &Value) -> Result<RemoteItem, String> {
     })
 }
 
+/// Tag that changes with the content, for the file-by-file sync of a linked folder. The eTag is unsuitable: a file's
+/// also changes when OneDrive only adds metadata, and a folder's does not change with the files in it. The cTag does
+/// both right. OneDrive for Business has none for folders: they stay without a tag and are read every time.
+fn content_tag(item: &Value) -> Option<String> {
+    let text = |k: &str| {
+        item.get(k)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    let folder = item.get("folder").is_some();
+    text("cTag").or_else(|| if folder { None } else { text("eTag") })
+}
+
+/// Entry of a linked folder; its `etag` is the content tag. `None`: neither file nor folder (a OneNote notebook, a
+/// link to someone else's folder), which the sync leaves alone.
+pub fn parse_content_item(item: &Value) -> Result<Option<RemoteItem>, String> {
+    if item.get("folder").is_none() && item.get("file").is_none() {
+        return Ok(None);
+    }
+    let mut parsed = parse_item(item)?;
+    parsed.etag = content_tag(item);
+    Ok(Some(parsed))
+}
+
+/// Like [`parse_list_page`], with [`parse_content_item`].
+pub fn parse_content_page(body: &str) -> Result<(Vec<RemoteItem>, Option<String>), String> {
+    let v: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    let mut items = Vec::new();
+    for item in v["value"].as_array().ok_or("Antwort ohne Liste")? {
+        items.extend(parse_content_item(item)?);
+    }
+    let next = v.get("@odata.nextLink").and_then(Value::as_str);
+    Ok((items, next.map(str::to_owned)))
+}
+
 /// One page of the folder listing: entries and, if it continues, the address of the next page.
 pub fn parse_list_page(body: &str) -> Result<(Vec<RemoteItem>, Option<String>), String> {
     let v: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
@@ -151,6 +192,11 @@ pub fn rename_body(new_name: &str) -> String {
 /// Body for opening an upload session for large files (replaces an existing file).
 pub fn upload_session_body() -> String {
     json!({"item": {"@microsoft.graph.conflictBehavior": "replace"}}).to_string()
+}
+
+/// Like [`upload_session_body`], but only for a file that does not exist yet.
+pub fn new_file_session_body() -> String {
+    json!({"item": {"@microsoft.graph.conflictBehavior": "fail"}}).to_string()
 }
 
 /// From this size on a file needs an upload session (Graph allows simple uploads up to 4 MB).
@@ -416,6 +462,34 @@ mod tests {
         );
         assert_eq!(base64_url(b"\xfb\xff"), "-_8");
         assert_eq!(random_string(&[0u8; 60], 10), "AAAAAAAAAA");
+    }
+
+    #[test]
+    fn a_linked_folder_compares_by_content_tag_and_skips_what_is_no_file() {
+        let page = r#"{"value":[
+            {"id":"1","name":"a.pdf","size":3,"file":{},"eTag":"e1","cTag":"c1"},
+            {"id":"2","name":"b.pdf","size":3,"file":{},"eTag":"e2"},
+            {"id":"3","name":"Serien","folder":{},"eTag":"e3","cTag":"c3"},
+            {"id":"4","name":"Skripte","folder":{},"eTag":"e4"},
+            {"id":"5","name":"Notizbuch","package":{"type":"oneNote"},"eTag":"e5"},
+            {"id":"6","name":"Geteilt","remoteItem":{"folder":{}},"eTag":"e6"}
+        ],"@odata.nextLink":"https://next"}"#;
+        let (items, next) = parse_content_page(page).unwrap();
+        let tags: Vec<_> = items
+            .iter()
+            .map(|i| (i.name.as_str(), i.is_folder, i.etag.as_deref()))
+            .collect();
+        assert_eq!(
+            tags,
+            [
+                ("a.pdf", false, Some("c1")),
+                ("b.pdf", false, Some("e2")),
+                ("Serien", true, Some("c3")),
+                ("Skripte", true, None),
+            ]
+        );
+        assert_eq!(next.as_deref(), Some("https://next"));
+        assert!(content_list_url("Mathe").ends_with("eTag,cTag"));
     }
 
     #[test]

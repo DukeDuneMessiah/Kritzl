@@ -36,6 +36,8 @@ pub(crate) struct Split {
     docs: Vec<Entry>,
     last_tools: Option<Tools>,
     pdf_picker: Option<host::FilePicker>,
+    /// The linked task sheet while a thread reads it, see [`Editor::toggle_task_sheet`].
+    task_load: Option<std::sync::mpsc::Receiver<Result<KritzlFile, String>>>,
     picker: picker::Picker,
     /// File name for the next PDF taken over (the storage location names by title).
     import_name: Option<String>,
@@ -47,6 +49,8 @@ pub(crate) struct Split {
     pub view: SplitView,
     /// Floating bar of the full view in this frame.
     pub(super) full_bar: Option<Rect>,
+    /// Floating tool bar of the simplified layout in this frame (when it spans the window beside a document).
+    pub(super) top_bar: Option<Rect>,
 }
 
 /// Height of the header bar above the right half (name, status, buttons).
@@ -278,6 +282,95 @@ impl Editor {
         self.fit_pending = true;
         Ok(())
     }
+    /// Is the linked task sheet visible alongside right now?
+    pub(super) fn task_sheet_shown(&self) -> bool {
+        self.split.open && !self.split.hidden && self.task_sheet_loaded()
+    }
+
+    /// The linked task sheet is open alongside, shown or hidden.
+    fn task_sheet_loaded(&self) -> bool {
+        let right = self.split.editor.as_deref();
+        right.is_some_and(|right| self.linked_task() == Some(right.file.meta.id.as_str()))
+    }
+
+    /// Shows or hides the linked task sheet alongside. Hiding keeps it open, so its page and zoom stay. The first
+    /// time a thread reads it ([`Self::poll_task_sheet`]); it takes the place of another document alongside.
+    pub fn toggle_task_sheet(
+        &mut self,
+        docs: Vec<Entry>,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let Some(task) = self.linked_task() else {
+            return Err("Mit diesem Heft ist kein Aufgabenblatt verknüpft.".into());
+        };
+        if self.split.open && self.task_sheet_loaded() {
+            self.split.hidden = !self.split.hidden;
+            if self.split.hidden {
+                self.split.active = false;
+                if let Some(right) = &mut self.split.editor {
+                    right.finish_text();
+                }
+            }
+            self.fit_pending = true;
+            return Ok(());
+        }
+        if self.split.task_load.is_some() {
+            return Ok(());
+        }
+        let path = docs
+            .iter()
+            .find(|entry| entry.meta.id == task)
+            .map(|entry| entry.path.clone())
+            .ok_or("Das Aufgabenblatt ist nicht mehr in der Bibliothek.")?;
+        self.split.docs = docs;
+        self.split.picker.docs_changed();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.split.task_load = Some(rx);
+        let ctx = ctx.clone();
+        host::spawn_job(move || {
+            let file = host::read_notebook(&path)
+                .map_err(|e| format!("Aufgabenblatt konnte nicht geöffnet werden: {e}"));
+            let _ = tx.send(file);
+            ctx.request_repaint();
+        });
+        Ok(())
+    }
+
+    /// Puts a task sheet that has been read alongside. Free without one being read.
+    pub(super) fn poll_task_sheet(&mut self) -> Result<(), String> {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.split.task_load else {
+            return Ok(());
+        };
+        let file = match rx.try_recv() {
+            Err(TryRecvError::Empty) => return Ok(()),
+            Ok(file) => file,
+            Err(TryRecvError::Disconnected) => {
+                Err("Das Aufgabenblatt konnte nicht gelesen werden.".into())
+            }
+        };
+        self.split.task_load = None;
+        let file = file?;
+        if file.meta.pages.is_empty() {
+            return Err("Das Aufgabenblatt hat keine Seiten.".into());
+        }
+        if let Some(right) = &mut self.split.editor {
+            right.save()?;
+        }
+        let path = self
+            .split
+            .docs
+            .iter()
+            .find(|entry| entry.meta.id == file.meta.id)
+            .map(|entry| entry.path.clone());
+        let tools = Tools::read(self);
+        self.split.install(file, path, tools);
+        self.split.open = true;
+        self.split.hidden = false;
+        self.fit_pending = true;
+        Ok(())
+    }
+
     /// The home view shows cards (setting `libraryLayout`): the picker alongside then shows folders and cards too,
     /// with previews all the same size or in the page's proportions (`format`, setting `libraryPreview`). Runs every
     /// frame, only a copy.
@@ -950,12 +1043,12 @@ impl Split {
         if self.view.on_left {
             std::mem::swap(&mut main, &mut pane);
         }
-        // Full view with a narrow notebook: the floating bar reaches over the other half, which starts below it so
-        // that its buttons stay in reach.
-        if let Some(bar) = self.full_bar
-            && bar.intersects(Rect::from_min_size(pane.min, vec2(pane.width(), HEAD_H)))
-        {
-            pane.min.y = bar.bottom();
+        // Full view or simplified layout with a narrow notebook: the floating bar reaches over the other half, which
+        // starts below it so that its buttons stay in reach.
+        for bar in [self.full_bar, self.top_bar].into_iter().flatten() {
+            if bar.intersects(Rect::from_min_size(pane.min, vec2(pane.width(), HEAD_H))) {
+                pane.min.y = pane.min.y.max(bar.bottom());
+            }
         }
         if self.divider(ui, rect, gap, th) {
             // Refit the notebook. Preserve the document's reading position if a lock is active.

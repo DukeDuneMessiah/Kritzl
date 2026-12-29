@@ -3,6 +3,54 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## v0.8.2
+
+### New
+
+- **PDFs that arrive by themselves:** switch on "Take over new PDFs automatically" for a linked subject ("Subjects and
+  storages"), and every PDF you put into its folder, also through OneDrive or Nextcloud, becomes a notebook. Subfolders
+  become Kritzl folders. The PDF files stay unchanged.
+- **Subjects straight from OneDrive, also on the tablet:** "Subjects and storages" › "From OneDrive …" links a folder of
+  your OneDrive without its app. Kritzl keeps a copy on the device, brings new PDFs and notebooks, and sends your notes
+  back. With "Take over new PDFs automatically" it looks for new PDFs every minute while the library is open.
+- **Task sheet beside your solution:** in a solution notebook, "Aufgaben einblenden" (show tasks) at the top left opens the
+  linked task sheet next to your page, and one more tap hides it again. It stays at the same place. Also under Learn ›
+  "Task sheet alongside" and, in the classic view, in the ⋮ menu under View.
+- **Simplified layout:** a fourth layout under Settings › Appearance › Layout with a reduced header and a small tool bar
+  that floats over the page. Sections and pages open with the button in the header. Thanks to wesleydanieell.
+- **Paper like the last notebook:** switch on "Use the paper of the last notebook" in the settings (search for "paper"),
+  and new notebooks get the size, template and paper color of the one you used last in the same folder.
+
+### Improved
+
+- **Sharper icons:** icons are drawn exactly on the pixels of the screen.
+- Subjects directly in the cloud: a file that did not arrive because the connection broke is fetched next time, a
+  failed upload no longer leaves a second conflict copy, and a lost local copy is loaded again instead of being taken
+  for deleted.
+
+### Fixed
+
+- **Windows, clicks landing above the buttons (#4):** the likely cause is an old graphics driver that shifts the picture
+  under OpenGL when a program draws its own title bar. Kritzl now takes OpenGL only when the graphics chip offers nothing
+  else, and then with the normal Windows title bar. We could not try it on such a laptop; if clicks are still off,
+  please report it with the line "Graphics" from Settings › Help.
+- **Small windows:** in the classic view the pens covered undo, search and other buttons, and the zoom buttons lay under
+  the page sidebar. The header now takes a second row, and everything can be clicked.
+- **Menus in small windows:** "More commands" in the ribbon scrolls instead of running out of the window, and the list of
+  further tabs no longer covers the whole width. Two headings in the ⋮ menu were still German.
+- **No empty menu:** in the simplified layout the three dots only show when there are more commands behind them.
+- **Safer with files from other people:** a notebook or note can no longer make Kritzl contact somebody else's server just
+  by being opened (linked tables, note cards, pictures in Markdown notes), and links to tables and notes only read such
+  files. Damaged or deliberately tangled PDFs, ink files and formulas no longer freeze or end the program. Linked files on
+  the network drive your notebooks are on keep working.
+- **Pen prediction stays off:** on a new installation it switched itself on with the second start. Now it is off until you
+  switch it on under Settings › Writing and erasing. If yours is on and you never chose it, switch it off there once.
+- **Moving coordinate systems with a finger:** a finger now grabs the handles as soon as they show, also right after
+  inserting the coordinate system or tapping it with the pen. Before, it moved the page instead. The frame of a
+  selected coordinate system can be dragged with a finger too, and two fingers there still zoom the page.
+- **Writing in a coordinate system while zoomed in:** letters and short strokes stay handwriting. Before, from about
+  150 % on, an "n" could become a rectangle signal, an "l" on the axis an impulse and a dash a line.
+
 ## v0.8.1
 
 ### New name

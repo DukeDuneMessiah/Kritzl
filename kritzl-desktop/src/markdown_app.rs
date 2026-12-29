@@ -220,7 +220,7 @@ impl App {
             return;
         };
         let path = from.parent().unwrap_or(Path::new("")).join(local);
-        if is_markdown(&path) {
+        if is_markdown(&path) && kritzl_core::link_guard::allowed(&path, from.parent()) {
             self.open(&path);
         } else {
             self.toast("Aus einer Notiz öffnen sich nur Webadressen und Markdown-Dateien.");

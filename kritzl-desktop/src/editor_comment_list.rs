@@ -157,7 +157,10 @@ impl Editor {
         let mut jump = None;
         egui::Area::new(egui::Id::unique(("comment_list", &self.file.meta.id)))
             .order(egui::Order::Foreground)
-            .fixed_pos(pos2(canvas.right() - width - 8.0, canvas.top() + 8.0))
+            .fixed_pos(pos2(
+                canvas.right() - width - 8.0,
+                canvas.top() + self.inset_top + 8.0,
+            ))
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style())
                     .fill(th.surface)

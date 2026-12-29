@@ -106,13 +106,13 @@ pub fn access_token(account: &mut Account) -> Result<Conn, String> {
     }
 }
 
-/// Stored sign-in for syncing the Kritzl folder (Nextcloud or OneDrive). A Nextcloud sign-in only
-/// for Nextcloud storage locations (`data_sync = false`) does not count here.
+/// Stored sign-in for syncing the Kritzl folder (Nextcloud or OneDrive). A sign-in only for subjects directly in the
+/// cloud (`data_sync = false`) does not count here.
 pub fn load_account() -> Option<Account> {
     nch::load_account()
         .filter(|a| a.data_sync)
         .map(Account::Nextcloud)
-        .or_else(|| load_tokens().map(Account::OneDrive))
+        .or_else(|| load_tokens().filter(|t| t.data_sync).map(Account::OneDrive))
 }
 
 pub fn save_account(account: &Account) -> Result<(), String> {
@@ -352,6 +352,8 @@ pub struct Tokens {
     /// Expiry of the access token (seconds since 1970).
     pub expires_at: u64,
     pub account: String,
+    /// The Kritzl folder syncs with this account. `false`: signed in only for subjects directly in OneDrive.
+    pub data_sync: bool,
 }
 
 impl std::fmt::Debug for Tokens {
@@ -387,6 +389,7 @@ fn tokens_from(client_id: &str, body: &Value, account: &str) -> Result<Tokens, S
                 .unwrap_or(3600)
                 .saturating_sub(120),
         account: account.to_owned(),
+        data_sync: true,
     })
 }
 
@@ -456,6 +459,7 @@ fn load_tokens_inner() -> Option<Tokens> {
         refresh: text("refresh"),
         expires_at: v["expiresAt"].as_u64().unwrap_or(0),
         account: text("account"),
+        data_sync: v["dataSync"].as_bool().unwrap_or(true),
     };
     (!tokens.refresh.is_empty() || !tokens.access.is_empty()).then_some(tokens)
 }
@@ -467,7 +471,7 @@ pub fn save_tokens(tokens: &Tokens) -> Result<(), String> {
     }
     let body = serde_json::json!({
         "clientId": tokens.client_id, "access": tokens.access, "refresh": tokens.refresh,
-        "expiresAt": tokens.expires_at, "account": tokens.account,
+        "expiresAt": tokens.expires_at, "account": tokens.account, "dataSync": tokens.data_sync,
     });
     let result = write_secret_file(&path, body.to_string().as_bytes());
     debug_log(&format!(
@@ -516,6 +520,19 @@ fn graph_token(tokens: &mut Tokens) -> Result<String, String> {
     if tokens.refresh.is_empty() {
         return Err("Nicht bei OneDrive angemeldet.".into());
     }
+    // The sync of the Kritzl folder and that of a subject each hold a copy: the other one may have renewed it already.
+    if let Some(stored) = load_tokens_inner()
+        && stored.client_id == tokens.client_id
+        && stored.account == tokens.account
+        && !stored.access.is_empty()
+        && stored.expires_at > now_s()
+    {
+        *tokens = Tokens {
+            data_sync: tokens.data_sync,
+            ..stored
+        };
+        return Ok(tokens.access.clone());
+    }
     let (code, body) = post_form(
         &format!("{}/token", od::AUTHORITY),
         &[
@@ -536,6 +553,7 @@ fn graph_token(tokens: &mut Tokens) -> Result<String, String> {
     if next.refresh.is_empty() {
         next.refresh = tokens.refresh.clone();
     }
+    next.data_sync = tokens.data_sync;
     *tokens = next;
     let _ = save_tokens(tokens);
     Ok(tokens.access.clone())
@@ -1681,10 +1699,16 @@ fn bearer(token: &str) -> String {
 }
 
 fn finish_upload(code: u16, body: &str) -> Result<RemoteItem, UploadError> {
+    finish_upload_as(code, body, od::parse_item)
+}
+
+type ParseItem = fn(&Value) -> Result<RemoteItem, String>;
+
+fn finish_upload_as(code: u16, body: &str, parse: ParseItem) -> Result<RemoteItem, UploadError> {
     match code {
         200 | 201 => serde_json::from_str::<Value>(body)
             .map_err(|e| e.to_string())
-            .and_then(|v| od::parse_item(&v))
+            .and_then(|v| parse(&v))
             .map_err(UploadError::Other),
         409 | 412 => Err(UploadError::Changed),
         _ => Err(UploadError::Other(od::error_message(
@@ -2222,6 +2246,25 @@ fn sync_folder_colors(tokens: &mut Account, data: &Path) -> Result<bool, String>
 
 /// Uploads a (large) file in chunks via an upload session without reading it fully into memory.
 fn graph_upload_file(path: &str, token: &str, file: &Path) -> Result<RemoteItem, UploadError> {
+    graph_upload_session(
+        path,
+        token,
+        file,
+        None,
+        od::upload_session_body(),
+        od::parse_item,
+    )
+}
+
+/// Uploads a file in chunks. `if_match`: replace only this version; `session`: what happens to an existing file.
+fn graph_upload_session(
+    path: &str,
+    token: &str,
+    file: &Path,
+    if_match: Option<&str>,
+    session: String,
+    parse: ParseItem,
+) -> Result<RemoteItem, UploadError> {
     use std::io::Read;
     let other = |e: String| UploadError::Other(e);
     let offline = |e: ureq::Error| UploadError::Other(format!("Keine Verbindung: {e}"));
@@ -2229,14 +2272,19 @@ fn graph_upload_file(path: &str, token: &str, file: &Path) -> Result<RemoteItem,
         .map_err(|e| other(e.to_string()))?
         .len() as usize;
     let url = format!("{}:/createUploadSession", od::item_url(path));
-    let mut response = agent()
+    let mut request = agent()
         .post(&url)
         .header("Authorization", bearer(token))
-        .header("Content-Type", "application/json")
-        .send(od::upload_session_body())
-        .map_err(offline)?;
+        .header("Content-Type", "application/json");
+    if let Some(tag) = if_match {
+        request = request.header("If-Match", tag);
+    }
+    let mut response = request.send(session).map_err(offline)?;
     let code = response.status().as_u16();
     let body = response.body_mut().read_to_string().unwrap_or_default();
+    if code == 409 || code == 412 {
+        return Err(UploadError::Changed);
+    }
     if !(200..300).contains(&code) {
         return Err(other(od::error_message("Upload starten", code, &body)));
     }
@@ -2267,12 +2315,116 @@ fn graph_upload_file(path: &str, token: &str, file: &Path) -> Result<RemoteItem,
         let code = response.status().as_u16();
         let body = response.body_mut().read_to_string().unwrap_or_default();
         match code {
-            200 | 201 => return finish_upload(code, &body),
+            200 | 201 => return finish_upload_as(code, &body, parse),
             202 => start += len,
+            409 | 412 => return Err(UploadError::Changed),
             _ => return Err(other(od::error_message("Hochladen (Teil)", code, &body))),
         }
     }
     Err(other("Upload nicht abgeschlossen".into()))
+}
+
+// ---------- Files of a linked subject folder (`folder_cloud.rs`) ----------
+//
+// Paths from the root of the OneDrive. The `etag` of the entries is the content tag (`od::parse_content_item`).
+
+fn content_item(value: &Value) -> Result<RemoteItem, String> {
+    od::parse_content_item(value)?.ok_or_else(|| "Eintrag ist keine Datei".into())
+}
+
+/// `None`: does not exist.
+pub(crate) fn content_stat(path: &str, token: &str) -> Result<Option<RemoteItem>, String> {
+    let (code, body) = get_json(&od::item_url(path), token)?;
+    match code {
+        404 => Ok(None),
+        200 => {
+            let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+            content_item(&v).map(Some)
+        }
+        _ => Err(od::error_message("Ordner lesen", code, &body)),
+    }
+}
+
+/// Files and folders in a folder; `None`: the folder does not exist.
+pub(crate) fn content_children(path: &str, token: &str) -> Result<Option<Vec<RemoteItem>>, String> {
+    let mut url = od::content_list_url(path);
+    let mut all = Vec::new();
+    loop {
+        let (code, body) = get_json(&url, token)?;
+        if code == 404 {
+            return Ok(None);
+        }
+        if code != 200 {
+            return Err(od::error_message("Ordner lesen", code, &body));
+        }
+        let (items, next) = od::parse_content_page(&body)?;
+        all.extend(items);
+        match next {
+            Some(next) => url = next,
+            None => return Ok(Some(all)),
+        }
+    }
+}
+
+pub(crate) fn content_download(path: &str, token: &str, dest: &Path) -> Result<(), String> {
+    graph_download(path, token, dest)
+}
+
+/// Replaces the version `if_match`, or creates the file (`None`); otherwise [`UploadError::Changed`].
+pub(crate) fn content_upload(
+    path: &str,
+    token: &str,
+    file: &Path,
+    if_match: Option<&str>,
+) -> Result<RemoteItem, UploadError> {
+    let size = std::fs::metadata(file)
+        .map_err(|e| UploadError::Other(e.to_string()))?
+        .len();
+    // An upload session needs at least one byte.
+    if size == 0 {
+        return graph_upload(path, token, &[], if_match, if_match.is_none());
+    }
+    let session = if if_match.is_some() {
+        od::upload_session_body()
+    } else {
+        od::new_file_session_body()
+    };
+    graph_upload_session(path, token, file, if_match, session, content_item)
+}
+
+pub(crate) fn content_mkdir(path: &str, token: &str) -> Result<(), String> {
+    graph_ensure_folder(path, token)
+}
+
+/// Into the recycle bin of the OneDrive. `Ok(false)`: changed in the meantime and stayed.
+pub(crate) fn content_delete(
+    path: &str,
+    token: &str,
+    if_match: Option<&str>,
+) -> Result<bool, String> {
+    let mut request = agent()
+        .delete(&od::item_url(path))
+        .header("Authorization", bearer(token));
+    if let Some(tag) = if_match {
+        request = request.header("If-Match", tag);
+    }
+    let mut response = request
+        .call()
+        .map_err(|e| format!("Keine Verbindung: {e}"))?;
+    let code = response.status().as_u16();
+    if matches!(code, 200 | 202 | 204 | 404) {
+        return Ok(true);
+    }
+    if code == 409 || code == 412 {
+        return Ok(false);
+    }
+    let body = response.body_mut().read_to_string().unwrap_or_default();
+    Err(od::error_message("Löschen", code, &body))
+}
+
+/// A valid access token; renewed and stored when it has expired.
+pub(crate) fn content_token(tokens: &mut Tokens) -> Result<String, String> {
+    graph_token(tokens)
 }
 
 /// Packs the storage location (notebooks, source PDFs, library and folder files, snippets) file by file into a ZIP.
@@ -3789,6 +3941,7 @@ mod gap_tests {
             refresh: "SUPER_SECRET_REFRESH_TOKEN".into(),
             expires_at: 123,
             account: "user@example.org".into(),
+            data_sync: true,
         };
         let dbg = format!("{tokens:?}");
         assert!(!dbg.contains("SUPER_SECRET_ACCESS_TOKEN"));

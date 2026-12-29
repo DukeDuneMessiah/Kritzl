@@ -307,6 +307,16 @@ impl Editor {
             self.tip_gestures.cancel();
             return false;
         }
+        // The frame of the selected coordinate system under a finger.
+        if s.src == Source::Touch
+            && !eraser
+            && here
+            && self.text_edit.is_none()
+            && self.study.state.may_write(false)
+            && self.begin_frame_drag(x, y)
+        {
+            return false;
+        }
         // Comment tool: this gesture becomes a comment (tap, drag over PDF text or an area).
         if !eraser && self.begin_comment_tool(s.pos, x, y) {
             return false;

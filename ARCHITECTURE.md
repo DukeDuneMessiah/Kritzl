@@ -187,6 +187,12 @@ Conflicts are resolved **per element**, not per file:
   the notebook mode. The **classic view** keeps the compact floating bars (tablet-style layout). Wire every feature into
   **both** views and show what is still missing greyed out. The Ribbon view can replace horizontal notebook tabs with a section tree
   and page list. Both use the same library folders and notebook files. The browser draws the header inside the app.
+- **Simplified layout** (`simplifiedUi`, tile under Settings › Darstellung › Anordnung) is a compact presentation of
+  the Ribbon view with its own setting (`simplifiedPens`): reduced header with back, the familiar folder button, the
+  notebook name (without a slash path), the side-list toggle and the four sections; the essentials float in a compact
+  bar over the top of the page (the rest behind its "⋯"). It has no notebook tabs, so it always uses the shared
+  "Sections and pages" navigation (shown or hidden from the header) and hides the Ribbon-only settings. It reuses the
+  shared header, ribbon, overflow and editor helpers and adds no separate editor.
 - **Top tool row** ("Werkzeugzeile oben", stored as `goodnotesStyle`) is a variant of the classic view, not a third view:
   the tool row sits under the header bar and pen, marker and eraser get a second row with presets and colors
   (`editor_tool_row.rs`). It is the third tile under Settings › Darstellung › Anordnung and the second quick setup

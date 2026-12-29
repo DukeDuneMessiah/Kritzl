@@ -168,26 +168,68 @@ impl Editor {
         Ok(())
     }
 
-    /// Pill "Aufgabe hinzufügen" (add task) at the top left in solution notebooks (legacy Android app).
-    pub(super) fn task_add_button(&mut self, ui: &mut Ui, canvas: Rect, th: &Theme) -> bool {
-        if self.read_only || self.linked_task().is_none() || self.task_picker.is_some() {
-            return false;
+    /// Pills at the top left in solution notebooks, in both views: "Aufgabe hinzufügen" (add task, legacy Android app)
+    /// and "Aufgaben einblenden" / "Aufgaben ausblenden" (show or hide the task sheet alongside).
+    pub(super) fn task_pills(&mut self, ui: &mut Ui, canvas: Rect, th: &Theme) -> Option<EdAction> {
+        self.task_pills_rect = None;
+        if self.linked_task().is_none() || self.task_picker.is_some() {
+            return None;
         }
-        let galley = ui.painter().layout_no_wrap(
-            crate::i18n::t("Aufgabe hinzufügen").to_owned(),
-            font(15.0, W::Semi),
-            th.onacc,
-        );
-        let rect = Rect::from_min_size(
-            // Next to the floating bars of the classic view, not below them.
-            canvas.min + vec2(self.inset_left + 16.0, 16.0),
-            galley.size() + vec2(32.0, 20.0),
-        );
-        let response = ui.interact(rect, ui.scope_id().with("task_add"), Sense::click());
-        let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(22), th.acc);
-        painter.galley(rect.center() - galley.size() / 2.0, galley, th.onacc);
-        response.clicked()
+        let sheet = if self.task_sheet_shown() {
+            "Aufgaben ausblenden"
+        } else {
+            "Aufgaben einblenden"
+        };
+        let pills = [
+            (!self.read_only).then_some((
+                "task_add",
+                "Aufgabe hinzufügen",
+                th.acc,
+                th.onacc,
+                EdAction::TaskPicker,
+            )),
+            Some(("task_sheet", sheet, th.surface, th.ink, EdAction::TaskSheet)),
+        ];
+        // Next to the floating bars of the classic view and below the compact bar of the simplified layout.
+        let start = canvas.min + vec2(self.inset_left + 16.0, self.inset_top + 16.0);
+        let mut at = start;
+        let mut act = None;
+        for (id, label, fill, ink, action) in pills.into_iter().flatten() {
+            let galley = ui.painter().layout_no_wrap(
+                crate::i18n::t(label).to_owned(),
+                font(15.0, W::Semi),
+                ink,
+            );
+            // Touch target of at least 48 dp on the tablet.
+            let least = if cfg!(target_os = "android") {
+                48.0
+            } else {
+                0.0
+            };
+            let mut size = galley.size() + vec2(32.0, 20.0);
+            size.y = size.y.max(least);
+            if at.x > start.x && at.x + size.x > canvas.right() - 16.0 {
+                // The notebook's half is too narrow for both side by side.
+                at = pos2(start.x, at.y + size.y + 8.0);
+            }
+            let rect = Rect::from_min_size(at, size);
+            at.x = rect.right() + 8.0;
+            let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+            let painter = ui.painter();
+            painter.rect(
+                rect,
+                CornerRadius::same(22),
+                fill,
+                Stroke::new(1.0, if fill == th.acc { th.acc } else { th.line2 }),
+                StrokeKind::Inside,
+            );
+            painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
+            self.task_pills_rect = Some(self.task_pills_rect.map_or(rect, |r| r.union(rect)));
+            if response.clicked() {
+                act = Some(action);
+            }
+        }
+        act
     }
 
     pub(super) fn task_picker_dialog(&mut self, ui: &Ui, th: &Theme) -> Option<EdAction> {
@@ -756,6 +798,78 @@ mod tests {
             "zweite Aufgabe unter der ersten oder auf neuer Seite"
         );
         assert!(ed.dirty);
+    }
+
+    /// Both pills block the pen, a click on the second asks for the task sheet, and a narrow half stacks them.
+    #[test]
+    fn the_pills_offer_the_task_sheet() {
+        let ctx = egui::Context::default();
+        let mut ed = solution();
+        let frame = |ed: &mut Editor, width: f32, events: Vec<egui::Event>| {
+            let mut act = None;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let canvas = Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0));
+            let mut output = ctx.run_ui(input, |ui| {
+                act = ed.task_pills(ui, canvas, &Theme::LIGHT);
+            });
+            output.textures_delta.clear();
+            act
+        };
+        frame(&mut ed, 900.0, vec![]);
+        assert_eq!(ed.task_pills_rect, None, "no linked sheet, no pills");
+        ed.file.meta.extra.insert("task".into(), "sheet".into());
+        frame(&mut ed, 900.0, vec![]);
+        let row = ed.task_pills_rect.unwrap();
+        let at = row.right_center() - vec2(20.0, 0.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(
+            &mut ed,
+            900.0,
+            vec![egui::Event::PointerMoved(at), button(true)],
+        );
+        let act = frame(&mut ed, 900.0, vec![button(false)]);
+        assert!(matches!(act, Some(EdAction::TaskSheet)));
+        frame(&mut ed, 260.0, vec![]);
+        let stacked = ed.task_pills_rect.unwrap();
+        assert!(stacked.width() < row.width() && stacked.height() > row.height());
+    }
+
+    /// `claude/beispiele/aufgabenblatt/`: a task sheet and its linked solution notebook, to show and hide the sheet.
+    #[test]
+    #[ignore]
+    fn example_notebooks_task_sheet() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../claude/beispiele/aufgabenblatt");
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = 1_798_502_400_000;
+        let sheet = kritzl_core::assets::pdf_notebook(
+            "beispiel-aufgabenblatt".into(),
+            "Beispiel Aufgabenblatt".into(),
+            now,
+            super::super::readme_media::exercise_pdf(),
+        )
+        .unwrap();
+        let solution = kritzl_core::notebook_new::solution_notebook(
+            &sheet.meta,
+            "GRID",
+            20.0,
+            "beispiel-aufgabenblatt-geloest",
+            now,
+        )
+        .unwrap();
+        for file in [sheet, solution] {
+            let path = dir.join(format!("{}.kritzel", file.meta.title));
+            host::save_notebook(&file, &path).unwrap();
+        }
     }
 
     #[test]

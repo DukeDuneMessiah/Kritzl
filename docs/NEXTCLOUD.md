@@ -124,6 +124,15 @@ Integration with the desktop client (since 2026-11-12, core `nextcloud_client.rs
    folder costs one request (the folder's ETag), unchanged subfolders are not re-read. Runs when opening the storage location,
    with the circle icon and after closing a notebook; rests while a notebook is open and never touches the open file.
 
+   The same works for a folder in OneDrive ("Aus OneDrive …", `folder_cloud.rs`, `extra.onedrive` of the subject). In place
+   of the ETag it compares the `cTag`, which changes with the content only; OneDrive for Business has none for folders, so
+   every folder is listed each time. OneNote notebooks and links to shared folders are left alone. If the subject takes
+   over new PDFs, the sync also runs every minute while the library is open (quietly: a message only when something
+   changed).
+
+   A folder counts as read only once all files below it are done, so a broken download is repeated. Two versions of a
+   notebook that differ only in their times, and the list `_pdf_import.json`, are settled without a conflict copy.
+
    Account: the sign-in can apply only to storage locations (`nextcloud.json` with `dataSync: false`); the Kritzl folder then
    keeps syncing with OneDrive or not at all. "Abmelden" (sign out) in the sync of the Kritzl folder keeps the sign-in for
    storage locations; sign out completely in the Nextcloud tab.

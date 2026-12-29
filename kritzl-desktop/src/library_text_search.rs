@@ -228,8 +228,8 @@ fn run(docs: &[(String, PathBuf)], query: &str, cancel: &AtomicBool) -> LibraryS
             for source in kritzl_core::search::pdf_source_names(&file) {
                 let entry = format!("sources/{source}.pdf");
                 if file.entry(&entry).is_none()
-                    && let Ok(bytes) =
-                        std::fs::read(path.with_extension("src").join(format!("{source}.pdf")))
+                    && let Some(side) = kritzl_core::link_guard::side_pdf(path, &source)
+                    && let Ok(bytes) = std::fs::read(side)
                 {
                     file.set_entry(&entry, bytes);
                 }

@@ -49,7 +49,7 @@ requirement. "Present" means the code read or the documented partial state, not 
 | F16 | Freely positionable contents; "card" not yet clearly defined | Existing `Element` types and library cards | Do not invent a new card/minimap type; specify the special meaning when implementing |
 | F17 | Keyboard/touch, palm rules, focus/tab/window switching, consistent undo, load cases | Desktop `pen.rs`, editor/split tests; Android gestures | Throughout: one completion per gesture, old timers/jobs do not change another document; device and error checks remain necessary |
 | F18 | Extensible tools, styles and actions; one scene/history/render basis | `kritzl-core` + UniFFI/WASM + shared egui UI, engine planned | Pure rules/contracts in Rust; no second Kotlin/TS geometry. A scripting runtime is not decided by the wish |
-| F19 | Linked subject folders, each with its own physical storage location | User feedback 2026-11-06 | Desktop: link and switch storage locations in the library, freely named subfolder per subject. File paths validated and configuration stored persistently. Browser folder access follows with the browser host. |
+| F19 | Linked subject folders, each with its own physical storage location | User feedback 2026-11-06 | Desktop: link and switch storage locations in the library, freely named subfolder per subject. File paths validated and configuration stored persistently. Browser folder access follows with the browser host. Since 2026-12-28 each subject can take over new PDFs in its folder automatically (`pdf_inbox`, off by default), and a subject can live directly in OneDrive as it could in the Nextcloud (`folder_cloud`), so this works on the tablet. |
 | F20 | Switchable OneNote view with subject folder choice, notebook tabs, tab groups and one ribbon | User feedback 2026-11-06/07, OneNote reference images | The previous switch is under **Settings → Appearance**. The new window header and the ribbon are planned after the ongoing bug fixes and the porting. |
 | F21 | Linked files as editable objects in the endless notebook, XLSX and CSV first | User feedback on linked tables in the subject folder | After the ongoing feature porting. Cell editing writes back into the same source file. Further table formats follow separately; code snippets are not planned (user decision 2026-11-19). |
 
@@ -1064,6 +1064,8 @@ Goal: refine navigation, imports and version history in Kritzl's own "Ruhiges Pa
   recently used notebook in the same folder, then of the storage location, instead of the fixed default. It came with the
   iPad Workspace view (removed again, see `AGENTS.md`, "One app, not one per developer"), where it only applied to that
   view. Wanted later as an ordinary setting next to "Neue Hefte" that every view respects, not as a mode branch.
+  **Done 2026-12-29:** Settings › "Endlosblatt" › "Papier des letzten Hefts übernehmen" (`newNotesLikeLast`, off by
+  default; rule `kritzl_core::notebook_new::last_paper`). It also preselects the paper in the dialog for new notebooks.
 
 ## 2026-12-18: Coordinate systems with the pen, picture menus, phasors and control engineering
 

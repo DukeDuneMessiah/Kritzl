@@ -103,10 +103,7 @@ impl Previews {
 pub(crate) fn side_pdf(path: &Path, page: &PageRef) -> Option<(PathBuf, usize)> {
     let source = page.extra.get("src")?.as_str()?;
     let index = page.extra.get("idx").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    Some((
-        path.with_extension("src").join(format!("{source}.pdf")),
-        index,
-    ))
+    Some((kritzl_core::link_guard::side_pdf(path, source)?, index))
 }
 
 /// Reads the first page of a notebook with its PDF and images (background thread).

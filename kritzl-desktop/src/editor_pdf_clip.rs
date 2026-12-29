@@ -73,6 +73,9 @@ impl Editor {
             match pending.try_recv() {
                 Ok(Ok(clipboard)) if draft.to_clipboard => {
                     self.clipboard = Some(clipboard);
+                    self.next_id += 1;
+                    self.clipboard_id = format!("{}-{}", now_ms(), self.next_id);
+                    self.os_copy_pending = true;
                     self.pending_toast = Some(
                         "Ausschnitt kopiert. Rechtsklick oder langes Halten an der Zielstelle, dann Einfügen."
                             .into(),

@@ -1,6 +1,9 @@
 //! The local clipboard uses the core format, also between both notebooks.
 use super::*;
 
+/// Tablet: time stamp of the system clipboard after the app's own copy, filled in by the thread that writes it.
+pub(super) type ClipStamp = std::sync::Arc<std::sync::OnceLock<Option<i64>>>;
+
 #[derive(Clone, Copy)]
 pub(super) enum ClipboardAction {
     Copy,
@@ -122,6 +125,25 @@ impl Editor {
         };
         self.clipboard_image = None;
         self.internal_clip_stamp = None;
+        // Tablet: egui cannot put images on the Android clipboard, so the encoded image goes there through the app
+        // itself. In the background (file and system call).
+        #[cfg(target_os = "android")]
+        if let [Element::Image(image)] = clipboard.elements.as_slice()
+            && let Some(bytes) = clipboard.images.get(&image.file)
+        {
+            let bytes = bytes.clone();
+            let stamp = ClipStamp::default();
+            self.internal_clip_stamp = Some(stamp.clone());
+            self.clipboard_plain = None;
+            crate::host::spawn_job(move || {
+                if !crate::dialoge::clipboard_set_image(&bytes) {
+                    eprintln!("Kritzl: image not put on the system clipboard");
+                }
+                // Also after a failure: the app's own copy stays the newest one.
+                let _ = stamp.set(crate::dialoge::clipboard_stamp());
+            });
+            return;
+        }
         if let [Element::Text(t)] = clipboard.elements.as_slice() {
             ctx.copy_text(t.text.clone());
             super::text_clipboard::remember(ctx, kritzl_core::text::TextFormat::read(t).runs);
@@ -147,7 +169,8 @@ impl Editor {
             self.clipboard_plain = None;
             #[cfg(target_os = "android")]
             {
-                self.internal_clip_stamp = Some(crate::dialoge::clipboard_stamp());
+                self.internal_clip_stamp =
+                    Some(ClipStamp::new(crate::dialoge::clipboard_stamp().into()));
             }
         } else {
             ctx.copy_text(clipboard.to_system_text(&self.clipboard_id));
@@ -159,9 +182,12 @@ impl Editor {
     #[cfg(target_os = "android")]
     fn own_drawing_is_newest(&self) -> bool {
         self.clipboard.is_some()
-            && self
-                .internal_clip_stamp
-                .is_some_and(|stamp| stamp == crate::dialoge::clipboard_stamp())
+            && self.internal_clip_stamp.as_ref().is_some_and(|stamp| {
+                // Still being written: the app's own copy is the newest.
+                stamp
+                    .get()
+                    .is_none_or(|stamp| *stamp == crate::dialoge::clipboard_stamp())
+            })
     }
 
     /// Paste via menu, bar or pen button: first query the system clipboard (images, text from

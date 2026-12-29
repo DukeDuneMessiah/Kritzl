@@ -413,6 +413,10 @@ fn app_write_bench() {
     let path = root.join("_data").join("messheft.kritzel");
     let mut file = book(pages, strokes, true);
     file.set_entry("sources/folien.pdf", vec![7u8; 8 << 20]);
+    // `KRITZL_BENCH_TASK=1`: a solution notebook with its pills over the page.
+    if std::env::var_os("KRITZL_BENCH_TASK").is_some() {
+        file.meta.extra.insert("task".into(), "blatt".into());
+    }
     crate::host::save_notebook(&file, &path).unwrap();
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
@@ -427,6 +431,11 @@ fn app_write_bench() {
         cfg.settings.goodnotes_style = true;
         cfg.settings.one_note_layout = false;
     }
+    // `KRITZL_BENCH_SIMPLIFIED=1` measures the simplified layout (floating compact tool bar over the page).
+    if std::env::var_os("KRITZL_BENCH_SIMPLIFIED").is_some() {
+        cfg.settings.one_note_layout = true;
+        cfg.settings.simplified_ui = true;
+    }
     cfg.settings.show_notebook_navigation = std::env::var_os("KRITZL_BENCH_NAVIGATION").is_some();
     // `KRITZL_BENCH_PEN=HIGHLIGHTER` measures the highlighter.
     if let Ok(pen) = std::env::var("KRITZL_BENCH_PEN") {
@@ -435,6 +444,19 @@ fn app_write_bench() {
     // `KRITZL_BENCH_INKSTYLE=off|subtle|strong` switches the pen effects (`ink_style`) for comparison.
     if let Ok(style) = std::env::var("KRITZL_BENCH_INKSTYLE") {
         cfg.settings.ink_style = style;
+    }
+    // `KRITZL_BENCH_PDF_INBOX=1`: a linked subject takes over new PDFs automatically (`pdf_inbox`), `=0`: only linked,
+    // for comparison.
+    if let Ok(on) = std::env::var("KRITZL_BENCH_PDF_INBOX") {
+        let mut location = kritzl_core::notebook_locations::NotebookLocation {
+            id: "bench".into(),
+            name: "Fach".into(),
+            parent: root.clone(),
+            subdirectory: "_data".into(),
+            extra: Default::default(),
+        };
+        location.set_imports_pdfs(on != "0");
+        cfg.locations.insert(location).unwrap();
     }
     let mut app = crate::App::build(cfg, PenInput::empty(), None);
     app.open_wait(&path);

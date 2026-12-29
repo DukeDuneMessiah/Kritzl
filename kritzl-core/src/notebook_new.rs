@@ -82,6 +82,45 @@ pub fn create(spec: &NewNotebook, id: &str, now: i64) -> Result<KritzlFile, Stri
     }))
 }
 
+/// Paper for a new notebook in `folder` like the last one: the paper page of the most recently used notebook there,
+/// otherwise of the most recently used one anywhere. `notebooks` come with the time of their last use. Quick notes
+/// (their paper is a setting of its own), PDF pages and endless surfaces do not count. Only size, template, line
+/// spacing and paper color are taken over; the page gets `id`.
+pub fn last_paper<'a>(
+    notebooks: impl IntoIterator<Item = (&'a DocMeta, i64)>,
+    folder: &str,
+    id: String,
+) -> Option<PageRef> {
+    let (_, page) = notebooks
+        .into_iter()
+        .filter(|(meta, _)| !meta.extra.contains_key("quick"))
+        .filter_map(|(meta, used)| {
+            // The last paper page: whoever changes the paper while writing goes on with the new one.
+            let page = meta.pages.iter().rev().find(|page| {
+                page.endless != Some(true)
+                    && !page.extra.contains_key("src")
+                    && crate::page_template::known(&page.tpl)
+                    && [page.w, page.h].iter().all(|v| v.is_finite() && *v > 0.0)
+            })?;
+            Some(((meta.folder == folder, used), page))
+        })
+        .max_by_key(|(rank, _)| *rank)?;
+    let mut extra = Extra::default();
+    for key in ["sp", "paper"] {
+        if let Some(value) = page.extra.get(key) {
+            extra.insert(key.into(), value.clone());
+        }
+    }
+    Some(PageRef {
+        id,
+        w: page.w,
+        h: page.h,
+        tpl: page.tpl.clone(),
+        endless: None,
+        extra,
+    })
+}
+
 /// Quick note: one sheet; `quick` records the creation time so it stays recognizable even after the folder is
 /// renamed. `stamp` is the time shown in the title (e.g. `09.11. 14:30`).
 pub fn quick_note(
@@ -418,5 +457,48 @@ mod tests {
             ),
             (2, 1, 0)
         );
+    }
+
+    #[test]
+    fn the_last_paper_comes_from_the_same_folder_first() {
+        let paper = |folder: &str, template: &str| {
+            let spec = NewNotebook {
+                folder,
+                template,
+                spacing: 20.0,
+                width: 420.0,
+                ..Default::default()
+            };
+            create(&spec, "a", 1).unwrap().meta
+        };
+        let mut math = paper("Mathe", "GRID");
+        math.pages[0].extra.insert("paper".into(), "#fff8dc".into());
+        math.pages[0].extra.insert("mark".into(), "Kapitel".into());
+        let physics = paper("Physik", "DOTS");
+        let all = [(&math, 5), (&physics, 9)];
+        let page = last_paper(all, "Mathe", "n".into()).unwrap();
+        assert_eq!(
+            (page.tpl.as_str(), page.w, page.id.as_str()),
+            ("GRID", 420.0, "n")
+        );
+        assert_eq!(page.extra["sp"], 20.0);
+        assert_eq!(page.extra["paper"], "#fff8dc");
+        assert!(
+            !page.extra.contains_key("mark"),
+            "only the paper is taken over"
+        );
+        // Nothing in this folder yet: the most recently used one anywhere.
+        assert_eq!(last_paper(all, "Chemie", "n".into()).unwrap().tpl, "DOTS");
+    }
+
+    #[test]
+    fn quick_notes_pdf_pages_and_endless_surfaces_give_no_paper() {
+        let make = || create(&NewNotebook::default(), "a", 1).unwrap().meta;
+        let (mut quick, mut pdf, mut endless) = (make(), make(), make());
+        quick.extra.insert("quick".into(), 1.into());
+        pdf.pages[0].extra.insert("src".into(), 0.into());
+        endless.pages[0] = crate::endless::new_page("p".into());
+        let all = [(&quick, 1), (&pdf, 2), (&endless, 3)];
+        assert!(last_paper(all, "", "n".into()).is_none());
     }
 }
