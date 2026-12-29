@@ -484,6 +484,8 @@ pub enum EdAction {
     ExportAs,
     /// Setting "Kommentare anzeigen" (show comments) from the ⋮ menu (view).
     ShowComments(bool),
+    /// Layout "Vereinfacht" (simplified layout based on the Ribbon view) switched from its overflow menu.
+    SimplifiedUi(bool),
     /// "Aufgabe einfügen" (insert task): the app passes along the library's PDF notebooks and the last used task sheet.
     TaskPicker,
     /// Last used task sheet, page and "Ohne Hintergrund" (without background) (the app stores them in the settings).
@@ -968,6 +970,11 @@ pub struct Editor {
     /// The page bar's scrollbar is being dragged: distance of the pointer from the start of the thumb.
     strip_bar_grab: Option<f32>,
     pub one_note_layout: bool,
+    /// Simplified layout from the settings (`simplifiedUi`): a layout based on the Ribbon view with a reduced header
+    /// and a compact floating tool bar. Uses the shared Ribbon/editor code, no separate editor.
+    pub simplified_ui: bool,
+    /// Pens kept in the compact tool bar of the simplified layout (2..=6, default 4).
+    pub simplified_pen_count: u8,
     /// The notebook lies in a Git repository: "Verlauf" shows (set by the app, desktop).
     pub git_tracked: bool,
     /// The last Git sync brought changes from others into this notebook: a green hint offers to show them.
@@ -1575,6 +1582,8 @@ impl Editor {
             strip_fling: None,
             strip_bar_grab: None,
             one_note_layout: false,
+            simplified_ui: false,
+            simplified_pen_count: 4,
             full_view: false,
             full_view_flush: false,
             ribbon: Ribbon::Draw,
@@ -2339,18 +2348,32 @@ impl Editor {
                 }
             }
         }
+        // The simplified layout floats its compact tool bar over the top of the page instead of keeping a full-width
+        // ribbon row; the canvas starts right below the app header.
+        let simplified_float = self.one_note_layout && self.simplified_ui && !present && !full_view;
         let bar_height = if present || full_view {
             0.0
         } else if self.one_note_layout {
-            ribbon::BAR_HEIGHT
+            if simplified_float {
+                0.0
+            } else {
+                ribbon::BAR_HEIGHT
+            }
         } else {
             56.0
         };
         let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_height));
+        let simplified_area = simplified_float
+            .then(|| Rect::from_min_size(full.min, vec2(full.width(), ribbon::BAR_HEIGHT)));
+        let simplified_pill = simplified_area.map(|area| self.simplified_ribbon_rect(ui, area));
         let bar_action = if present || full_view {
             None
         } else if self.one_note_layout {
-            self.ribbon_bar(ui, bar, th, icons)
+            if simplified_float {
+                None
+            } else {
+                self.ribbon_bar(ui, bar, th, icons)
+            }
         } else {
             self.top_bar(ui, bar, th, icons)
         };
@@ -2481,6 +2504,7 @@ impl Editor {
         if floating {
             self.float_rects.extend(favs.into_iter().chain(strip));
         }
+        self.float_rects.extend(simplified_pill);
         self.float_rects.extend(tools_panel);
         self.float_rects.extend(full_bar);
         self.float_rects
@@ -2556,10 +2580,18 @@ impl Editor {
         {
             act = Some(a);
         }
-        // Full view: the floating bar lies on top of the page.
+        // Full view and the simplified layout: the floating tool bar lies on top of the page.
         if let Some(r) = full_bar {
             Self::float_block(ui, r, "full_view");
             if let Some(a) = self.full_view_bar(ui, r, th, icons) {
+                act = Some(a);
+            }
+        }
+        if let Some(area) = simplified_area {
+            if let Some(r) = simplified_pill {
+                Self::float_block(ui, r, "simplified_bar");
+            }
+            if let Some(a) = self.ribbon_bar(ui, area, th, icons) {
                 act = Some(a);
             }
         }

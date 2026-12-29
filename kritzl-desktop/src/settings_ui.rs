@@ -1772,11 +1772,14 @@ fn render_section(
                 );
                 c.stacked(
                     "Anordnung",
-                    Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben."),
+                    Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben. Vereinfacht: reduzierte Kopfzeile mit kompakter schwebender Werkzeugleiste; Seitenleisten sind ausgeblendet, lassen sich bei „Abschnitte und Seiten“ über die Schaltfläche in der Kopfzeile öffnen."),
                     |ui| {
-                        // The third tile is the classic view with the tool row at the top (`goodnotesStyle`), not a
-                        // separate view (see AGENTS.md, "One app, not one per developer").
-                        let mut view = if s.one_note_layout {
+                        // The tiles select among the existing views and the simplified layout (`simplifiedUi`,
+                        // based on the Ribbon view with its own settings); it reuses the shared header/ribbon/editor
+                        // code, no additional editor or parallel UI is added.
+                        let mut view = if s.simplified_ui && s.one_note_layout {
+                            3
+                        } else if s.one_note_layout {
                             0
                         } else if s.goodnotes_style {
                             2
@@ -1791,15 +1794,26 @@ fn render_section(
                                 (0, "Ribbon-Ansicht", Mock::OneNote),
                                 (1, "Klassisch", Mock::Classic),
                                 (2, "Werkzeugzeile oben", Mock::RowClassic),
+                                (3, "Vereinfacht", Mock::Simplified),
                             ],
                         ) {
-                            s.one_note_layout = view == 0;
-                            if view != 0 {
+                            s.simplified_ui = view == 3;
+                            s.one_note_layout = view == 0 || view == 3;
+                            if view == 1 || view == 2 {
                                 s.goodnotes_style = view == 2;
                             }
                         }
                     },
                 );
+                // Own settings of the simplified layout (based on the Ribbon view).
+                if s.simplified_ui {
+                    c.choice(
+                        &mut s.simplified_pen_count,
+                        &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")],
+                        "Stifte in der vereinfachten Leiste",
+                        Some("Wie viele Stifte neben dem Radierer fest in der kompakten Werkzeugleiste stehen. Die übrigen bleiben über das Pfeilchen erreichbar."),
+                    );
+                }
                 if s.one_note_layout {
                     c.stacked(
                         "Notizbuch-Navigation",
@@ -1866,7 +1880,7 @@ fn render_section(
                         },
                     );
                 }
-                if s.one_note_layout {
+                if s.one_note_layout && !s.simplified_ui {
                     c.stacked(
                         "Werkzeuge im Zeichnen-Ribbon",
                         Some("Wähle die Werkzeuge für die Leiste. Die übrigen findest du unter «Weitere Befehle» (⋯)."),

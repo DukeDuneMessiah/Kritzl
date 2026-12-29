@@ -258,6 +258,11 @@ impl Config {
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
         settings.migrate_removed_views();
+        // The simplified layout is based on the Ribbon view: older or hand-edited configs with only
+        // `simplifiedUi: true` open it there.
+        if settings.simplified_ui {
+            settings.one_note_layout = true;
+        }
         // Existing configs without an explicit `oneNoteLayout` key also use the Ribbon view default.
         if v.get("settings")
             .is_some_and(|s| s.get("oneNoteLayout").is_none())
@@ -497,6 +502,9 @@ struct App {
     /// Full view of the OneNote view (`EdAction::FullView`): no header bar; `Some` holds whether the window was
     /// already in full screen before, so that leaving restores it.
     full_view: Option<bool>,
+    /// Editor action chosen in the simplified header (search, share, split …): handed to the editor's action handling
+    /// later in the same frame.
+    pending_editor_action: Option<EdAction>,
     /// Screen clip from another program (`screen_clip.rs`).
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     screen_clip: screen_clip::ScreenClip,
@@ -843,6 +851,7 @@ impl App {
             archive_export: None,
             ribbon: editor::Ribbon::Draw,
             full_view: None,
+            pending_editor_action: None,
             #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             screen_clip: Default::default(),
             tab_group: String::new(),
@@ -2466,7 +2475,8 @@ impl eframe::App for App {
             ui.disable();
         }
         let navigation_was_modal = self.navigation.modal_open();
-        let history_in_head = self.uses_notebook_navigation();
+        let history_in_head = self.uses_notebook_navigation()
+            || (self.cfg.settings.simplified_ui && self.cfg.settings.one_note_layout);
         if let Some(ed) = &mut self.editor {
             ed.history_in_head = history_in_head;
         }
@@ -2557,6 +2567,8 @@ impl eframe::App for App {
                 let _ = self.cfg.save();
             }
             ed.one_note_layout = self.cfg.settings.one_note_layout;
+            ed.simplified_ui = self.cfg.settings.simplified_ui;
+            ed.simplified_pen_count = self.cfg.settings.simplified_pen_count;
             ed.full_view = self.full_view.is_some();
             ed.ribbon = self.ribbon;
             ed.tab_color = ed
@@ -2601,7 +2613,9 @@ impl eframe::App for App {
             ed.hover_style = editor::HoverStyle::from_setting(&self.cfg.settings.hover_style);
             ed.hover_opacity = self.cfg.settings.hover_opacity;
             ed.hold_animation = self.cfg.settings.hold_animation;
-            ed.show_icon_labels = self.cfg.settings.show_icon_labels;
+            // The simplified interface never shows the small extra labels under the icons.
+            ed.show_icon_labels =
+                self.cfg.settings.show_icon_labels && !self.cfg.settings.simplified_ui;
             ed.ribbon_draw_tools = self.cfg.settings.ribbon_draw_tools;
             ed.git_tracked = git_tracked;
             ed.git_incoming = ed
@@ -2659,7 +2673,11 @@ impl eframe::App for App {
             let t_ed = Instant::now();
             ed.pending_hover.append(&mut self.pen.hover);
             let editor_rect = ui.max_rect();
-            let act = ed.ui(ui, &th, &mut self.icons, &pen, &self.pen);
+            let mut act = ed.ui(ui, &th, &mut self.icons, &pen, &self.pen);
+            // A command from the simplified app header (search, share, second notebook …) runs like one of the editor.
+            if let Some(header_act) = self.pending_editor_action.take() {
+                act = Some(header_act);
+            }
             if let Some(opening) = &self.opening {
                 loading_overlay(ui, &th, editor_rect, opening);
             }
@@ -2802,6 +2820,14 @@ impl eframe::App for App {
                     if let Err(e) = self.cfg.save() {
                         msg = Some(e);
                     }
+                }
+                Some(EdAction::SimplifiedUi(on)) => {
+                    self.cfg.settings.simplified_ui = on;
+                    ed.simplified_ui = on;
+                    if let Err(e) = self.cfg.save() {
+                        msg = Some(e);
+                    }
+                    ctx.request_repaint();
                 }
                 Some(EdAction::RibbonDrawTools(tools)) => {
                     self.cfg.settings.ribbon_draw_tools = tools;

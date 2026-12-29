@@ -420,6 +420,13 @@ pub struct Settings {
     /// installations; saved configs keep their stored `oneNoteLayout` value.
     #[serde(rename = "oneNoteLayout")]
     pub one_note_layout: bool,
+    /// Simplified layout (tile under Settings › Darstellung › Anordnung, based on the Ribbon view): reduced header
+    /// with a compact floating tool bar. Off by default; stored separately from the Ribbon view's own options.
+    #[serde(rename = "simplifiedUi")]
+    pub simplified_ui: bool,
+    /// Number of pens in the compact tool bar of the simplified layout (clamped to 1..=6, default 4).
+    #[serde(rename = "simplifiedPens")]
+    pub simplified_pen_count: u8,
     #[serde(rename = "showNotebookNavigation")]
     pub show_notebook_navigation: bool,
     /// The list of pages beside the sections of the navigation.
@@ -732,6 +739,8 @@ impl Default for Settings {
             ui_theme: "atelier".into(),
             // The Ribbon view is the default for new installations.
             one_note_layout: true,
+            simplified_ui: false,
+            simplified_pen_count: 4,
             show_notebook_navigation: false,
             navigation_pages: true,
             navigation_sections_width: 0.0,
@@ -941,6 +950,11 @@ impl Settings {
             "Die Einstellungsdatei passt nicht zu dieser Kritzl-Version.".to_string()
         })?;
         Ok(taken)
+    }
+
+    /// Pens shown in the compact tool bar of the simplified layout (clamped to 1..=6).
+    pub fn simplified_pens(&self) -> usize {
+        self.simplified_pen_count.clamp(1, 6) as usize
     }
 
     /// Whether the own header bar (`toolbarMore`, `toolbarOrder`) applies; see `custom_header_bar`.

@@ -137,7 +137,7 @@ pub(super) fn step(
 }
 
 impl Editor {
-    pub(super) fn begin_search(&mut self) {
+    pub(crate) fn begin_search(&mut self) {
         let active = self.active_mut();
         active.finish_text();
         active.clear_pdf_matches();

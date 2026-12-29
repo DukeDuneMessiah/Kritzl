@@ -78,6 +78,8 @@ pub(super) enum Cmd {
     Full,
     Share,
     Settings,
+    /// Setting "Vereinfachte Oberfläche" (simplified interface): a switch in the overflow menu.
+    SimplifiedUi,
     Shapes,
     Ruler,
     Hold,
@@ -241,7 +243,8 @@ impl Cmd {
     fn is_switch(self) -> bool {
         matches!(
             self,
-            Self::Ruler
+            Self::SimplifiedUi
+                | Self::Ruler
                 | Self::Hold
                 | Self::ScribbleErase
                 | Self::Math
@@ -278,6 +281,7 @@ impl Cmd {
             Self::Full => ("r_full", "Vollansicht", false, false),
             Self::Share => ("r_share", "Teilen und exportieren", false, false),
             Self::Settings => ("r_gear", "Einstellungen", false, false),
+            Self::SimplifiedUi => ("r_eye", "Vereinfachte Oberfläche", false, false),
             Self::Shapes => ("r_shapes", "Formen", true, true),
             Self::Ruler => ("r_ruler", "Lineal", false, false),
             Self::Hold => ("r_hold", "Form beim Halten", false, false),
@@ -417,6 +421,7 @@ fn short_icon_label(cmd: Cmd) -> &'static str {
         Cmd::Full => "Vollbild",
         Cmd::Share => "Export",
         Cmd::Settings => "Optionen",
+        Cmd::SimplifiedUi => "Einfach",
         Cmd::Hold => "Halten",
         Cmd::ScribbleErase => "Kritzeln",
         Cmd::Math => "Mathe",
@@ -793,6 +798,7 @@ impl Editor {
             Cmd::Comment => a.comment_tool,
             Cmd::CommentList => a.comment_list.is_some(),
             Cmd::Full => self.full_view,
+            Cmd::SimplifiedUi => self.simplified_ui,
             Cmd::OutFrame => a.frame_edit.is_some(),
             _ => false,
         }
@@ -834,6 +840,7 @@ impl Editor {
                 Ok(None)
             }
             Cmd::Settings => Ok(Some(EdAction::Settings)),
+            Cmd::SimplifiedUi => Ok(Some(EdAction::SimplifiedUi(!self.simplified_ui))),
             Cmd::Full => Ok(Some(EdAction::FullView(!self.full_view))),
             Cmd::ScreenClip => Ok(Some(EdAction::ScreenClip)),
             Cmd::OutFrame => {
@@ -3067,6 +3074,9 @@ impl Editor {
         th: &Theme,
         icons: &mut Icons,
     ) -> Option<EdAction> {
+        if self.simplified_ui {
+            return self.simplified_ribbon_bar(ui, bar, th, icons);
+        }
         let mut act = None;
         let mut art = std::mem::take(&mut self.ribbon_state.art);
         {
@@ -3163,6 +3173,195 @@ impl Editor {
                     rx = nx + GAP;
                 }
             }
+        }
+        self.pen_props_ui(ui, th, icons, &mut art);
+        self.ribbon_state.art = art;
+        if let Some(message) = self.pending_toast.take() {
+            act = Some(EdAction::Toast(message));
+        }
+        act
+    }
+
+    /// Groups of the compact floating bar in the simplified interface. The Draw section keeps only the pens, lasso,
+    /// text, shapes and ruler in the bar; all other tools stay in the "+" menu.
+    fn simplified_ribbon_groups(&self) -> Vec<Vec<Item>> {
+        use Cmd::*;
+        if self.ribbon != Ribbon::Draw {
+            return self.ribbon_groups();
+        }
+        let cmds = |list: &[Cmd]| list.iter().map(|&c| Item::Cmd(c)).collect::<Vec<_>>();
+        vec![vec![Item::Pens], cmds(&[Lasso, Text, Shapes, Ruler])]
+    }
+
+    /// Layout of the compact floating bar: groups, widths, fit, number of pens and the pill rectangle. Shared by the
+    /// drawing pass and the pre-canvas pass that reserves the pill area in `float_rects`.
+    fn simplified_ribbon_layout(
+        &self,
+        ui: &Ui,
+        bar: Rect,
+    ) -> (Vec<Vec<Item>>, Vec<GroupWidth>, RowFit, usize, Rect) {
+        let groups = self.simplified_ribbon_groups();
+        let actual_pens = if self.ribbon == Ribbon::Draw {
+            self.presets.len()
+        } else {
+            0
+        };
+        // The simplified layout has its own setting for how many pens stay in the compact bar; the rest of the set
+        // is behind the chevron of the pens.
+        let max_pens = actual_pens.min(self.simplified_pen_count.clamp(1, 6) as usize);
+        let reserve_more_pen = actual_pens > max_pens;
+        let widths: Vec<GroupWidth> = groups
+            .iter()
+            .map(|group| {
+                let compact = self.group_width(ui, group, false);
+                GroupWidth {
+                    labeled: compact,
+                    compact,
+                    pens: group.contains(&Item::Pens),
+                }
+            })
+            .collect();
+        let avail = (bar.width() - 32.0 - if reserve_more_pen { PEN_MORE } else { 0.0 }).max(120.0);
+        let fit = fit_groups(&widths, avail, max_pens, true);
+        let content_w = |shown: usize, pens: usize| -> f32 {
+            let mut w = 0.0;
+            for (i, width) in widths.iter().enumerate().take(shown) {
+                if i > 0 {
+                    w += SEP;
+                }
+                w += width.compact;
+                if width.pens {
+                    w += pens as f32 * CELL;
+                    if pens < actual_pens {
+                        w += PEN_MORE;
+                    }
+                }
+            }
+            w + SEP + BTN
+        };
+        let inner = content_w(fit.shown, fit.pens);
+        let pill_h = if cfg!(target_os = "android") {
+            44.0
+        } else {
+            38.0
+        };
+        let r = Rect::from_center_size(
+            pos2(bar.center().x, bar.center().y),
+            vec2((inner + 16.0).min(bar.width() - 8.0), pill_h),
+        );
+        (groups, widths, fit, actual_pens, r)
+    }
+
+    /// Rectangle of the floating tool bar in the simplified layout (to block the pen and draw it above the page).
+    pub(super) fn simplified_ribbon_rect(&self, ui: &Ui, bar: Rect) -> Rect {
+        self.simplified_ribbon_layout(ui, bar).4
+    }
+
+    /// Simplified interface (`simplifiedUi`): the active section's essentials in a compact, centered, floating bar.
+    /// No full-width ribbon background; the remaining commands and the switch back sit in the "+" menu.
+    pub(super) fn simplified_ribbon_bar(
+        &mut self,
+        ui: &mut Ui,
+        bar: Rect,
+        th: &Theme,
+        icons: &mut Icons,
+    ) -> Option<EdAction> {
+        let mut act = None;
+        let mut art = std::mem::take(&mut self.ribbon_state.art);
+        let (groups, _widths, fit, _actual_pens, r) = self.simplified_ribbon_layout(ui, bar);
+        Self::soft_shadow(ui.painter(), r, 16, th);
+        ui.painter().rect(
+            r,
+            CornerRadius::same(16),
+            th.toolbar,
+            Stroke::new(1.0, th.line2),
+            StrokeKind::Inside,
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("ribbon_simplified")
+                .max_rect(r),
+        );
+        child.set_clip_rect(r.intersect(ui.clip_rect()));
+        let ui = &mut child;
+        let cy = r.center().y;
+        let mut x = r.left() + 8.0;
+        for (gi, group) in groups.iter().enumerate().take(fit.shown) {
+            if gi > 0 {
+                x = Self::separator(ui, x, cy, th);
+            }
+            for (ii, &item) in group.iter().enumerate() {
+                if ii > 0 {
+                    x += GAP;
+                }
+                let (nx, a) = match item {
+                    Item::Cmd(cmd) => self.ribbon_cmd(ui, x, cy, cmd, false, th, icons),
+                    Item::Background => self.background_segment(ui, x, cy, false, th),
+                    Item::Pens => self.pens_ui(ui, x, r, fit.pens, &mut art, th, icons),
+                };
+                if a.is_some() {
+                    act = a;
+                }
+                x = nx;
+            }
+        }
+        x = Self::separator(ui, x, cy, th);
+        let more_rect = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(BTN, BTN));
+        let resp = ui
+            .interact(more_rect, ui.scope_id().with("ribbon_more"), Sense::click())
+            .on_hover_text(crate::i18n::t("Weitere Befehle"));
+        if resp.hovered() {
+            ui.painter()
+                .rect_filled(more_rect, CornerRadius::same(7), th.hover());
+        }
+        icons.paint(ui.painter(), more_rect.center(), 20.0, "r_plus", th.ink);
+        egui::Popup::menu(&resp)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .app_menu()
+            .show(|ui| {
+                let in_groups: Vec<Cmd> = groups
+                    .iter()
+                    .flatten()
+                    .filter_map(|item| match item {
+                        Item::Cmd(cmd) => Some(*cmd),
+                        _ => None,
+                    })
+                    .collect();
+                let items: Vec<Item> = if self.ribbon == Ribbon::Draw {
+                    draw_tools()
+                        .map(|(_, cmd)| Item::Cmd(cmd))
+                        .filter(|item| match item {
+                            Item::Cmd(cmd) => !in_groups.contains(cmd),
+                            _ => true,
+                        })
+                        .collect()
+                } else {
+                    groups[fit.shown..].iter().flatten().copied().collect()
+                };
+                let labels = items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Item::Cmd(cmd) => Some((cmd.info().label, "")),
+                        _ => None,
+                    })
+                    .chain(std::iter::once(("Vereinfachte Oberfläche", "")));
+                ui.set_width(super::pointer::menu_width(ui, labels) + 48.0);
+                for item in items {
+                    if let Some(a) = self.overflow_entry(ui, item, th) {
+                        act = Some(a);
+                    }
+                }
+                super::pointer::menu_separator(ui, th);
+                if let Some(a) = self.overflow_entry(ui, Item::Cmd(Cmd::SimplifiedUi), th) {
+                    if matches!(a, EdAction::SimplifiedUi(_)) {
+                        ui.close();
+                    }
+                    act = Some(a);
+                }
+            });
+        self.ribbon_state.bar = Some(r);
+        if let Some(a) = self.tool_drag_step(ui, r, Some(more_rect), th, icons) {
+            act = Some(a);
         }
         self.pen_props_ui(ui, th, icons, &mut art);
         self.ribbon_state.art = art;
@@ -4276,6 +4475,60 @@ mod tests {
             kritzl_core::page_template::paper(ed.page_ref()),
             None,
             "nur die eine Seite"
+        );
+    }
+
+    /// The simplified interface keeps the Draw bar to pens, lasso, text, shapes and ruler; the rest stays reachable
+    /// through the "+" menu, and the section switch has its own command.
+    #[test]
+    fn simplified_ribbon_keeps_the_essentials_and_leaves_the_rest_for_the_overflow() {
+        let (mut ed, _) = onenote_editor();
+        ed.simplified_ui = true;
+        ed.ribbon = Ribbon::Draw;
+        let groups = ed.simplified_ribbon_groups();
+        assert_eq!(groups.len(), 2);
+        assert!(groups[0].contains(&Item::Pens));
+        let cmds: Vec<Cmd> = groups[1]
+            .iter()
+            .filter_map(|item| match item {
+                Item::Cmd(cmd) => Some(*cmd),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cmds, vec![Cmd::Lasso, Cmd::Text, Cmd::Shapes, Cmd::Ruler]);
+        assert!(!cmds.contains(&Cmd::Snap) && !cmds.contains(&Cmd::Hold));
+        let ctx = egui::Context::default();
+        assert!(matches!(
+            ed.run_cmd(Cmd::SimplifiedUi, &ctx),
+            Some(EdAction::SimplifiedUi(false))
+        ));
+        ed.ribbon = Ribbon::Insert;
+        assert_eq!(ed.simplified_ribbon_groups(), ed.ribbon_groups());
+    }
+
+    /// The compact tool bar of the simplified layout floats over the page: the canvas starts right below the app
+    /// header and the pill lies in the canvas area and in `float_rects` (so no stroke starts on it).
+    #[test]
+    fn simplified_layout_floats_the_tool_bar_over_the_page() {
+        let (mut ed, ctx) = onenote_editor();
+        ed.one_note_layout = true;
+        ed.simplified_ui = true;
+        frame(&mut ed, &ctx, 1000.0, vec![]);
+        frame(&mut ed, &ctx, 1000.0, vec![]);
+        let canvas = ed.canvas_rect.expect("canvas");
+        assert!(
+            canvas.top() < 10.0,
+            "canvas starts right below the app header, not below a ribbon row: {canvas:?}"
+        );
+        let bar = ed
+            .float_rects
+            .iter()
+            .copied()
+            .find(|r| r.width() > 200.0 && r.height() < 80.0)
+            .expect("floating tool bar in float_rects");
+        assert!(
+            bar.top() < canvas.top() + 20.0 && bar.bottom() > canvas.top() + 20.0,
+            "tool bar overlaps the top of the page: {bar:?}"
         );
     }
 

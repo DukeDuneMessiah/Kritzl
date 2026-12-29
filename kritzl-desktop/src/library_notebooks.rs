@@ -1429,6 +1429,63 @@ mod tests {
         host::save_notebook(&file, &dir.join("Beispiel Kommentarseite.kritzel")).unwrap();
     }
 
+    /// Example notebook `claude/beispiele/vereinfachte-oberflaeche/`: explains the optional simplified interface and
+    /// gives a page to write on with it. `cargo test -p kritzl-desktop --lib example_notebook_simplified_ui -- --ignored`
+    #[test]
+    #[ignore]
+    fn example_notebook_simplified_ui() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../claude/beispiele/vereinfachte-oberflaeche");
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = serde_json::from_value(serde_json::json!({
+            "id": "beispiel-vereinfachte-oberflaeche",
+            "title": "Beispiel Vereinfachte Oberfläche",
+            "pages": [
+                {"id": "s1", "w": 595, "h": 842, "tpl": "LINED"}
+            ]
+        }))
+        .unwrap();
+        let mut file = kritzl_core::archive::KritzlFile::new(meta);
+        file.pages.insert(
+            "s1".into(),
+            serde_json::from_value(serde_json::json!({"elements": []})).unwrap(),
+        );
+        let text = |id: &str, text: &str, y: f64, size: f64| -> kritzl_core::model::Element {
+            serde_json::from_value(serde_json::json!(
+                {"t": "x", "id": id, "text": text, "x": 48, "y": y, "size": size, "c": -16777216}
+            ))
+            .unwrap()
+        };
+        let page = file.pages.get_mut("s1").unwrap();
+        page.elements
+            .push(text("t1", "Vereinfachte Oberfläche", 70.0, 25.0));
+        for (i, (line, y)) in [
+            ("Optional: nur die wichtigsten Werkzeuge, mehr Platz für die Seite.", 118.0),
+            ("Einschalten: Einstellungen › Darstellung › Anordnung › Vereinfacht", 170.0),
+            ("Oder im Menü: am Fachnamen in der Ribbon-Ansicht, solange der vereinfachte Bereich aktiv ist.", 202.0),
+            ("Ribbon-Ansicht: oben bleiben Zurück, Fach, Notizbuch und die Bereiche Zeichnen, Einfügen, Seite, Lernen.", 250.0),
+            ("Die wichtigsten Werkzeuge schweben kompakt über dem oberen Rand der Seite; weitere liegen hinter dem Plus am Ende der Leiste.", 282.0),
+            ("Der Fach-Button links bleibt wie gewohnt; der Notizbuchname steht ohne Schrägstrich daneben.", 330.0),
+            ("Eigene Einstellung: „Stifte in der vereinfachten Leiste“; bei „Abschnitte und Seiten“ erscheint der Knopf für die Seitenleiste.", 378.0),
+            ("Ausschalten geht jederzeit über dasselbe Menü oder die Anordnung in den Einstellungen.", 426.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            page.elements.push(text(
+                &format!("t{}", i + 2),
+                line,
+                y,
+                14.0,
+            ));
+        }
+        host::save_notebook(
+            &file,
+            &dir.join("Beispiel Vereinfachte Oberflaeche.kritzel"),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn several_pdfs_land_next_to_each_other_and_one_opens_directly() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
