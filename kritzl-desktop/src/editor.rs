@@ -222,7 +222,7 @@ pub(crate) use math::math_demo;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use page_list::{PAGE_MENU_WIDTH, PageKind, PageListChoice, PagePlace};
 pub use ribbon::Ribbon;
-pub(crate) use ribbon::draw_toolbar_settings;
+pub(crate) use ribbon::{draw_toolbar_settings, share_menu_items};
 #[path = "editor_bookmarks.rs"]
 mod bookmarks;
 #[path = "editor_bucket.rs"]
@@ -983,6 +983,8 @@ pub struct Editor {
     pub full_view: bool,
     /// Full view as last laid out: the page then starts flush at the top edge instead of 16 pt below it.
     full_view_flush: bool,
+    /// Margin above a fitted paper page as last laid out: adjusts when full view or the simplified layout changes.
+    page_top_margin: f32,
     /// Chosen section of the OneNote ribbon; the app keeps it across tab switches.
     pub ribbon: Ribbon,
     /// Color of the active tab for the line above the ribbon.
@@ -1586,6 +1588,7 @@ impl Editor {
             simplified_pen_count: 4,
             full_view: false,
             full_view_flush: false,
+            page_top_margin: PAGE_TOP_MARGIN,
             ribbon: Ribbon::Draw,
             tab_color: None,
             ribbon_state: Default::default(),
@@ -2051,6 +2054,28 @@ impl Editor {
         self.presentation.is_none()
     }
 
+    /// Canvas rectangle of the last frame (used by headless layout tests).
+    #[cfg(test)]
+    pub(crate) fn canvas_rect(&self) -> Option<Rect> {
+        self.canvas_rect
+    }
+
+    /// Top margin of a fitted paper page: none in full view, the floating tool bar height plus the normal margin in
+    /// the simplified layout, otherwise the normal margin.
+    pub(super) fn page_fit_top_margin(&self) -> f32 {
+        if self.full_view_flush {
+            0.0
+        } else if self.one_note_layout
+            && self.simplified_ui
+            && self.presentation.is_none()
+            && self.changes.is_none()
+        {
+            PAGE_TOP_MARGIN + ribbon::BAR_HEIGHT
+        } else {
+            PAGE_TOP_MARGIN
+        }
+    }
+
     pub(super) fn open_navigation_page(&mut self, index: usize) {
         self.split.active = false;
         self.go_aligned(index, scroll::Align::Top);
@@ -2336,21 +2361,25 @@ impl Editor {
         // Top bar (TopAppBar 56 dp): back, title/page, pen bar, actions.
         // In the OneNote view, the ribbon with its sections instead (`editor_ribbon.rs`).
         let full_view = self.full_view && self.one_note_layout && !present;
-        // Full view: the page goes flush to the top edge. The 16 pt fit margin showed as a strip of background color
-        // above the page and next to the floating pens (user report 2026-11-20). Leaving restores the margin.
-        if full_view != self.full_view_flush {
-            self.full_view_flush = full_view;
-            if !self.is_endless_page() && !self.scroll_mode() {
-                if full_view && (0.0..=PAGE_TOP_MARGIN + 0.5).contains(&self.offset.y) {
-                    self.offset.y = 0.0;
-                } else if !full_view && self.offset.y.abs() < 0.5 {
-                    self.offset.y = PAGE_TOP_MARGIN;
-                }
-            }
-        }
         // The simplified layout floats its compact tool bar over the top of the page instead of keeping a full-width
         // ribbon row; the canvas starts right below the app header.
         let simplified_float = self.one_note_layout && self.simplified_ui && !present && !full_view;
+        // Full view: the page goes flush to the top edge. The 16 pt fit margin showed as a strip of background color
+        // above the page and next to the floating pens (user report 2026-11-20). Leaving restores the margin; the
+        // simplified layout reserves the ribbon height above the page so its floating bar does not cover the page.
+        self.full_view_flush = full_view;
+        let desired_top = self.page_fit_top_margin();
+        if (desired_top - self.page_top_margin).abs() > 0.01 {
+            if !self.is_endless_page() && !self.scroll_mode() {
+                let near_old = (self.offset.y - self.page_top_margin).abs() < 0.5;
+                let near_flush =
+                    full_view && (0.0..=self.page_top_margin + 0.5).contains(&self.offset.y);
+                if near_old || near_flush {
+                    self.offset.y = desired_top;
+                }
+            }
+            self.page_top_margin = desired_top;
+        }
         let bar_height = if present || full_view {
             0.0
         } else if self.one_note_layout {
@@ -2363,9 +2392,6 @@ impl Editor {
             56.0
         };
         let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_height));
-        let simplified_area = simplified_float
-            .then(|| Rect::from_min_size(full.min, vec2(full.width(), ribbon::BAR_HEIGHT)));
-        let simplified_pill = simplified_area.map(|area| self.simplified_ribbon_rect(ui, area));
         let bar_action = if present || full_view {
             None
         } else if self.one_note_layout {
@@ -2507,7 +2533,6 @@ impl Editor {
         if floating {
             self.float_rects.extend(favs.into_iter().chain(strip));
         }
-        self.float_rects.extend(simplified_pill);
         self.float_rects.extend(tools_panel);
         self.float_rects.extend(full_bar);
         self.float_rects
@@ -2569,8 +2594,28 @@ impl Editor {
             && self.pdf_clip.is_none()
             && !self.width_menu
             && !self.shape_menu;
+        // The compact tool bar of the simplified layout is centered over this notebook's canvas (not over the
+        // whole window when a document is open alongside or side columns take space). When the notebook's half is
+        // too narrow for it, it uses the whole canvas and `Split::ui` moves the other half's header below it.
+        let simplified_layout = simplified_float.then(|| {
+            let span = self.notebook_span(canvas);
+            let span_top = Rect::from_min_size(span.min, vec2(span.width(), ribbon::BAR_HEIGHT));
+            let canvas_top =
+                Rect::from_min_size(canvas.min, vec2(canvas.width(), ribbon::BAR_HEIGHT));
+            let (room, pill) = self.simplified_ribbon_place(ui, span_top, canvas_top);
+            (room, pill)
+        });
+        let simplified_pill = simplified_layout.map(|(_, pill)| pill);
+        let simplified_room = simplified_layout.map(|(room, _)| room);
+        if let Some(pill) = simplified_pill {
+            self.float_rects.push(pill);
+            if let Some(right) = &mut self.split.editor {
+                right.float_rects.push(pill);
+            }
+        }
         let mut split = std::mem::take(&mut self.split);
         split.full_bar = full_bar;
+        split.top_bar = simplified_pill;
         match split.ui(self, ui, canvas, th, icons, pen, pen_eraser, allow_start) {
             Ok(Some(action)) => act = Some(action),
             Ok(None) => {}
@@ -2590,11 +2635,11 @@ impl Editor {
                 act = Some(a);
             }
         }
-        if let Some(area) = simplified_area {
+        if let Some(room) = simplified_room {
             if let Some(r) = simplified_pill {
                 Self::float_block(ui, r, "simplified_bar");
             }
-            if let Some(a) = self.ribbon_bar(ui, area, th, icons) {
+            if let Some(a) = self.ribbon_bar(ui, room, th, icons) {
                 act = Some(a);
             }
         }
