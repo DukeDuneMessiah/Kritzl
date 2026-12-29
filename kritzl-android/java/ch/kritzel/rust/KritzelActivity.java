@@ -93,6 +93,78 @@ public class KritzelActivity extends NativeActivity {
         return activity != null && ClipImageProvider.copy(activity, image, extension);
     }
 
+    private static final int REQ_PHOTOS = 4713;
+    private static final long MAX_SCREENSHOT_BYTES = 40L * 1024 * 1024;
+
+    private static String photoPermission() {
+        return android.os.Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_IMAGES"
+                : "android.permission.READ_EXTERNAL_STORAGE";
+    }
+
+    /** Called from Rust when the user switches on pasting screenshots: system dialog for access to pictures. */
+    public static void askScreenshotAccess() {
+        final KritzelActivity activity = instance;
+        if (activity == null) {
+            return;
+        }
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (activity.checkSelfPermission(photoPermission())
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    activity.requestPermissions(new String[] {photoPermission()}, REQ_PHOTOS);
+                }
+            }
+        });
+    }
+
+    /**
+     * Called from Rust on paste: the newest screenshot saved at or after this time (Unix milliseconds), or null
+     * without one or without the permission.
+     */
+    public static byte[] newestScreenshot(long afterMillis) {
+        KritzelActivity activity = instance;
+        if (activity == null || activity.checkSelfPermission(photoPermission())
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return null;
+        }
+        Uri images = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        try {
+            Uri uri = null;
+            Cursor cursor = activity.getContentResolver().query(images, new String[] {"_id", "_size"},
+                    "bucket_display_name LIKE '%creenshot%' AND date_added >= ?",
+                    new String[] {String.valueOf(afterMillis / 1000)}, "date_added DESC, _id DESC");
+            if (cursor != null) {
+                try {
+                    if (cursor.moveToFirst() && cursor.getLong(1) <= MAX_SCREENSHOT_BYTES) {
+                        uri = android.content.ContentUris.withAppendedId(images, cursor.getLong(0));
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+            InputStream in = uri == null ? null : activity.getContentResolver().openInputStream(uri);
+            if (in == null) {
+                return null;
+            }
+            try {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, n);
+                }
+                return out.toByteArray();
+            } finally {
+                in.close();
+            }
+        } catch (java.io.IOException e) {
+            return null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Text of the on-screen keyboard that has no key events, until Rust takes it ({@link #takeTypedText}). */
     private static final StringBuilder TYPED_TEXT = new StringBuilder();
 

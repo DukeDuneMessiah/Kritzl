@@ -809,6 +809,8 @@ pub struct Editor {
     pub snap_radius: f64,
     pub snap_grid: f64,
     pub snap_line_grid: bool,
+    /// Tablet: pasting takes a screenshot that is newer than the clipboard (setting `pasteScreenshots`).
+    pub paste_screenshots: bool,
     /// Parts of the magnet (settings `snapAngle`, `snapObjects`); both only count while `snap_enabled`.
     pub snap_angle: bool,
     pub snap_objects: bool,
@@ -1473,6 +1475,7 @@ impl Editor {
             snap_radius: 16.0,
             snap_grid: 0.0,
             snap_line_grid: true,
+            paste_screenshots: false,
             snap_angle: true,
             snap_objects: true,
             snap_resize: true,

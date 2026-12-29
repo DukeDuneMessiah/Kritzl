@@ -26,6 +26,11 @@ const CROSS_SHARE: f32 = 0.25;
 const CROSS_MIN: f32 = 2.0;
 /// A flat stroke beside a fraction bar and at most this far from its height is an operator (=, -), not its writing.
 const BESIDE_AXIS: f32 = 10.0;
+/// An upright stroke of at least this height (page points) and at most this width relative to it closes a fraction.
+const WALL_MIN: f32 = 12.0;
+const WALL_SLIM: f32 = 0.4;
+/// Distance the bar keeps from it.
+const WALL_GAP: f32 = 1.5;
 /// Share of the height of a root that writing must start above its baseline to belong under it.
 const ROOT_LINE: f32 = 0.2;
 /// Largest extent (page points) of an i/j dot.
@@ -451,9 +456,18 @@ fn fit_bar(
         return None;
     }
     let gap = 60f32.min(22f32.max(0.6 * len));
+    // An evaluation line "|" or a bracket beside the fraction closes it: what stands behind belongs to that sign.
+    let (from, to) = walls(bar, ink, self_id);
+    let inside = |c: &Ink| c.cx() > from && c.cx() < to;
+    if must.id != self_id && !inside(must) {
+        return None;
+    }
     // Writing that lies completely beside the stroke does not lengthen it: a label, a term or the next fraction on
     // the same line are no numerator. A bar grows only with what is written over or under it afterwards (`must`).
     let keep = |c: &Ink| {
+        if !inside(c) {
+            return false;
+        }
         let under = c.r >= bar[0] && c.l <= bar[1];
         let operator = c.b - c.t <= 3.5 && (c.cy() - y).abs() <= BESIDE_AXIS;
         if operator || (c.t < y - CROSS_MIN && c.b > y + CROSS_MIN) {
@@ -503,7 +517,67 @@ fn fit_bar(
         return None;
     }
     let pad = (0.12 * (x2 - x1)).clamp(3.0, 8.0);
-    Some([x1 - pad, y, x2 + pad])
+    let (x1, x2) = (
+        (x1 - pad).max(from + WALL_GAP),
+        (x2 + pad).min(to - WALL_GAP),
+    );
+    (x2 - x1 >= MIN_BAR).then_some([x1, y, x2])
+}
+
+/// Where upright strokes (evaluation line, bracket) beside the bar or on its outer quarter pass its height: the
+/// nearest left and right of it. Infinite without one.
+fn walls(bar: &[f32], ink: &[Ink], self_id: &str) -> (f32, f32) {
+    let (x1, x2, y) = (bar[0], bar[1], bar[2]);
+    let quarter = 0.25 * (x2 - x1);
+    let (mut from, mut to) = (f32::NEG_INFINITY, f32::INFINITY);
+    for c in ink {
+        let h = c.b - c.t;
+        let reach = CROSS_MIN.max(CROSS_SHARE * h);
+        if c.id == self_id
+            || h < WALL_MIN
+            || c.r - c.l > WALL_SLIM * h
+            || c.t > y - reach
+            || c.b < y + reach
+        {
+            continue;
+        }
+        let Some(x) = c.pts.as_chunks::<3>().0.windows(2).find_map(|w| {
+            let (a, b) = (w[0], w[1]);
+            ((a[1] - y) * (b[1] - y) <= 0.0 && a[1] != b[1])
+                .then(|| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+        }) else {
+            continue;
+        };
+        if x <= x1 + quarter {
+            from = from.max(x);
+        } else if x >= x2 - quarter {
+            to = to.min(x);
+        }
+    }
+    (from, to)
+}
+
+/// A straight upright line or a bracket made by holding, as writing for [`process`]: it closes a fraction just like
+/// a handwritten one.
+pub fn upright_shape(shape: &crate::model::Shape) -> Option<Ink> {
+    let lines = match shape.k.as_str() {
+        "LINE" if shape.p.len() >= 4 => {
+            vec![vec![[shape.p[0], shape.p[1]], [shape.p[2], shape.p[3]]]]
+        }
+        k if k.starts_with("PAREN_") || k.starts_with("BRACKET_") => {
+            crate::geom::math_paths(k, &shape.p)?
+        }
+        _ => return None,
+    };
+    let pts = lines
+        .iter()
+        .max_by_key(|line| line.len())?
+        .iter()
+        .flat_map(|q| [q[0] as f32, q[1] as f32, 0.5])
+        .collect();
+    let ink = Ink::new(&shape.id, pts);
+    let h = ink.b - ink.t;
+    (h >= WALL_MIN && ink.r - ink.l <= WALL_SLIM * h).then_some(ink)
 }
 
 /// Does another stroke cut through the horizontal stroke `bar` (x left, x right, y)? Only a real cut counts: the other
@@ -2324,6 +2398,65 @@ mod tests {
                 "{outs:?}"
             );
         }
+    }
+
+    /// User report 2026-12-29: ∂z/∂x with an evaluation line "|" and "0,−1" at its foot; the bar grew through the line.
+    #[test]
+    fn a_fraction_bar_never_grows_past_an_upright_line_or_a_bracket() {
+        let num = segment("num", (104.0, 82.0), (116.0, 97.0));
+        let den = segment("den", (104.0, 104.0), (116.0, 118.0));
+        let line = segment("bar", (97.0, 100.0), (123.0, 100.0));
+        let paren = Ink::new(
+            "paren",
+            (0..=10)
+                .flat_map(|i| {
+                    let t = i as f32 / 10.0;
+                    [121.0 + 24.0 * t * (1.0 - t), 78.0 + 48.0 * t, 0.5]
+                })
+                .collect(),
+        );
+        // Beside the bar, on its padded end, slightly slanted, and a closing bracket.
+        for wall in [
+            segment("wall", (126.0, 72.0), (126.0, 130.0)),
+            segment("wall", (120.0, 72.0), (120.0, 130.0)),
+            segment("wall", (128.0, 72.0), (124.0, 130.0)),
+            paren,
+        ] {
+            let bars = [BarRef {
+                id: "bar".into(),
+                x1: 97.0,
+                x2: 123.0,
+                y: 100.0,
+            }];
+            let mut ink = vec![num.clone(), den.clone(), line.clone(), wall.clone()];
+            for s in [
+                segment("zero", (130.0, 106.0), (137.0, 119.0)),
+                segment("comma", (139.0, 116.0), (138.0, 121.0)),
+                segment("minus", (141.0, 113.0), (147.0, 113.0)),
+                segment("one", (150.0, 105.0), (150.0, 119.0)),
+            ] {
+                ink.push(s.clone());
+                let (plan, _) = process(&s, &ink, &bars, &[], &none());
+                let outs = plan.map(|p| p.outs).unwrap_or_default();
+                assert!(
+                    outs.iter().all(|o| o.pts[2] <= 126.0),
+                    "{} after {:?}: {outs:?}",
+                    s.id,
+                    wall.pts[0]
+                );
+            }
+        }
+        // Without the line the denominator still grows.
+        let s = segment("more", (121.0, 104.0), (129.0, 118.0));
+        let ink = [num, den, line, s.clone()];
+        let bars = [BarRef {
+            id: "bar".into(),
+            x1: 97.0,
+            x2: 123.0,
+            y: 100.0,
+        }];
+        let (plan, _) = process(&s, &ink, &bars, &[], &none());
+        assert!(plan.expect("grows").outs[0].pts[2] > 129.0);
     }
 
     #[test]

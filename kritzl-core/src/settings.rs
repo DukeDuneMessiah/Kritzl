@@ -327,6 +327,9 @@ pub struct Settings {
     /// A line end attaching to another line also keeps to the grid (user request, 2026-11-26).
     #[serde(rename = "snapLineGrid")]
     pub snap_line_grid: bool,
+    /// Tablet: pasting takes the newest screenshot when it is newer than the clipboard (needs the photo permission).
+    #[serde(rename = "pasteScreenshots")]
+    pub paste_screenshots: bool,
     /// Part of the magnet: lines lock to 0°/45°/90°, held lines to 45°, the ruler to 15° steps.
     #[serde(rename = "snapAngle")]
     pub snap_angle: bool,
@@ -703,6 +706,7 @@ impl Default for Settings {
             snap_radius: 16.0,
             snap_grid: 0.0,
             snap_line_grid: true,
+            paste_screenshots: false,
             snap_angle: true,
             snap_objects: true,
             snap_resize: true,

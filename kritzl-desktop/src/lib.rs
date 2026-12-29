@@ -2588,6 +2588,7 @@ impl eframe::App for App {
             ed.snap_radius = self.cfg.settings.snap_radius;
             ed.snap_grid = self.cfg.settings.snap_grid;
             ed.snap_line_grid = self.cfg.settings.snap_line_grid;
+            ed.paste_screenshots = self.cfg.settings.paste_screenshots;
             ed.snap_angle = self.cfg.settings.snap_angle;
             ed.snap_objects = self.cfg.settings.snap_objects;
             ed.snap_resize = self.cfg.settings.snap_resize;

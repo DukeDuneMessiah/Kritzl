@@ -198,6 +198,10 @@ impl Editor {
         let (pw, ph) = (page.w, page.h);
         let w = 400.0;
         let h = diagram::equal_scale_height(spec, w).unwrap_or(300.0);
+        let lattice = self.paper_lattice();
+        let (w, h) = lattice
+            .and_then(|(cell, _)| diagram::lattice_size(spec, (w, h), cell, Some((pw, ph))))
+            .unwrap_or((w, h));
         let (x, y) = insert_at.filter(|(id, _)| *id == page.id).map_or_else(
             || {
                 let (x, y) = self.canvas_rect.map_or((pw / 2.0, ph / 3.0), |rect| {
@@ -220,6 +224,9 @@ impl Editor {
             .filter_map(kritzl_core::geom::element_bounds)
             .collect();
         let (x, y) = diagram::free_spot((x.max(0.0), y.max(0.0)), (w, h), (pw, ph), &others);
+        let (x, y) = lattice.map_or((x, y), |lattice| {
+            diagram::lattice_place(spec, (x, y, w, h), lattice, Some((pw, ph)), &others)
+        });
         let d = Diagram {
             id: id.clone(),
             x,

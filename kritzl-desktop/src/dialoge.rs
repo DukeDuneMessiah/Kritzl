@@ -370,6 +370,80 @@ pub fn clipboard_set_image(bytes: &[u8]) -> bool {
     })
 }
 
+/// Tablet: when something was last copied inside the app (Unix milliseconds); a screenshot must be newer.
+#[cfg(target_os = "android")]
+static COPIED_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+#[cfg(target_os = "android")]
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Android: remember that the app itself just copied something.
+#[cfg(target_os = "android")]
+pub fn note_own_copy() {
+    COPIED_AT.store(now_millis(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Android: ask for access to pictures (system dialog); nothing happens if it was granted already.
+#[cfg(target_os = "android")]
+pub fn ask_screenshot_access() {
+    let Some(helper) = JAVA_HELPER.get() else {
+        return;
+    };
+    let Ok(mut env) = helper.vm.attach_current_thread() else {
+        return;
+    };
+    let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+    if env
+        .call_static_method(&class, "askScreenshotAccess", "()V", &[])
+        .is_err()
+    {
+        let _ = env.exception_clear();
+    }
+}
+
+/// Android: the newest screenshot of the last ten minutes, if it is newer than the system clipboard and the app's own
+/// copy. The screenshot tools of some tablets (Lenovo) only save the picture and never copy it (2026-12-29).
+#[cfg(target_os = "android")]
+pub fn newest_screenshot() -> Option<Vec<u8>> {
+    const RECENT_MS: i64 = 10 * 60 * 1000;
+    let after = (now_millis() - RECENT_MS)
+        .max(clipboard_stamp().unwrap_or(0))
+        .max(COPIED_AT.load(std::sync::atomic::Ordering::Relaxed));
+    let helper = JAVA_HELPER.get()?;
+    let mut env = helper.vm.attach_current_thread().ok()?;
+    let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+    let result = (|| -> Result<Option<Vec<u8>>, jni::errors::Error> {
+        let value = env
+            .call_static_method(
+                &class,
+                "newestScreenshot",
+                "(J)[B",
+                &[jni::objects::JValue::Long(after)],
+            )?
+            .l()?;
+        if value.is_null() {
+            return Ok(None);
+        }
+        let bytes = env.convert_byte_array(jni::objects::JByteArray::from(value))?;
+        Ok(Some(bytes).filter(|b| !b.is_empty()))
+    })();
+    let found = result.unwrap_or_else(|_| {
+        let _ = env.exception_clear();
+        None
+    });
+    eprintln!(
+        "Kritzl: newest screenshot: {}",
+        found
+            .as_ref()
+            .map_or("none".to_owned(), |b| format!("{} bytes", b.len()))
+    );
+    found
+}
+
 /// Android: request from the home screen widget (notebook ID, or `"NEW"` for a new notebook), taken once.
 /// Cheap static call, the caller throttles it.
 #[cfg(target_os = "android")]

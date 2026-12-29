@@ -2225,6 +2225,21 @@ fn render_section(
                     );
                 });
             });
+            // The tablet only saves screenshots; switching this on asks for the photo permission.
+            #[cfg(target_os = "android")]
+            card(ui, "Screenshots", th, result, |c| {
+                let before = s.paste_screenshots;
+                c.switch(
+                    &mut s.paste_screenshots,
+                    "Neuesten Screenshot einfügen",
+                    Some(
+                        "Einfügen nimmt den letzten Screenshot, wenn er neuer ist als die Zwischenablage und höchstens zehn Minuten alt. Braucht den Zugriff auf alle Fotos.",
+                    ),
+                );
+                if s.paste_screenshots && !before {
+                    crate::dialoge::ask_screenshot_access();
+                }
+            });
             // Double tap left, its action right and only while it is on (user wish 2026-12-11).
             card(ui, "Stiftspitze", th, result, |c| {
                 let mut tap = s.tap_action.clone();

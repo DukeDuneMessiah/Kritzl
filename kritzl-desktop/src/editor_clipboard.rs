@@ -125,6 +125,8 @@ impl Editor {
         };
         self.clipboard_image = None;
         self.internal_clip_stamp = None;
+        #[cfg(target_os = "android")]
+        crate::dialoge::note_own_copy();
         // Tablet: egui cannot put images on the Android clipboard, so the encoded image goes there through the app
         // itself. In the background (file and system call).
         #[cfg(target_os = "android")]
@@ -310,7 +312,14 @@ impl Editor {
             }
             // A drawing copied in the app is newer than anything on the system clipboard: paste it without reading
             // the system clipboard (reading it can also show a pop-up).
-            let result = if self.own_drawing_is_newest() {
+            // A screenshot taken after the last copy is what the user means: the tablet only saves it.
+            let screenshot = self
+                .paste_screenshots
+                .then(crate::dialoge::newest_screenshot)
+                .flatten();
+            let result = if let Some(bytes) = screenshot {
+                self.paste_incoming(Incoming::ImageBytes(bytes), wait.at)
+            } else if self.own_drawing_is_newest() {
                 self.paste_internal(wait.at)
             // Image from the clipboard (gallery, browser, screenshot tool): insert as a new image.
             } else if let Some(bytes) = crate::dialoge::clipboard_image() {

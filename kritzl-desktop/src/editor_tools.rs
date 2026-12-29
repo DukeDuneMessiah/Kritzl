@@ -1062,7 +1062,8 @@ impl Editor {
         self.snap_enabled && self.snap_grid != 0.0
     }
 
-    fn paper_lattice(&self) -> Option<(f64, [f64; 2])> {
+    /// Squares of the page (size, one crossing), whatever the magnet says; `None` on paper without squares.
+    pub(super) fn paper_lattice(&self) -> Option<(f64, [f64; 2])> {
         let page = self.page_ref();
         if self.is_endless_page() {
             // The cached background of the endless canvas (loaded when it is painted); it has no spacing.

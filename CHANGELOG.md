@@ -22,6 +22,10 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - Subjects directly in the cloud: a file that did not arrive because the connection broke is fetched next time, a
   failed upload no longer leaves a second conflict copy, and a lost local copy is loaded again instead of being taken
   for deleted.
+- **Coordinate systems on squared paper:** a newly inserted coordinate system lies on the squares of the page. The axes
+  run along the lines and every step on the axes is a whole number of squares.
+- **Pasting screenshots on the Android tablet:** some tablets only save a screenshot and never copy it. Switch on "Paste the
+  newest screenshot" in the settings, and Paste puts a fresh screenshot into the notebook. It needs access to your photos.
 - **Copying pictures on the Android tablet:** a copied picture or PDF clip now also reaches the clipboard of the tablet, so
   you can paste it into other apps.
 
@@ -32,6 +36,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   selected coordinate system can be dragged with a finger too, and two fingers there still zoom the page.
 - **Writing in a coordinate system while zoomed in:** letters and short strokes stay handwriting. Before, from about
   150 % on, an "n" could become a rectangle signal, an "l" on the axis an impulse and a dash a line.
+- **Evaluation lines in math mode:** a fraction bar no longer grows through an upright line or a bracket beside the
+  fraction, for example when you write the point at the foot of "∂z/∂x |".
 - **Fraction bars and roots in math mode:** a fraction bar no longer grows because of writing beside it, a stroke crossed by
   other writing (such as in "≠" or "+") is not taken for a fraction bar, and a root no longer takes in the next line.
 

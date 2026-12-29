@@ -1997,6 +1997,119 @@ pub fn frame_around(
     out
 }
 
+/// Size of a new x/y chart (`w` × `h`) on squared paper with squares of `cell` points: one axis step covers whole
+/// squares (or several steps one square), so ticks and drawn values lie on the lines of the page (user wish
+/// 2026-12-29). Equal scales stay equal; `max` (page width and height) picks fewer squares when it would not fit.
+/// `None` for x/y/z charts, logarithmic axes and unusable sizes: the chart keeps its size then.
+pub fn lattice_size(
+    spec: &Spec,
+    (w, h): (f64, f64),
+    cell: f64,
+    max: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    if spec.x_log || spec.y_log || !cell.is_finite() || cell <= 0.0 {
+        return None;
+    }
+    let plot = frame_of(&bare(spec, (0.0, 0.0, w, h)))?;
+    let steps = |a: &Axis| (a.max - a.min) / a.step;
+    let (nx, ny) = (steps(&spec.x), steps(&spec.y));
+    if ![nx, ny].iter().all(|n| n.is_finite() && *n > 0.0) {
+        return None;
+    }
+    // Squares per axis step: 1, 2, 3 … or 1/2, 1/3 …
+    let whole = |v: f64| {
+        if v >= 0.75 {
+            v.round().max(1.0)
+        } else {
+            1.0 / (1.0 / v).round()
+        }
+    };
+    let fewer = |v: f64| {
+        if v > 1.5 {
+            v - 1.0
+        } else {
+            1.0 / ((1.0 / v).round() + 1.0)
+        }
+    };
+    let (ux, uy) = (plot.pw / nx / cell, plot.ph / ny / cell);
+    // Squares per unit of y relative to x; equal scales must not drift apart by rounding.
+    let ratio = spec.y.step / spec.x.step;
+    let equal = (uy / ux / ratio - 1.0).abs() < 0.01;
+    let (mut cx, mut cy) = (whole(ux), whole(uy));
+    for _ in 0..12 {
+        if equal {
+            cy = cx * ratio;
+        }
+        let (_, _, w, h) = frame_around(spec, 0.0, 0.0, cx * nx * cell, cy * ny * cell)?;
+        let (wide, high) = max.map_or((false, false), |(mw, mh)| (w > mw, h > mh));
+        if !wide && !high {
+            return Some((w, h));
+        }
+        if wide || equal {
+            cx = fewer(cx);
+        }
+        if high {
+            cy = fewer(cy);
+        }
+    }
+    None
+}
+
+/// Moves a chart (`x, y, w, h`) by less than a square so that its axes lie on the lines of the page (`lattice`: square
+/// size and one crossing, `paper::snap_lattice`). Of the places around it the nearest one that is on the page and on
+/// nothing in `others` wins, else simply the nearest.
+pub fn lattice_place(
+    spec: &Spec,
+    (x, y, w, h): (f64, f64, f64, f64),
+    (cell, origin): (f64, [f64; 2]),
+    page: Option<(f64, f64)>,
+    others: &[crate::geom::Bounds],
+) -> (f64, f64) {
+    let Some(p) = frame_of(&bare(spec, (x, y, w, h))) else {
+        return (x, y);
+    };
+    if spec.x_log || spec.y_log || !cell.is_finite() || cell <= 0.0 {
+        return (x, y);
+    }
+    // The axes cross at zero, or at the edge if zero is not shown.
+    let share = |a: &Axis| (0f64.clamp(a.min, a.max) - a.min) / (a.max - a.min);
+    let axis = (
+        p.px + share(&spec.x) * p.pw,
+        p.py + (1.0 - share(&spec.y)) * p.ph,
+    );
+    let shifts = |at: f64, origin: f64| {
+        let nearest = ((at - origin) / cell).round() * cell + origin - at;
+        [nearest, nearest - cell, nearest + cell]
+    };
+    let mut places: Vec<(f64, f64)> = shifts(axis.0, origin[0])
+        .into_iter()
+        .flat_map(|dx| shifts(axis.1, origin[1]).map(|dy| (dx, dy)))
+        .collect();
+    places.sort_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
+    let good = |&&(dx, dy): &&(f64, f64)| {
+        let (x, y) = (x + dx, y + dy);
+        page.is_none_or(|(pw, ph)| x >= 0.0 && y >= 0.0 && x + w <= pw && y + h <= ph)
+            && !others
+                .iter()
+                .any(|o| o.l < x + w && o.r > x && o.t < y + h && o.b > y)
+    };
+    let (dx, dy) = places.iter().find(good).copied().unwrap_or(places[0]);
+    (x + dx, y + dy)
+}
+
+/// A chart that is not on a page yet: only for its margins.
+fn bare(spec: &Spec, (x, y, w, h): (f64, f64, f64, f64)) -> Geo {
+    Geo {
+        id: String::new(),
+        x,
+        y,
+        w,
+        h,
+        rot: 0.0,
+        spec: spec.clone(),
+    }
+}
+
 /// Plot area (without label margins) of an x/y chart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plot {
@@ -3758,6 +3871,65 @@ fn make_xyz(d: &Geo, g: &Glyphs, o: &mut Out, size: f64, lw: f64, axis_w: f64) {
 mod tests {
     fn bounds(l: f64, t: f64, r: f64, b: f64) -> crate::geom::Bounds {
         crate::geom::Bounds { l, t, r, b }
+    }
+
+    #[test]
+    fn a_new_chart_lies_on_the_squares_of_the_page() {
+        let on_line = |v: f64, origin: f64, cell: f64| {
+            let k = (v - origin) / cell;
+            (k - k.round()).abs() < 1e-6
+        };
+        for spec in [Spec::signal(), Spec::function(), Spec::gauss_plane()] {
+            for (tpl, spacing) in [
+                ("GRID", 20.0),
+                ("GRID", 14.17),
+                ("SQUARED", 0.0),
+                ("GRAPH_MM", 0.0),
+            ] {
+                let Some((cell, origin)) = crate::paper::snap_lattice(tpl, 595.0, 842.0, spacing)
+                else {
+                    panic!("{tpl} has squares")
+                };
+                let page = Some((595.0, 842.0));
+                let size = (380.0, natural_height(&spec, 380.0));
+                let (w, h) = lattice_size(&spec, size, cell, page).expect("fits");
+                let (x, y) = lattice_place(&spec, (90.0, 200.0, w, h), (cell, origin), page, &[]);
+                assert!(x >= 0.0 && x + w <= 595.0, "{tpl} {x} {w}");
+                assert!((x - 90.0).abs() <= cell && (y - 200.0).abs() <= cell);
+                let p = frame_of(&bare(&spec, (x, y, w, h))).unwrap();
+                let (xr, yr) = (spec.x.max - spec.x.min, spec.y.max - spec.y.min);
+                let zero = p.px - spec.x.min / xr * p.pw;
+                let base = p.py + spec.y.max / yr * p.ph;
+                assert!(on_line(zero, origin[0], cell), "{tpl}: y axis {zero}");
+                assert!(on_line(base, origin[1], cell), "{tpl}: x axis {base}");
+                // Every tick: one step is a whole number of squares.
+                let (sx, sy) = (p.pw / xr * spec.x.step, p.ph / yr * spec.y.step);
+                assert!(
+                    on_line(sx, 0.0, cell) && on_line(sy, 0.0, cell),
+                    "{tpl} {sx} {sy}"
+                );
+                assert!(
+                    (p.pw / xr - p.ph / yr).abs() < 1e-6,
+                    "one scale on both axes"
+                );
+            }
+        }
+        assert_eq!(
+            lattice_size(&Spec::bode_magnitude(), (380.0, 230.0), 20.0, None),
+            None
+        );
+    }
+
+    #[test]
+    fn aligning_to_the_squares_does_not_push_a_chart_onto_writing() {
+        let spec = Spec::signal();
+        let (w, h) = lattice_size(&spec, (380.0, 200.0), 20.0, None).unwrap();
+        for k in 0..20 {
+            let x = 100.0 + f64::from(k);
+            let note = bounds(0.0, 0.0, x, 800.0);
+            let (nx, _) = lattice_place(&spec, (x, 100.0, w, h), (20.0, [0.0; 2]), None, &[note]);
+            assert!(nx >= x, "{nx} covers the writing left of {x}");
+        }
     }
 
     #[test]

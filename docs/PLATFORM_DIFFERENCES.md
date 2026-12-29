@@ -191,6 +191,7 @@ handwriting recognition, OneDrive indicators, keyboard covering dialogs.
 | Icons of the pen bar, plus/arrow of the page sidebar | Larger (34 px or 26 px) | Same | `editor.rs` |
 | Math mode functions | Right-click on "Mathe" opens the menu (fraction bars, roots, double underline individually on/off) | Long press on "Mathe"; same menu | `editor_math.rs` (`math_menu_items`) |
 | Snippets | Enlarge: whole screen as a grid | Same | `editor_blocks.rs` (`expanded`) |
+| Screenshots on paste (2026-12-29) | The system copies them, normal paste | Lenovo's clip tool only saves to `Pictures/Screenshots`. With the setting "Neuesten Screenshot einfügen" (off by default, asks for `READ_MEDIA_IMAGES`) paste takes the newest one if it is newer than the clipboard and the app's own copy and at most ten minutes old. With access to selected photos only, new screenshots are not found | `dialoge.rs` (`newest_screenshot`), `KritzelActivity.java`, `editor_clipboard.rs` |
 | Pasting without a hovering pen | Paste into the page center | Nothing is pasted, only a hint ("Stift über die gewünschte Stelle halten", hold the pen over the desired spot); with the menu or a hovering pen at that spot | `editor_clipboard.rs` (`settle_paste_wait`) |
 
 ### Addendum 2026-11-16

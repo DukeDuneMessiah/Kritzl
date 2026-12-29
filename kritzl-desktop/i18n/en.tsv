@@ -3836,3 +3836,6 @@ Jede PDF im Fachordner und seinen Unterordnern wird einmal ein Heft, auch die sc
 {} in „{}“ übernommen.	{} in “{}” taken over.
 PDF nicht übernommen: {}	PDF not taken over: {}
 Die PDF ist beschädigt.	The PDF is damaged.
+Neuesten Screenshot einfügen	Paste the newest screenshot
+Einfügen nimmt den letzten Screenshot, wenn er neuer ist als die Zwischenablage und höchstens zehn Minuten alt. Braucht den Zugriff auf alle Fotos.	Paste takes the last screenshot if it is newer than the clipboard and at most ten minutes old. Needs access to all photos.
+Screenshots	Screenshots
