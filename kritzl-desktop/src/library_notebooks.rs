@@ -1014,7 +1014,7 @@ use crate::paper_picker::FORMATS;
 
 impl App {
     pub(super) fn open_new_notebook_dialog(&mut self) {
-        self.new_notebook_dialog = Some(NewNotebookDialog {
+        let mut dialog = NewNotebookDialog {
             name: String::new(),
             paper: crate::paper_picker::Choice {
                 tpl: "LINED".into(),
@@ -1022,7 +1022,17 @@ impl App {
                 paper: None,
             },
             format: 0,
-        });
+        };
+        // Preselected like the notebook "Neues Heft" creates at once (the tablet always asks here first).
+        let folder = self.lib.current_folder().to_string();
+        if let Some(page) = self.last_paper(&folder, String::new()) {
+            dialog.format = FORMATS
+                .iter()
+                .position(|(_, w, h)| (w - page.w).abs() < 1.0 && (h - page.h).abs() < 1.0)
+                .unwrap_or(0);
+            dialog.paper = crate::paper_picker::Choice::of(&page);
+        }
+        self.new_notebook_dialog = Some(dialog);
     }
 
     pub(super) fn new_notebook_dialog_ui(&mut self, ctx: &egui::Context, th: &Theme) {
@@ -1958,6 +1968,53 @@ mod tests {
             ["Mathe 3", "Mathe 3"],
             "Papier- und Endlosheft gehören in den offenen Ordner"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn a_new_notebook_can_take_the_paper_of_the_last_one() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/test-like-last")
+            .join(format!("{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = root.join("_data");
+        std::fs::create_dir_all(&data).unwrap();
+        let cfg = Config {
+            root: Some(root.clone()),
+            ..Default::default()
+        };
+        let mut app = App::build(cfg, crate::pen::PenInput::empty(), None);
+        app.lib.set_location(Some(data.clone()), None);
+        app.lib.set_current_folder("Mathe");
+        let spec = kritzl_core::notebook_new::NewNotebook {
+            folder: "Mathe",
+            template: "GRID",
+            spacing: 5.0 * 72.0 / 25.4,
+            width: 420.0,
+            height: 595.0,
+            ..Default::default()
+        };
+        let old = kritzl_core::notebook_new::create(&spec, "old", now_ms()).unwrap();
+        host::save_notebook(&old, &data.join("old.kritzel")).unwrap();
+        app.lib.scan();
+        let newest = |app: &mut App| {
+            let before: Vec<_> = std::fs::read_dir(&data).unwrap().flatten().collect();
+            let before: Vec<_> = before.iter().map(|e| e.path()).collect();
+            app.new_note(false, Some(false));
+            let new = std::fs::read_dir(&data).unwrap().flatten();
+            let new = new.map(|e| e.path()).find(|p| !before.contains(p)).unwrap();
+            let page = host::read_notebook_meta(&new).unwrap().pages.remove(0);
+            std::fs::remove_file(&new).unwrap();
+            app.lib.scan();
+            page
+        };
+        assert_eq!(newest(&mut app).tpl, "LINED", "off by default");
+        app.cfg.settings.new_notes_like_last = true;
+        let page = newest(&mut app);
+        assert_eq!((page.tpl.as_str(), page.w, page.h), ("GRID", 420.0, 595.0));
+        app.open_new_notebook_dialog();
+        let dialog = app.new_notebook_dialog.as_ref().unwrap();
+        assert_eq!(dialog.paper.tpl, "GRID");
+        assert_eq!(FORMATS[dialog.format].1, 420.0);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

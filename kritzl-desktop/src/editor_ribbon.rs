@@ -3549,13 +3549,16 @@ impl Editor {
                     Item::Cmd(cmd) => Some((cmd.info().label, "")),
                     _ => None,
                 });
-                ui.set_width(super::pointer::menu_width(ui, labels) + 48.0);
-                for item in items {
-                    let a = self.overflow_entry(ui, item, th);
-                    if a.is_some() {
-                        act = a;
+                let width = super::pointer::menu_width(ui, labels) + 48.0;
+                // Scrolls where the window is too low for all of them.
+                crate::new_menu::scrolling(ui, width, |ui| {
+                    for item in items {
+                        let a = self.overflow_entry(ui, item, th);
+                        if a.is_some() {
+                            act = a;
+                        }
                     }
-                }
+                });
             });
         (x + BTN, rect, act)
     }
@@ -3724,14 +3727,39 @@ impl Editor {
         None
     }
 
+    /// Row of "Weitere Befehle" that unfolds a menu to the side, in the look of the other rows.
+    fn overflow_submenu(
+        &mut self,
+        ui: &mut Ui,
+        th: &Theme,
+        icon: &'static str,
+        label: &str,
+    ) -> egui::Response {
+        let extra = crate::new_menu::Extra {
+            unfolded: Some(false),
+            ..Default::default()
+        };
+        crate::new_menu::row(
+            ui,
+            th,
+            &mut self.text_icons,
+            icon,
+            &crate::i18n::tx(label),
+            extra,
+        )
+    }
+
+    fn overflow_items(ui: &mut Ui, row: &egui::Response, items: impl FnOnce(&mut Ui)) {
+        egui::containers::menu::SubMenu::new().show(ui, row, items);
+    }
+
     fn overflow_entry(&mut self, ui: &mut Ui, item: Item, th: &Theme) -> Option<EdAction> {
         let cmd = match item {
             Item::Pens => return None,
             Item::Background => {
                 let mut act = None;
-                ui.menu_button(crate::i18n::t("Hintergrund"), |ui| {
-                    act = self.background_items(ui, th)
-                });
+                let row = self.overflow_submenu(ui, th, Cmd::Paper.info().icon, "Hintergrund");
+                Self::overflow_items(ui, &row, |ui| act = self.background_items(ui, th));
                 return act;
             }
             Item::Cmd(cmd) => cmd,
@@ -3740,10 +3768,9 @@ impl Editor {
         let mut act = None;
         match cmd {
             Cmd::Shapes => {
-                let row =
-                    ui.menu_button(crate::i18n::tx(info.label), |ui| self.shape_items(ui, th));
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| self.shape_items(ui, th));
                 if row
-                    .response
                     .interact(Sense::drag())
                     .drag_started_by(egui::PointerButton::Primary)
                 {
@@ -3751,22 +3778,20 @@ impl Editor {
                 }
             }
             Cmd::Split => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| {
-                    act = self.split_items(ui, th)
-                });
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| act = self.split_items(ui, th));
             }
             Cmd::Format => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| {
-                    act = self.format_items(ui, th)
-                });
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| act = self.format_items(ui, th));
             }
             Cmd::CommentPage => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| {
-                    self.active_mut().comment_page_items(ui)
-                });
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| self.active_mut().comment_page_items(ui));
             }
             Cmd::EndlessMode => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| {
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| {
                     // The editor's own icons (as in the canvas menu); moved out while `self` is borrowed.
                     let mut icons = std::mem::take(&mut self.text_icons);
                     self.endless_items(ui, th, &mut icons);
@@ -3774,20 +3799,22 @@ impl Editor {
                 });
             }
             Cmd::FocusTimer => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| {
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| {
                     self.active_mut().focus_timer_menu(ui, th);
                 });
             }
             Cmd::Paper => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| {
-                    act = self.paper_items(ui, th)
-                });
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| act = self.paper_items(ui, th));
             }
             Cmd::Table => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| self.table_items(ui, th));
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| self.table_items(ui, th));
             }
             Cmd::Markdown => {
-                ui.menu_button(crate::i18n::tx(info.label), |ui| {
+                let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                Self::overflow_items(ui, &row, |ui| {
                     act = self.note_items(ui);
                 });
             }

@@ -1385,6 +1385,11 @@ fn canvas_settings(
             "Neue Hefte als Endlosheft anlegen",
             Some("Gilt für „Neues Heft“ in der Bibliothek."),
         );
+        c.switch(
+            &mut s.new_notes_like_last,
+            "Papier des letzten Hefts übernehmen",
+            Some("Neue Hefte haben Format, Vorlage und Papierfarbe des zuletzt benutzten Hefts im selben Ordner."),
+        );
         c.stacked("Standard für Endlosflächen", Some(MODE_HELP), |ui| {
             use crate::settings_preview::{Mock, tiles};
             tiles(
@@ -3166,6 +3171,15 @@ fn render_section(
                     c.row("Absturzprotokoll", Some(path), |_| {});
                 }
                 c.row("Version", Some(env!("KRITZL_VERSION")), |_| {});
+                // For bug reports: picture and mouse problems often hang on the graphics chip and its interface.
+                if let Some(gpu) = crate::render::GPU.get() {
+                    let gpu = gpu.adapter.get_info();
+                    c.row(
+                        "Grafik",
+                        Some(&format!("{} · {}", gpu.name, gpu.backend)),
+                        |_| {},
+                    );
+                }
             });
             card(ui, "Diagnose", th, result, |c| {
                 c.switch(

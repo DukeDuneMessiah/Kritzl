@@ -109,3 +109,38 @@ pub(super) fn pen(phase: Phase, pos: egui::Pos2) -> Sample {
         captured_at: None,
     }
 }
+
+impl Editor {
+    /// Puts the editor into a state whose bars and panels are checked from outside (`start_window_tests::clickable`).
+    pub(crate) fn enter_for_test(&mut self, state: &str) {
+        match state {
+            "search" => self.begin_search(),
+            "endless" => self.file.meta.pages[0].endless = Some(true),
+            "text" => self.open_text(60.0, 200.0),
+            "full" => self.full_view = true,
+            "present" => self.start_presentation(),
+            "comments" => self.toggle_comment_list(),
+            "split" => {
+                let file = editor_pages(2, Tool::Hand).file.clone();
+                self.open_split_for_test(file, "Blatt.pdf".into(), false, 0.5);
+            }
+            "select" => {
+                let stroke = json!([{ "t": "s", "id": "s", "pen": "BALLPOINT", "c": -16777216, "w": 2.0,
+                    "p": [100.0, 200.0, 0.5, 220.0, 260.0, 0.5, 300.0, 200.0, 0.5] }]);
+                let id = self.page_ref().id.clone();
+                self.file.pages.get_mut(&id).unwrap().elements =
+                    serde_json::from_value(stroke).unwrap();
+                self.sel = vec!["s".into()];
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn drawing_for_test(&self) -> bool {
+        self.live.is_some()
+    }
+
+    pub(crate) fn canvas_for_test(&self) -> Option<egui::Rect> {
+        self.canvas_rect
+    }
+}

@@ -1993,7 +1993,7 @@ impl App {
                 &mut self.icons,
             );
             egui::Popup::menu(&resp).app_menu().show(|ui| {
-                ui.set_min_width(220.0);
+                ui.set_width(300.0);
                 crate::wheel_scroll::vertical(
                     ui,
                     "notebook_tabs_menu",
@@ -2006,15 +2006,25 @@ impl App {
                         {
                             ui.push_id(&tab.path, |ui| {
                                 ui.horizontal(|ui| {
-                                    let title = egui::RichText::new(&tab.title).color(th.ink);
-                                    if ui
-                                        .add_sized(
-                                            vec2((ui.available_width() - 56.0).max(100.0), 48.0),
-                                            egui::Button::selectable(active == Some(i), title)
-                                                .truncate(),
-                                        )
-                                        .clicked()
-                                    {
+                                    let width = ui.available_width() - 56.0;
+                                    let open = ui
+                                        .allocate_ui(vec2(width, 34.0), |ui| {
+                                            ui.set_width(width);
+                                            // The title is the user's own: never translated.
+                                            crate::new_menu::row(
+                                                ui,
+                                                th,
+                                                &mut self.icons,
+                                                "a_description",
+                                                &tab.title,
+                                                crate::new_menu::Extra {
+                                                    on: active == Some(i),
+                                                    ..Default::default()
+                                                },
+                                            )
+                                        })
+                                        .inner;
+                                    if open.clicked() {
                                         act = Some(HeadAction::Open(tab.path.clone()));
                                         ui.close();
                                     }
@@ -2035,9 +2045,9 @@ impl App {
                 if !groups.is_empty() {
                     ui.separator();
                     for g in &groups {
-                        if ui
-                            .button(crate::i18n::trs(format!("▸ {}", g.name)))
-                            .clicked()
+                        let icons = &mut self.icons;
+                        let extra = crate::new_menu::Extra::default();
+                        if crate::new_menu::row(ui, th, icons, "r_folder", &g.name, extra).clicked()
                         {
                             act = Some(HeadAction::Group(g.folder.clone()));
                             ui.close();

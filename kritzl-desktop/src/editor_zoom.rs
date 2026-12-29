@@ -14,6 +14,12 @@ const MAX: f32 = 8.0;
 const PILL_W: f32 = 196.0;
 const PILL_H: f32 = 46.0;
 
+#[cfg(test)]
+thread_local! {
+    /// Recordings for the README leave out the zoom and page pills.
+    pub(crate) static HIDDEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl Editor {
     /// The page pill at the bottom right (page arrows and "1 / 3").
     pub(super) fn nav_rect(canvas: Rect) -> Rect {
@@ -23,19 +29,31 @@ impl Editor {
         )
     }
 
-    /// The zoom pill, left of the page pill.
-    pub(super) fn zoom_rect(canvas: Rect) -> Rect {
+    /// The zoom pill: left of the page pill, on a narrow canvas above it. The floating bars at the side never cover
+    /// it; where not even that leaves enough room it is left out.
+    pub(super) fn zoom_rect(&self, canvas: Rect) -> Option<Rect> {
         let nav = Self::nav_rect(canvas);
-        Rect::from_min_size(
+        let free = canvas.left() + self.inset_left + 8.0;
+        [
             pos2(nav.left() - 10.0 - PILL_W, nav.top()),
-            vec2(PILL_W, PILL_H),
-        )
+            pos2(nav.right() - PILL_W, nav.top() - 10.0 - PILL_H),
+        ]
+        .into_iter()
+        .find(|at| at.x >= free)
+        .map(|at| Rect::from_min_size(at, vec2(PILL_W, PILL_H)))
+    }
+
+    /// Both pills together.
+    pub(super) fn pills_rect(&self, canvas: Rect) -> Rect {
+        let nav = Self::nav_rect(canvas);
+        self.zoom_rect(canvas).map_or(nav, |zoom| zoom.union(nav))
     }
 
     /// Both pills: the pen and the mouse start nothing there.
     pub(super) fn nav_blocks(&self, canvas: Rect, pos: Pos2) -> bool {
         self.has_page_navigation()
-            && (Self::nav_rect(canvas).contains(pos) || Self::zoom_rect(canvas).contains(pos))
+            && (Self::nav_rect(canvas).contains(pos)
+                || self.zoom_rect(canvas).is_some_and(|r| r.contains(pos)))
     }
 
     /// Zoom around the middle of the canvas to `zoom` (clamped).
@@ -68,7 +86,9 @@ impl Editor {
 
     /// Draw the zoom pill and act on it.
     pub(super) fn zoom_pill(&mut self, ui: &mut Ui, canvas: Rect, th: &Theme, icons: &mut Icons) {
-        let r = Self::zoom_rect(canvas);
+        let Some(r) = self.zoom_rect(canvas) else {
+            return;
+        };
         let p = ui.painter().clone();
         let (bg, fg) = if th.dark {
             (Color32::from_rgb(0x3A, 0x3C, 0x42), Color32::WHITE)
@@ -236,7 +256,7 @@ mod tests {
         let ctx = egui::Context::default();
         frame_with(&mut ed, &ctx, vec![], vec![]);
         let rect = ed.canvas_rect.unwrap();
-        let at = Editor::zoom_rect(rect).center();
+        let at = ed.zoom_rect(rect).unwrap().center();
         frame_with(
             &mut ed,
             &ctx,

@@ -19,6 +19,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 - **Simplified layout:** a fourth layout under Settings › Appearance › Layout with a reduced header and a small tool bar
   that floats over the page. Sections and pages open with the button in the header. Thanks to wesleydanieell.
+- **Paper like the last notebook:** switch on "Use the paper of the last notebook" in the settings (search for "paper"),
+  and new notebooks get the size, template and paper color of the one you used last in the same folder.
 
 ### Improved
 
@@ -29,6 +31,18 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### Fixed
 
+- **Windows, clicks landing above the buttons (#4):** the likely cause is an old graphics driver that shifts the picture
+  under OpenGL when a program draws its own title bar. Kritzl now takes OpenGL only when the graphics chip offers nothing
+  else, and then with the normal Windows title bar. We could not try it on such a laptop; if clicks are still off,
+  please report it with the line "Graphics" from Settings › Help.
+- **Small windows:** in the classic view the pens covered undo, search and other buttons, and the zoom buttons lay under
+  the page sidebar. The header now takes a second row, and everything can be clicked.
+- **Menus in small windows:** "More commands" in the ribbon scrolls instead of running out of the window, and the list of
+  further tabs no longer covers the whole width. Two headings in the ⋮ menu were still German.
+- **Safer with files from other people:** a notebook or note can no longer make Kritzl contact somebody else's server just
+  by being opened (linked tables, note cards, pictures in Markdown notes), and links to tables and notes only read such
+  files. Damaged or deliberately tangled PDFs, ink files and formulas no longer freeze or end the program. Linked files on
+  the network drive your notebooks are on keep working.
 - **Pen prediction stays off:** on a new installation it switched itself on with the second start. Now it is off until you
   switch it on under Settings › Writing and erasing. If yours is on and you never chose it, switch it off there once.
 - **Moving coordinate systems with a finger:** a finger now grabs the handles as soon as they show, also right after

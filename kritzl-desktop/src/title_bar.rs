@@ -15,6 +15,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, ViewportCommand, pos2, vec2,
 };
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 thread_local! {
     static CAPTION_RECTS: RefCell<Vec<[f32; 4]>> = const { RefCell::new(Vec::new()) };
@@ -83,7 +84,19 @@ const CLOSE_RED: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x1C);
 
 /// Whether Kritzl draws the window frame itself.
 pub fn custom_frame(settings: &kritzl_core::settings::Settings) -> bool {
-    cfg!(any(windows, target_os = "linux")) && !settings.system_frame
+    cfg!(any(windows, target_os = "linux"))
+        && !settings.system_frame
+        && !NEEDS_SYSTEM_FRAME.load(Relaxed)
+}
+
+/// Set once at the start, see [`needs_system_frame`].
+pub static NEEDS_SYSTEM_FRAME: AtomicBool = AtomicBool::new(false);
+
+/// Windows with nothing but OpenGL (old graphics chips): some Intel drivers compute the place of the picture from the
+/// usual frame, not from the window's real client area. Without the system's title bar the picture then sits too low by
+/// its height, and every click lands beside what it points at (GitHub #4). With the system's title bar both agree.
+pub fn needs_system_frame(windows: bool, backend: eframe::wgpu::Backend) -> bool {
+    windows && backend == eframe::wgpu::Backend::Gl
 }
 
 /// The bar is shown: own frame and not in fullscreen (there the system hides every frame anyway).

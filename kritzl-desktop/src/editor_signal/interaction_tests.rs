@@ -458,7 +458,7 @@ fn run_layout(seed: usize) {
         .and_then(|r| {
             let free = |p: &Pos2| {
                 let whole = scene.ed.canvas_rect.unwrap();
-                let pills = Editor::zoom_rect(whole).union(Editor::nav_rect(whole));
+                let pills = scene.ed.pills_rect(whole);
                 (scene.ed.float_rects.iter().chain(&scene.ed.sel_bar))
                     .chain([&pills])
                     .all(|cover| !cover.expand(4.).contains(*p))

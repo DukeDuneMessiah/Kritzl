@@ -728,6 +728,10 @@ impl App {
         theme::install_fonts(&cc.egui_ctx);
         if let Some(gpu) = &cc.wgpu_render_state {
             let _ = render::GPU.set(gpu.clone());
+            title_bar::NEEDS_SYSTEM_FRAME.store(
+                title_bar::needs_system_frame(cfg!(windows), gpu.adapter.get_info().backend),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
         #[cfg(any(windows, target_os = "linux"))]
         if pen_direct::requested_drawing() {
@@ -737,7 +741,8 @@ impl App {
     }
 
     fn build(mut cfg: Config, pen: PenInput, arg: Option<PathBuf>) -> Self {
-        let frame_decorated = !title_bar::custom_frame(&cfg.settings);
+        // How `run_native` opened the window: from the setting alone, the graphics chip is known only now.
+        let frame_decorated = cfg.settings.system_frame;
         // Tests run in parallel and read German texts: there only an explicitly chosen language applies.
         if !cfg!(test) || !cfg.settings.language.is_empty() {
             i18n::set(i18n::from_setting(&cfg.settings.language));
@@ -1683,6 +1688,12 @@ impl App {
         }
     }
 
+    /// Paper of the last notebook, when the setting asks for it.
+    fn last_paper(&self, folder: &str, id: String) -> Option<PageRef> {
+        let wanted = self.cfg.settings.new_notes_like_last;
+        wanted.then(|| self.lib.last_paper(folder, id)).flatten()
+    }
+
     fn new_note_in(&mut self, quick: bool, endless: Option<bool>, folder: &str) {
         self.pen_router.cancel();
         let data = match self.cfg.prepare_data_directory() {
@@ -1720,6 +1731,8 @@ impl App {
                 self.cfg.settings.quick_page(format!("{id}p1"))
             } else if endless {
                 kritzl_core::endless::new_page(format!("{id}p1"))
+            } else if let Some(page) = self.last_paper(folder, format!("{id}p1")) {
+                page
             } else {
                 PageRef {
                     id: format!("{id}p1"),

@@ -87,6 +87,9 @@ pub struct Settings {
     pub endless_canvas_mode: crate::endless::CanvasMode,
     #[serde(rename = "newNotesEndless")]
     pub new_notes_endless: bool,
+    /// New paper notebooks take size and template of the last one ([`crate::notebook_new::last_paper`]).
+    #[serde(rename = "newNotesLikeLast")]
+    pub new_notes_like_last: bool,
     #[serde(rename = "stylusOnly")]
     pub stylus_only: bool,
     /// Selection bar (copy, delete …) like the legacy Android app at the top center of the surface (`true`, default)
@@ -630,6 +633,7 @@ impl Default for Settings {
             page_view: "flip".into(),
             endless_canvas_mode: Default::default(),
             new_notes_endless: false,
+            new_notes_like_last: false,
             pen_prediction: None,
             pen_prediction_ms: 60,
             present_mode: String::new(),

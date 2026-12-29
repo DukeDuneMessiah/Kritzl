@@ -2395,7 +2395,7 @@ impl Editor {
                 ribbon::BAR_HEIGHT
             }
         } else {
-            56.0
+            self.top_bar_height(ui, full.width())
         };
         let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_height));
         let bar_action = if present || full_view {
@@ -2867,7 +2867,11 @@ impl Editor {
         // Per notebook (also the right one): put a finished cut-out clip in place; free without a job.
         self.poll_clip_background(ui.ctx());
         self.selection_bar_ui(ui, th);
-        if self.has_page_navigation() {
+        #[cfg(test)]
+        let recording = zoom::HIDDEN.get();
+        #[cfg(not(test))]
+        let recording = false;
+        if self.has_page_navigation() && !recording {
             self.nav(ui, canvas, th, icons);
             // Zoom and "Seite einpassen" next to the page numbers (`editor_zoom`).
             self.zoom_pill(ui, canvas, th, icons);
@@ -2951,6 +2955,72 @@ impl Editor {
         resp
     }
 
+    /// Title of the notebook as the classic header shows it, and the width it takes there.
+    fn top_bar_title(&self, ui: &Ui, bar_w: f32, dirty: bool) -> (String, f32) {
+        let title = format!(
+            "{}{}",
+            self.file.meta.title,
+            // The legacy Android app shows no dot for unsaved changes (the notebook saves itself).
+            if dirty && !cfg!(target_os = "android") {
+                " •"
+            } else {
+                ""
+            }
+        );
+        // Width after the title: at least 150 dp like the legacy Android app, on wide windows up to one fifth.
+        let title_max = (bar_w * 0.2).clamp(150.0, 320.0);
+        let g = ui
+            .painter()
+            .layout(title, font(17.0, W::Semi), Color32::WHITE, title_max);
+        let shown = if g.rows.len() > 1 {
+            format!("{}…", g.rows[0].text().trim_end())
+        } else {
+            g.text().to_string()
+        };
+        let width = g.rows.first().map_or(0.0, |row| row.rect().width()) + 12.0;
+        (shown, width.clamp(150.0, title_max + 12.0))
+    }
+
+    /// Height of the classic header: one row, or the actions in rows of their own below the pens where a narrow window
+    /// has no room for both side by side (they used to lie on top of each other).
+    fn top_bar_height(&self, ui: &Ui, width: f32) -> f32 {
+        // Always measured with the dot of unsaved changes: the first stroke must not change the height.
+        let (_, title_w) = self.top_bar_title(ui, width, true);
+        let (pens, pill) = if self.goodnotes {
+            (2.0, 0.0)
+        } else {
+            (4.0, 98.0)
+        };
+        let tools = 56.0 + title_w + 16.0 + pens * 38.0 + 6.0 + pill + 12.0 + 48.0;
+        let actions = self.top_bar_actions();
+        let step = Self::action_step();
+        if tools + actions as f32 * step + 8.0 <= width {
+            56.0
+        } else {
+            let columns = Self::header_columns(width);
+            56.0 + 42.0 * actions.div_ceil(columns) as f32
+        }
+    }
+
+    /// How many actions the classic header shows on the right.
+    fn top_bar_actions(&self) -> usize {
+        // On the tablet, flip/scroll and share are in the ⋮ menu.
+        if cfg!(target_os = "android") {
+            8 + usize::from(self.active().is_endless_page())
+        } else {
+            9 + usize::from(self.active().is_endless_page() || self.active().scroll_possible())
+        }
+    }
+
+    /// Tablet: 48 dp per action (touch target), PC 38 dp.
+    fn action_step() -> f32 {
+        if cfg!(target_os = "android") {
+            48.0
+        } else {
+            38.0
+        }
+    }
+
     fn top_bar(
         &mut self,
         ui: &mut Ui,
@@ -2979,26 +3049,8 @@ impl Editor {
         let show_title = !stacked || bar.width() >= 500.0;
         let mut title_w = 150.0;
         if show_title {
-            let title = format!(
-                "{}{}",
-                self.file.meta.title,
-                // The legacy Android app shows no dot for unsaved changes (the notebook saves itself).
-                if self.dirty && !cfg!(target_os = "android") {
-                    " •"
-                } else {
-                    ""
-                }
-            );
-            // Width after the title: at least 150 dp like the legacy Android app, on wide windows up to one fifth.
-            let title_max = (bar.width() * 0.2).clamp(150.0, 320.0);
-            let g = p.layout(title, font(17.0, W::Semi), th.ink, title_max);
-            let shown = if g.rows.len() > 1 {
-                format!("{}…", g.rows[0].text().trim_end())
-            } else {
-                g.text().to_string()
-            };
-            title_w = g.rows.first().map_or(0.0, |row| row.rect().width()) + 12.0;
-            title_w = title_w.clamp(150.0, title_max + 12.0);
+            let shown;
+            (shown, title_w) = self.top_bar_title(ui, bar.width(), self.dirty);
             p.text(
                 pos2(tx, cy - 8.0),
                 Align2::LEFT_CENTER,
@@ -3278,12 +3330,7 @@ impl Editor {
             ("r_redo", "Wiederholen"),
             ("r_undo", "Rückgängig"),
         ];
-        // Tablet: 48 dp per action (touch target), PC 38 dp.
-        let step = if cfg!(target_os = "android") {
-            48.0
-        } else {
-            38.0
-        };
+        let step = Self::action_step();
         let columns = Self::header_columns(bar.width());
         let mut index = 0;
         for (icon, title) in actions {
@@ -3298,7 +3345,7 @@ impl Editor {
                 || (icon == "r_redo" && !self.active().can_redo());
             let center = if stacked {
                 pos2(
-                    bar.right() - 27.0 - (index % columns) as f32 * 38.0,
+                    bar.right() - 27.0 - (index % columns) as f32 * step,
                     bar.top() + 77.0 + (index / columns) as f32 * 42.0,
                 )
             } else {
@@ -3423,7 +3470,11 @@ impl Editor {
                 count += 1;
             }
         }
-        let actions_left = bar.right() - 27.0 - (index.max(1) - 1) as f32 * step - 19.0;
+        let actions_left = if stacked {
+            bar.right() - 36.0
+        } else {
+            bar.right() - 27.0 - (index.max(1) - 1) as f32 * step - 19.0
+        };
         let start = pill.right() + 12.0;
         let slots = ((actions_left - 12.0 - start) / 48.0).floor().max(0.0) as usize;
         let (row, extra) = kritzl_core::toolbar::layout(&keys[..count], &self.toolbar_more, slots);
@@ -3432,7 +3483,7 @@ impl Editor {
         self.tools_extra.extend(extra.into_iter().map(|i| shown[i]));
         let r = Rect::from_min_size(
             pos2(start - 8.0, bar.top()),
-            vec2(row.len() as f32 * 48.0 + 16.0, bar.height()),
+            vec2(row.len() as f32 * 48.0 + 16.0, 56.0),
         );
         self.tools_bar_rect = Some(Rect::from_min_max(
             r.min,
@@ -3517,7 +3568,7 @@ impl Editor {
     }
 
     fn header_columns(width: f32) -> usize {
-        ((width - 16.0) / 38.0).floor().max(1.0) as usize
+        ((width - 16.0) / Self::action_step()).floor().max(1.0) as usize
     }
 
     fn set_width(&mut self, w: f64) {
@@ -5151,8 +5202,9 @@ impl Editor {
             vec2(18.0 + 22.0 + 8.0 + text_w + 18.0, 46.0),
         );
         // Narrow canvas (two halves, tablet upright): above the zoom pill instead of on top of it.
-        if self.has_page_navigation() && r.right() + 8.0 > Self::zoom_rect(canvas).left() {
-            r = r.translate(vec2(0.0, -54.0));
+        let pills = self.pills_rect(canvas);
+        if self.has_page_navigation() && r.right() + 8.0 > pills.left() {
+            r = r.translate(vec2(0.0, pills.top() - 8.0 - r.bottom()));
         }
         self.add_hold_rect = Some(r);
         let resp = ui.interact(r, ui.scope_id().with("addpagehold"), Sense::drag());
@@ -7270,7 +7322,13 @@ mod toolbar_layout_tests {
             assert_eq!(frames[1].left(), frames[0].left());
             assert_eq!(frames[1].top(), ribbon::BAR_HEIGHT);
             assert_eq!(frames[1].width(), frames[0].width());
-            assert_eq!(frames[0].top(), 56.0);
+            // One row where pens and actions fit side by side, otherwise the actions below the pens.
+            let rows = match width as i32 {
+                390 => 2.0,
+                800 => 1.0,
+                _ => 0.0,
+            };
+            assert_eq!(frames[0].top(), 56.0 + 42.0 * rows);
             assert!(frames[1].height() > frames[0].height());
             assert_eq!(ed.file, before);
         }
