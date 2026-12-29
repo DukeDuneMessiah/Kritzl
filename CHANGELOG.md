@@ -3,7 +3,7 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
-## Unreleased
+## v0.9.0
 
 ### New
 
@@ -22,6 +22,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - Subjects directly in the cloud: a file that did not arrive because the connection broke is fetched next time, a
   failed upload no longer leaves a second conflict copy, and a lost local copy is loaded again instead of being taken
   for deleted.
+- **Copying pictures on the Android tablet:** a copied picture or PDF clip now also reaches the clipboard of the tablet, so
+  you can paste it into other apps.
 
 ### Fixed
 
@@ -30,6 +32,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   selected coordinate system can be dragged with a finger too, and two fingers there still zoom the page.
 - **Writing in a coordinate system while zoomed in:** letters and short strokes stay handwriting. Before, from about
   150 % on, an "n" could become a rectangle signal, an "l" on the axis an impulse and a dash a line.
+- **Fraction bars and roots in math mode:** a fraction bar no longer grows because of writing beside it, a stroke crossed by
+  other writing (such as in "≠" or "+") is not taken for a fraction bar, and a root no longer takes in the next line.
 
 ## v0.8.1
 
