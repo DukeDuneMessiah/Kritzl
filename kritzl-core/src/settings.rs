@@ -122,8 +122,7 @@ pub struct Settings {
     /// (touching is enough). See [`crate::selection::LassoMode`].
     #[serde(rename = "lassoMode")]
     pub lasso_mode: String,
-    /// Pen prediction (drawn piece ahead of the real tip). Off by default for new installations (`None` = off;
-    /// existing desktop configs without this key keep it on via `Config::from_json`). See [`Settings::prediction_ms`].
+    /// Pen prediction (drawn piece ahead of the real tip). Off unless the user switches it on (`None` = off). See [`Settings::prediction_ms`].
     #[serde(rename = "penPrediction", skip_serializing_if = "Option::is_none")]
     pub pen_prediction: Option<bool>,
     /// Highest prediction time in milliseconds (10–80), default 60.

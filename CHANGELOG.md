@@ -17,14 +17,20 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   linked task sheet next to your page, and one more tap hides it again. It stays at the same place. Also under Learn ›
   "Task sheet alongside" and, in the classic view, in the ⋮ menu under View.
 
+- **Simplified layout:** a fourth layout under Settings › Appearance › Layout with a reduced header and a small tool bar
+  that floats over the page. Sections and pages open with the button in the header. Thanks to wesleydanieell.
+
 ### Improved
 
+- **Sharper icons:** icons are drawn exactly on the pixels of the screen.
 - Subjects directly in the cloud: a file that did not arrive because the connection broke is fetched next time, a
   failed upload no longer leaves a second conflict copy, and a lost local copy is loaded again instead of being taken
   for deleted.
 
 ### Fixed
 
+- **Pen prediction stays off:** on a new installation it switched itself on with the second start. Now it is off until you
+  switch it on under Settings › Writing and erasing. If yours is on and you never chose it, switch it off there once.
 - **Moving coordinate systems with a finger:** a finger now grabs the handles as soon as they show, also right after
   inserting the coordinate system or tapping it with the pen. Before, it moved the page instead. The frame of a
   selected coordinate system can be dragged with a finger too, and two fingers there still zoom the page.

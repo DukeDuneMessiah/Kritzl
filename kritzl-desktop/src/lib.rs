@@ -275,14 +275,6 @@ impl Config {
         {
             settings.ui_theme = "paper".into();
         }
-        // Existing desktop configs that never saved `penPrediction` relied on the previous desktop-on default;
-        // brand-new installations (`v.get("settings").is_none()`) start with prediction off.
-        if !cfg!(target_arch = "wasm32")
-            && v.get("settings")
-                .is_some_and(|s| s.get("penPrediction").is_none())
-        {
-            settings.pen_prediction = Some(true);
-        }
         if v.get("settings").and_then(|s| s.get("darkMode")).is_none() {
             settings.dark_mode = match v.get("theme").and_then(|t| t.as_str()) {
                 Some("light") => 1,
@@ -4358,8 +4350,7 @@ mod config_tests {
     use serde_json::json;
 
     #[test]
-    fn fresh_install_disables_prediction_scribble_and_tap_gestures_while_existing_configs_keep_them()
-     {
+    fn fresh_install_disables_scribble_and_tap_gestures_while_existing_configs_keep_them() {
         let fresh = Config::from_json(serde_json::Value::Null);
         assert!(!fresh.settings.pen_prediction_enabled());
         assert_eq!(fresh.settings.prediction_ms(false), 0);
@@ -4378,8 +4369,7 @@ mod config_tests {
                 "tripleTipNextPen": true
             }
         }));
-        assert!(existing_classic.settings.pen_prediction_enabled());
-        assert_eq!(existing_classic.settings.prediction_ms(false), 60);
+        assert!(!existing_classic.settings.pen_prediction_enabled());
         assert!(existing_classic.settings.scribble_erase);
         assert!(existing_classic.settings.finger_undo);
         assert!(existing_classic.settings.double_tip_toggle);
@@ -4391,6 +4381,20 @@ mod config_tests {
         }));
         assert!(!existing_explicit.settings.pen_prediction_enabled());
         assert_eq!(existing_explicit.settings.ui_theme(), "sage");
+    }
+
+    /// A fresh installation stores its settings without `penPrediction` (nobody chose it); the second start took that
+    /// for an old config and switched the prediction on. It stays off until the user switches it on.
+    #[test]
+    fn prediction_stays_off_after_a_restart_until_it_is_chosen() {
+        let mut cfg = Config::from_json(serde_json::Value::Null);
+        for _ in 0..3 {
+            cfg = Config::from_json(cfg.json());
+            assert_eq!(cfg.settings.prediction_ms(false), 0);
+        }
+        cfg.settings.pen_prediction = Some(true);
+        let cfg = Config::from_json(cfg.json());
+        assert_eq!(cfg.settings.prediction_ms(false), 60);
     }
 
     #[test]
