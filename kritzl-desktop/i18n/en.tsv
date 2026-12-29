@@ -513,6 +513,15 @@ Der Ausschnitt ist kein Bild.	The clip is not an image.
 Aufgabe nicht eingefügt.	Task not inserted.
 Neue Seite angelegt: Die Aufgabe liegt oben, darunter ist Platz zum Lösen.	New page created: the task is at the top, below there is room to solve it.
 Aufgabe hinzufügen	Add task
+Aufgaben einblenden	Show tasks
+Aufgaben ausblenden	Hide tasks
+Aufgabenblatt daneben	Task sheet alongside
+Aufgabenblatt daneben einblenden	Show task sheet alongside
+Aufgabenblatt ausblenden	Hide task sheet
+Mit diesem Heft ist kein Aufgabenblatt verknüpft.	No task sheet is linked to this notebook.
+Das Aufgabenblatt ist nicht mehr in der Bibliothek.	The task sheet is no longer in the library.
+Das Aufgabenblatt konnte nicht gelesen werden.	The task sheet could not be read.
+Zuerst eine Aufgabe einfügen, dann ist ihr Aufgabenblatt verknüpft.	Insert a task first; its task sheet is then linked.
 Aufgabenblatt wählen	Choose task sheet
 Es gibt noch kein PDF-Heft in der Bibliothek. Importiere zuerst das Aufgabenblatt.	There is no PDF notebook in the library yet. Import the task sheet first.
 {} · {} Seiten	{} · {} pages

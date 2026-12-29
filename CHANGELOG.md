@@ -13,6 +13,9 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **Subjects straight from OneDrive, also on the tablet:** "Subjects and storages" › "From OneDrive …" links a folder of
   your OneDrive without its app. Kritzl keeps a copy on the device, brings new PDFs and notebooks, and sends your notes
   back. With "Take over new PDFs automatically" it looks for new PDFs every minute while the library is open.
+- **Task sheet beside your solution:** in a solution notebook, "Aufgaben einblenden" (show tasks) at the top left opens the
+  linked task sheet next to your page, and one more tap hides it again. It stays at the same place. Also under Learn ›
+  "Task sheet alongside" and, in the classic view, in the ⋮ menu under View.
 
 ### Improved
 

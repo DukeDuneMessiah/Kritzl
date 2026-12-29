@@ -486,6 +486,8 @@ pub enum EdAction {
     ShowComments(bool),
     /// "Aufgabe einfügen" (insert task): the app passes along the library's PDF notebooks and the last used task sheet.
     TaskPicker,
+    /// Show or hide the linked task sheet alongside (`toggle_task_sheet`).
+    TaskSheet,
     /// Last used task sheet, page and "Ohne Hintergrund" (without background) (the app stores them in the settings).
     TaskMemory(String, i32, bool),
     /// "Seiten auswählen" (select pages): create a new notebook from these pages (identifiers).
@@ -1110,6 +1112,8 @@ pub struct Editor {
     media: media::Media,
     pdf_clip: Option<pdf_clip::PdfClip>,
     task_picker: Option<task_picker::TaskPicker>,
+    /// The pills of a solution notebook in the last frame ("Aufgabe hinzufügen", "Aufgaben einblenden").
+    task_pills_rect: Option<Rect>,
     header_dialog: Option<header_dialogs::HeaderDialog>,
     search_window: Option<search::SearchWindow>,
     /// Marks of the notebook search (page, bounds in page coordinates, chosen); see `paint_search_marks`.
@@ -1641,6 +1645,7 @@ impl Editor {
             media: Default::default(),
             pdf_clip: None,
             task_picker: None,
+            task_pills_rect: None,
             header_dialog: None,
             search_window: None,
             search_marks: Vec::new(),
@@ -2487,6 +2492,8 @@ impl Editor {
             .extend(self.frame_edit.as_ref().and_then(|edit| edit.panel));
         // The search card of the last frame (`editor_search`): it is drawn after the canvas.
         self.float_rects.extend(self.search_card);
+        // The pills of a solution notebook likewise: no stroke starts under them.
+        self.float_rects.extend(self.task_pills_rect);
         self.float_rects.extend(self.cards.rects());
         // Tool row of the Goodnotes style and its open menu (last frame).
         if classic {
@@ -2542,6 +2549,9 @@ impl Editor {
             && self.pdf_clip.is_none()
             && !self.width_menu
             && !self.shape_menu;
+        if let Err(error) = self.poll_task_sheet() {
+            act = Some(EdAction::Toast(error));
+        }
         let mut split = std::mem::take(&mut self.split);
         split.full_bar = full_bar;
         match split.ui(self, ui, canvas, th, icons, pen, pen_eraser, allow_start) {
@@ -2714,9 +2724,9 @@ impl Editor {
         }
         self.pen_set_dialog_ui(ui);
         if let Some(canvas) = self.canvas_rect
-            && self.task_add_button(ui, canvas, th)
+            && let Some(action) = self.task_pills(ui, canvas, th)
         {
-            act = Some(EdAction::TaskPicker);
+            act = Some(action);
         }
         self.search_dialog(ui, th, icons);
         self.block_gallery_ui(ui, th, gallery_rect);

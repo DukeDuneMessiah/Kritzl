@@ -2790,6 +2790,14 @@ impl eframe::App for App {
                         msg = Some(e);
                     }
                 }
+                Some(EdAction::TaskSheet) => {
+                    let docs = self.lib.split_candidates(&ed.file.meta.id);
+                    let (root, label, data) = split_places(&self.cfg);
+                    ed.split_places(root, label, data);
+                    if let Err(e) = ed.toggle_task_sheet(docs, &ctx) {
+                        msg = Some(e);
+                    }
+                }
                 Some(EdAction::TaskMemory(id, page, remove_bg)) => {
                     let s = &mut self.cfg.settings;
                     (s.task_doc_id, s.task_page, s.task_remove_bg) = (id, page, remove_bg);

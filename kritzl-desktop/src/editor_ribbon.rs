@@ -126,6 +126,8 @@ pub(super) enum Cmd {
     RevealAll,
     HideAll,
     TaskSolution,
+    /// The linked task sheet alongside, shown or hidden (`toggle_task_sheet`).
+    TaskSheet,
     FocusTimer,
     /// The notebook's versions from Git, with the changes on the pages (`versions_ui.rs`).
     History,
@@ -337,6 +339,7 @@ impl Cmd {
             Self::RevealAll => ("r_eye", "Heft aufdecken", true, false),
             Self::HideAll => ("r_tape", "Alles zudecken", true, false),
             Self::TaskSolution => ("r_task", "Aufgabe einfügen", true, false),
+            Self::TaskSheet => ("r_split", "Aufgabenblatt daneben", true, false),
             Self::FocusTimer => ("r_study", "Fokus-Timer", true, true),
             Self::History => ("r_history", "Verlauf", true, false),
             Self::Pages => ("r_side", "Seiten", true, true),
@@ -455,6 +458,7 @@ fn short_icon_label(cmd: Cmd) -> &'static str {
         Cmd::RevealAll => "Heft zeigen",
         Cmd::HideAll => "Zudecken",
         Cmd::TaskSolution => "Aufgabe",
+        Cmd::TaskSheet => "Daneben",
         Cmd::FocusTimer => "Fokus",
         Cmd::History => "Verlauf",
         Cmd::Pages => "Seiten",
@@ -667,7 +671,7 @@ impl Editor {
                         groups.push(cmds(&[RevealPage, RevealAll, HideAll]));
                     }
                 }
-                groups.push(cmds(&[TaskSolution, FocusTimer]));
+                groups.push(cmds(&[TaskSolution, TaskSheet, FocusTimer]));
                 groups
             }
         }
@@ -705,6 +709,7 @@ impl Editor {
             Cmd::PageDown => a.page + 1 < a.file.meta.pages.len(),
             Cmd::Overview | Cmd::Sidebar => a.has_page_navigation(),
             Cmd::RevealPage | Cmd::RevealAll | Cmd::HideAll => a.study.state.active,
+            Cmd::TaskSheet => self.linked_task().is_some(),
             _ => true,
         }
     }
@@ -728,6 +733,7 @@ impl Editor {
             Cmd::PageDown => "Dies ist bereits die letzte Seite.",
             Cmd::Overview | Cmd::Sidebar => "Nur in Heften mit mehreren Papierseiten verfügbar.",
             Cmd::RevealPage | Cmd::RevealAll | Cmd::HideAll => "Zuerst den Lernmodus einschalten.",
+            Cmd::TaskSheet => "Zuerst eine Aufgabe einfügen, dann ist ihr Aufgabenblatt verknüpft.",
             _ => return None,
         })
     }
@@ -788,6 +794,7 @@ impl Editor {
             Cmd::StudyMode => a.study.state.active,
             Cmd::FocusTimer => a.focus_timer.is_some(),
             Cmd::Split => self.split.editor.is_some(),
+            Cmd::TaskSheet => self.task_sheet_shown(),
             Cmd::Snip => self.clip_mode != super::quick_clip::ClipMode::Off,
             Cmd::PdfSelect => a.pdf_text_mode,
             Cmd::Comment => a.comment_tool,
@@ -901,6 +908,7 @@ impl Editor {
             }
             Cmd::Blocks => Ok(Some(EdAction::BlockGallery)),
             Cmd::TaskSolution => Ok(Some(EdAction::TaskPicker)),
+            Cmd::TaskSheet => Ok(Some(EdAction::TaskSheet)),
             Cmd::AddPage => {
                 // Below the current page like the legacy Android app; `add_page` flips there.
                 self.active_mut().add_page();
@@ -4891,6 +4899,7 @@ mod tests {
             RevealAll,
             HideAll,
             TaskSolution,
+            TaskSheet,
             FocusTimer,
             History,
             Pages,

@@ -466,6 +466,58 @@ fn hidden_right_pane_comes_back_with_the_split_button_instead_of_closing() {
     assert_eq!(ed.split.ratio, 0.3, "Breite bleibt für das nächste Öffnen");
 }
 
+/// The task sheet of a solution notebook: read in the background, then shown and hidden without closing it.
+#[test]
+fn the_linked_task_sheet_shows_and_hides_and_keeps_its_place() {
+    let dir = std::env::temp_dir().join(format!(
+        "kritzl-task-sheet-{}-{}",
+        std::process::id(),
+        now_ms()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sheet.kritzel");
+    let sheet = editor("sheet").file.clone();
+    host::save_notebook(&sheet, &path).unwrap();
+    let docs = vec![Entry {
+        path: path.clone(),
+        meta: sheet.meta.clone(),
+        copies: vec![],
+        placeholder: false,
+    }];
+    let ctx = egui::Context::default();
+    let mut ed = editor("solution");
+    assert!(ed.toggle_task_sheet(docs.clone(), &ctx).is_err(), "no link");
+    ed.file.meta.extra.insert("task".into(), "sheet".into());
+    assert!(ed.toggle_task_sheet(vec![], &ctx).is_err(), "sheet is gone");
+    assert!(!ed.split.open);
+
+    // Another document alongside gives way.
+    ed.split.open = true;
+    ed.split.hidden = true;
+    ed.split.editor = Some(Box::new(editor("other")));
+    ed.toggle_task_sheet(docs.clone(), &ctx).unwrap();
+    for _ in 0..500 {
+        ed.poll_task_sheet().unwrap();
+        if ed.task_sheet_shown() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(ed.task_sheet_shown());
+    let right = ed.split.editor.as_mut().unwrap();
+    assert_eq!(right.path.as_ref(), Some(&path));
+    right.offset = vec2(-30.0, -150.0);
+    ed.split.active = true;
+
+    ed.toggle_task_sheet(docs.clone(), &ctx).unwrap();
+    assert!(!ed.task_sheet_shown() && ed.split.open && !ed.split.active);
+    ed.toggle_task_sheet(docs, &ctx).unwrap();
+    assert!(ed.task_sheet_shown());
+    let right = ed.split.editor.as_ref().unwrap();
+    assert_eq!(right.offset, vec2(-30.0, -150.0));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// GitHub issue 2: the PDF alongside on the left, with its own view mode and locks.
 #[test]
 fn the_reading_view_swaps_sides_and_locks_zoom_and_sideways_movement() {
@@ -709,4 +761,64 @@ fn a_pdf_fits_a_narrower_pane_with_both_locks_and_recovers_its_zoom() {
     assert_eq!(ed.zoom, 1.2, "restore the locked zoom when it fits again");
     assert!((ed.offset.x - 40.0).abs() < 0.001);
     assert!((ed.offset.y + 300.0).abs() < 0.001);
+}
+
+/// Pictures of a solution notebook with its task sheet hidden (never opened), shown and hidden again, in both views.
+#[test]
+#[ignore = "writes pictures for a look"]
+fn task_sheet_snapshots() {
+    use crate::qa_render;
+    let (w, h) = (1184.0, 640.0);
+    let th = Theme::LIGHT;
+    for (name, ribbon) in [
+        ("aufgabenblatt-ribbon", true),
+        ("aufgabenblatt-klassisch", false),
+    ] {
+        for (state, open, hidden) in [
+            ("zu", false, false),
+            ("offen", true, false),
+            ("versteckt", true, true),
+        ] {
+            let ctx = egui::Context::default();
+            crate::theme::install_fonts(&ctx);
+            th.apply(&ctx);
+            let sheet = kritzl_core::assets::pdf_notebook(
+                "sheet".into(),
+                "Serie 5".into(),
+                0,
+                super::super::readme_media::exercise_pdf(),
+            )
+            .unwrap();
+            let mut main = editor("solution");
+            main.one_note_layout = ribbon;
+            main.ribbon = Ribbon::Study;
+            main.file.meta.extra.insert("task".into(), "sheet".into());
+            main.split.open = open;
+            main.split.hidden = hidden;
+            if open {
+                main.split.editor = Some(Box::new(Editor::new(sheet, None)));
+            }
+            let mut icons = Icons::default();
+            let mut output = None;
+            for frame in 0..30 {
+                if let Some(out) = output.as_mut() {
+                    qa_render::upload(out);
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                output = Some(ctx.run_ui(qa_render::input(w, h, frame), |ui| {
+                    main.editor_ui(
+                        ui,
+                        &th,
+                        &mut icons,
+                        &PenFrame {
+                            samples: vec![],
+                            near: false,
+                        },
+                        false,
+                    );
+                }));
+            }
+            qa_render::save(&ctx, output.unwrap(), w, h, &format!("{name}-{state}"));
+        }
+    }
 }

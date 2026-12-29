@@ -413,6 +413,10 @@ fn app_write_bench() {
     let path = root.join("_data").join("messheft.kritzel");
     let mut file = book(pages, strokes, true);
     file.set_entry("sources/folien.pdf", vec![7u8; 8 << 20]);
+    // `KRITZL_BENCH_TASK=1`: a solution notebook with its pills over the page.
+    if std::env::var_os("KRITZL_BENCH_TASK").is_some() {
+        file.meta.extra.insert("task".into(), "blatt".into());
+    }
     crate::host::save_notebook(&file, &path).unwrap();
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
