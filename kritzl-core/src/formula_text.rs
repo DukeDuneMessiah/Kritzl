@@ -124,7 +124,7 @@ struct Parser {
 
 /// Nobody writes formulas nested deeper than this. Without a limit a text of thousands of brackets in a notebook from
 /// somebody else would use up the stack, which ends the program.
-const MAX_DEPTH: usize = 64;
+const MAX_DEPTH: usize = 24;
 
 fn is_big_op(c: char) -> bool {
     matches!(c, '∫' | '∮' | '∑' | 'Σ' | '∏')
@@ -348,7 +348,8 @@ impl Parser {
 
     /// Scripts and call brackets after an operand: `T_s`, `e^(−t)`, `x₁²`, `x₁(t)`, `(x₁ ∗ x₂)(t)`.
     fn postfix(&mut self, mut node: Node) -> Node {
-        loop {
+        // Each round wraps the node once more (`x_a_b_c…`), so their number is limited too.
+        for _ in 0..8 {
             let (mut sub, mut sup) = (None, None);
             loop {
                 match self.peek() {
@@ -391,6 +392,7 @@ impl Parser {
             }
             return node;
         }
+        node
     }
 
     /// What follows `_` or `^`: a bracketed group (without its brackets), else a signed name or number, else one
@@ -567,7 +569,11 @@ impl Layout {
 
 /// Typesets `text` at font size `size`.
 pub fn typeset(text: &str, size: f32, m: &mut dyn Metrics) -> Layout {
-    let mut t = Typesetter { m, root: size };
+    let mut t = Typesetter {
+        m,
+        root: size,
+        low: Default::default(),
+    };
     t.node(&parse(text), size)
 }
 
@@ -580,6 +586,8 @@ const AXIS: f32 = 0.27;
 struct Typesetter<'a> {
     m: &'a mut dyn Metrics,
     root: f32,
+    /// Brackets (by place in the tree, and size) that stay as low as text.
+    low: std::collections::HashSet<(*const Node, u32)>,
 }
 
 impl Typesetter<'_> {
@@ -606,11 +614,15 @@ impl Typesetter<'_> {
 
     /// Boxes side by side on one baseline; neighbouring plain text goes into one run.
     fn row(&mut self, nodes: &[Node], s: f32) -> Layout {
-        let mut out = Layout::default();
-        let mut run = String::new();
         let mut flat: Vec<&Node> = Vec::new();
         flatten(nodes, &mut flat);
-        for node in flat {
+        self.boxes(&flat, s)
+    }
+
+    fn boxes(&mut self, flat: &[&Node], s: f32) -> Layout {
+        let mut out = Layout::default();
+        let mut run = String::new();
+        for &node in flat {
             match node {
                 Node::Text(t) | Node::Ident(t) => run.push_str(t),
                 other => {
@@ -716,16 +728,21 @@ impl Typesetter<'_> {
                 self.big_op(*op, lower.as_deref(), upper.as_deref(), s)
             }
             Node::Fence { open, inner, close } => {
-                let i = self.node(inner, s);
-                let tall = i.ascent > 0.95 * s || i.descent > 0.4 * s;
-                if !tall {
-                    let mut parts = vec![Node::Text(open.to_string())];
-                    parts.push((**inner).clone());
+                // Low brackets are text and laid out once more in one row with it. Remembered, or every further
+                // bracket around them would double the work.
+                let key = (std::ptr::from_ref(node), s.to_bits());
+                let measured = (!self.low.contains(&key)).then(|| self.node(inner, s));
+                let tall = measured.filter(|i| i.ascent > 0.95 * s || i.descent > 0.4 * s);
+                let Some(i) = tall else {
+                    self.low.insert(key);
+                    let ends = [open, close].map(|c| Node::Text(c.to_string()));
+                    let mut parts = vec![&ends[0]];
+                    flatten(std::slice::from_ref(&**inner), &mut parts);
                     if *close != ' ' {
-                        parts.push(Node::Text(close.to_string()));
+                        parts.push(&ends[1]);
                     }
-                    return self.row(&parts, s);
-                }
+                    return self.boxes(&parts, s);
+                };
                 let extra = 0.06 * s;
                 let top = -(i.ascent + extra);
                 let h = i.ascent + i.descent + 2.0 * extra;
@@ -939,6 +956,24 @@ pub fn strokes(c: char) -> Vec<Vec<[f32; 2]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deeply_nested_text_is_set_without_using_up_the_stack() {
+        let set = || {
+            for (open, close) in [
+                ("(", ")"),
+                ("x_a^b_c^{", "}"),
+                ("√", ""),
+                ("1/(", ")"),
+                ("|a", "|"),
+            ] {
+                let text = format!("{}1{}", open.repeat(5000), close.repeat(5000));
+                typeset(&text, 10.0, &mut Mono);
+            }
+        };
+        let small = std::thread::Builder::new().stack_size(2 * 1024 * 1024);
+        small.spawn(set).unwrap().join().unwrap();
+    }
 
     /// A tree as a short text: `{a/b}` a fraction, `x_[s]` a subscript, `x^[2]` a superscript, `√[…]`, `∫(lo,up)`.
     fn show(text: &str) -> String {
