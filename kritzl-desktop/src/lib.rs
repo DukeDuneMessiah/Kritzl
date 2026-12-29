@@ -258,16 +258,16 @@ impl Config {
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
         settings.migrate_removed_views();
-        // The simplified layout is based on the Ribbon view: older or hand-edited configs with only
-        // `simplifiedUi: true` open it there.
-        if settings.simplified_ui {
-            settings.one_note_layout = true;
-        }
         // Existing configs without an explicit `oneNoteLayout` key also use the Ribbon view default.
         if v.get("settings")
             .is_some_and(|s| s.get("oneNoteLayout").is_none())
         {
             settings.one_note_layout = true;
+        }
+        // The simplified layout lives inside the Ribbon view; an explicit classic choice wins over a leftover flag
+        // (for example after choosing "Werkzeugzeile oben" in the quick setup).
+        if !settings.one_note_layout {
+            settings.simplified_ui = false;
         }
         // Existing configs without `uiTheme` keep the Classic look; new installations start in Atelier.
         if v.get("settings")
@@ -4390,5 +4390,23 @@ mod config_tests {
         }));
         assert!(!existing_explicit.settings.pen_prediction_enabled());
         assert_eq!(existing_explicit.settings.ui_theme(), "sage");
+    }
+
+    #[test]
+    fn simplified_layout_requires_the_ribbon_view_and_roundtrips() {
+        let simplified = Config::from_json(json!({
+            "settings": { "oneNoteLayout": true, "simplifiedUi": true }
+        }));
+        assert!(simplified.settings.one_note_layout && simplified.settings.simplified_ui);
+        let round = Config::from_json(simplified.json());
+        assert!(round.settings.one_note_layout && round.settings.simplified_ui);
+        // An explicit classic layout (quick setup "Werkzeugzeile oben") wins over a leftover flag.
+        let classic = Config::from_json(json!({
+            "settings": { "oneNoteLayout": false, "simplifiedUi": true }
+        }));
+        assert!(!classic.settings.one_note_layout && !classic.settings.simplified_ui);
+        // Existing configs without `oneNoteLayout` use the Ribbon default, so the simplified layout stays active.
+        let old = Config::from_json(json!({ "settings": { "simplifiedUi": true } }));
+        assert!(old.settings.one_note_layout && old.settings.simplified_ui);
     }
 }
