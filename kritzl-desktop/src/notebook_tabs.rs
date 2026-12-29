@@ -1635,7 +1635,6 @@ impl App {
                                 crate::editor::menu_width(
                                     ui,
                                     [
-                                        ("Vereinfachte Oberfläche", ""),
                                         ("Vollansicht", ""),
                                         ("Zweites Heft daneben …", ""),
                                         ("Einstellungen", ""),
@@ -1643,20 +1642,6 @@ impl App {
                                 )
                                 .max(220.0),
                             );
-                            if crate::editor::menu_toggle(
-                                ui,
-                                &mut self.icons,
-                                th,
-                                "r_eye",
-                                "Vereinfachte Oberfläche",
-                                true,
-                            )
-                            .clicked()
-                            {
-                                act = Some(HeadAction::SimplifiedUi(false));
-                                ui.close();
-                            }
-                            crate::editor::menu_separator(ui, th);
                             if crate::editor::menu_row(
                                 ui,
                                 &mut self.icons,
