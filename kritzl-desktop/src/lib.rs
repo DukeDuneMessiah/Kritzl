@@ -4238,6 +4238,12 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
             wgpu_setup: eframe::egui_wgpu::WgpuSetup::CreateNew(
                 eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle(),
             ),
+            // Tablet pen: no frame queue like on desktop (docs/stift-latenz/PERFORMANCE_RULES.md). The default
+            // `AutoVsync` with two queued frames lets the stroke trail the pen by one to two display frames.
+            surface: eframe::SurfaceConfig {
+                present_mode: eframe::wgpu::PresentMode::AutoNoVsync,
+                desired_maximum_frame_latency: Some(1),
+            },
             ..Default::default()
         },
         ..Default::default()
