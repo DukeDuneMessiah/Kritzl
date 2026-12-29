@@ -16,7 +16,14 @@ pub struct PickedFile {
 /// Reads a linked file again (not possible in the browser).
 pub fn read_linked(path: &Path) -> Result<Vec<u8>, String> {
     #[cfg(not(target_arch = "wasm32"))]
-    return fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
+    {
+        // Only ordinary files: a device or pipe would never end.
+        let read = || match fs::metadata(path)?.is_file() {
+            true => fs::read(path),
+            false => Err(std::io::ErrorKind::InvalidInput.into()),
+        };
+        read().map_err(|e| format!("{}: {e}", path.display()))
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let _ = path;

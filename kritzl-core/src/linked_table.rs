@@ -715,14 +715,24 @@ pub fn source_candidates(
     link: &TableLink,
     notebook_dir: Option<&std::path::Path>,
 ) -> Vec<std::path::PathBuf> {
-    candidates(link.path.as_deref(), link.rel.as_deref(), notebook_dir)
+    candidates(
+        link.path.as_deref(),
+        link.rel.as_deref(),
+        notebook_dir,
+        &TABLE_FILES,
+    )
 }
 
-/// [`source_candidates`] for any linked file.
+/// Files a table may be linked to.
+const TABLE_FILES: [&str; 5] = ["xlsx", "xlsm", "csv", "tsv", "txt"];
+
+/// [`source_candidates`] for any linked file. The notebook may come from somebody else: only files of these kinds, and
+/// nothing on a foreign server ([`crate::link_guard`]).
 pub(crate) fn candidates(
     path: Option<&str>,
     rel: Option<&str>,
     notebook_dir: Option<&std::path::Path>,
+    extensions: &[&str],
 ) -> Vec<std::path::PathBuf> {
     let mut out: Vec<std::path::PathBuf> = path.iter().map(Into::into).collect();
     if let (Some(rel), Some(dir)) = (rel, notebook_dir) {
@@ -734,6 +744,10 @@ pub(crate) fn candidates(
             out.push(candidate);
         }
     }
+    out.retain(|path| {
+        crate::link_guard::allowed(path, notebook_dir)
+            && crate::link_guard::has_extension(path, extensions)
+    });
     out
 }
 
@@ -1004,5 +1018,31 @@ mod layout_tests {
                 Path::new("/neu/Mathe/01 Kritzel/../Messdaten.xlsx").to_path_buf()
             ]
         );
+    }
+
+    #[test]
+    fn a_link_from_a_foreign_notebook_reaches_neither_servers_nor_other_files() {
+        use std::path::Path;
+        let link = |path: &str, rel: &str| TableLink {
+            src: "tables/t.csv".into(),
+            path: Some(path.into()),
+            rel: Some(rel.into()),
+            kind: "csv".into(),
+            sheet: None,
+            w: 100.0,
+        };
+        let home = Some(Path::new("/notes"));
+        for (path, rel) in [
+            (r"\\evil\share\a.csv", r"\\evil\share\a.csv"),
+            ("/home/me/.ssh/id_ed25519", "../.ssh/id_ed25519"),
+        ] {
+            let found = source_candidates(&link(path, rel), home);
+            // Under Unix a backslash is part of the name, there the relative one stays below the notebook.
+            assert!(
+                found.iter().all(|p| p.starts_with("/notes") && cfg!(unix)),
+                "{found:?}"
+            );
+            assert!(!found.contains(&path.into()));
+        }
     }
 }

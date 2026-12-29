@@ -490,7 +490,7 @@ impl Editor {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let path = self.path.as_ref()?;
-            let side = path.with_extension("src").join(format!("{source}.pdf"));
+            let side = kritzl_core::link_guard::side_pdf(path, source)?;
             return std::fs::read(side).ok();
         }
         #[allow(unreachable_code)]

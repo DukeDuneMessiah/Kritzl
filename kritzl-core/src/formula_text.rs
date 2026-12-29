@@ -108,6 +108,7 @@ pub fn parse(text: &str) -> Node {
         c: text.chars().collect(),
         i: 0,
         script: false,
+        depth: 0,
     };
     Node::Row(p.row(None))
 }
@@ -117,7 +118,13 @@ struct Parser {
     i: usize,
     /// Inside an exponent, subscript or limit: a slash stays a slash.
     script: bool,
+    /// Brackets, roots and scripts open at the moment, at most [`MAX_DEPTH`].
+    depth: usize,
 }
+
+/// Nobody writes formulas nested deeper than this. Without a limit a text of thousands of brackets in a notebook from
+/// somebody else would use up the stack, which ends the program.
+const MAX_DEPTH: usize = 64;
 
 fn is_big_op(c: char) -> bool {
     matches!(c, '∫' | '∮' | '∑' | 'Σ' | '∏')
@@ -140,8 +147,18 @@ impl Parser {
         self.c.get(self.i + k).copied()
     }
 
-    /// Nodes up to `until` (not consumed) or the end.
+    /// Nodes up to `until` (not consumed) or the end. Nothing when nested too deep: what follows then stands beside.
     fn row(&mut self, until: Option<char>) -> Vec<Node> {
+        if self.depth >= MAX_DEPTH {
+            return Vec::new();
+        }
+        self.depth += 1;
+        let out = self.row_here(until);
+        self.depth -= 1;
+        out
+    }
+
+    fn row_here(&mut self, until: Option<char>) -> Vec<Node> {
         let mut out: Vec<Node> = Vec::new();
         while let Some(ch) = self.peek() {
             if Some(ch) == until {
@@ -213,8 +230,19 @@ impl Parser {
         }
     }
 
-    /// A name, number, bracket, group, root or big operator, without what follows it.
+    /// A name, number, bracket, group, root or big operator, without what follows it. `None` when nested too deep: the
+    /// character then stays text.
     fn primary(&mut self) -> Option<Node> {
+        if self.depth >= MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let node = self.primary_here();
+        self.depth -= 1;
+        node
+    }
+
+    fn primary_here(&mut self) -> Option<Node> {
         let ch = self.peek()?;
         match ch {
             '(' | '[' => {

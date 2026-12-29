@@ -45,6 +45,9 @@ impl Default for Brush {
     }
 }
 
+/// How deep groups may be nested; real files have two or three levels.
+const MAX_DEPTH: usize = 64;
+
 /// Points per unit for an InkML unit name; unknown or missing units count as points.
 fn unit_scale(unit: Option<&str>) -> f64 {
     match unit.map(str::trim) {
@@ -290,7 +293,11 @@ impl Reader {
     }
 
     /// Walks groups and traces in document order; `context` and `brush` are inherited from enclosing groups.
-    fn walk(&mut self, node: Node, context: Option<&str>, brush: Option<&str>) {
+    /// Groups below [`MAX_DEPTH`] are left out: a file made of nothing but nested groups would use up the stack.
+    fn walk(&mut self, node: Node, context: Option<&str>, brush: Option<&str>, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
         for child in node.children().filter(Node::is_element) {
             match child.tag_name().name() {
                 "traceGroup" => {
@@ -312,7 +319,7 @@ impl Reader {
                     }
                     let context = child.attribute("contextRef").map(reference).or(context);
                     let brush = child.attribute("brushRef").map(reference).or(brush);
-                    self.walk(child, context, brush);
+                    self.walk(child, context, brush, depth + 1);
                     self.on_page = was;
                     if !was && size.is_some() {
                         // After a page group, loose traces start a canvas again.
@@ -326,7 +333,7 @@ impl Reader {
                 }
                 "definitions" | "annotation" | "annotationXML" | "context" | "brush"
                 | "traceFormat" => {}
-                _ => self.walk(child, context, brush),
+                _ => self.walk(child, context, brush, depth + 1),
             }
         }
     }
@@ -418,7 +425,7 @@ pub fn import(input: ImportInput<'_>, context: ImportContext) -> Result<Imported
         on_page: false,
     };
     reader.definitions(root);
-    reader.walk(root, None, None);
+    reader.walk(root, None, None, 0);
     reader.b.finish()
 }
 

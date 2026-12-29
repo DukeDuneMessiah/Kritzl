@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 const MAX_ENTRIES: usize = 2000;
 const MAX_LEVEL: u8 = 6;
+/// Nodes of the tree of named targets searched for one name.
+const MAX_NAME_NODES: usize = 20_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlineEntry {
@@ -112,7 +114,7 @@ impl<'a> Doc<'a> {
             }
         }
         let tree = self.catalog.get::<Dict>("Names")?.get::<Dict>("Dests")?;
-        name_tree(&tree, name, 0)
+        name_tree(&tree, name, 0, &mut { MAX_NAME_NODES })
     }
 
     /// Target page of a destination (array, name, text or dict with `D`).
@@ -163,10 +165,12 @@ impl<'a> Doc<'a> {
     }
 }
 
-fn name_tree<'a>(node: &Dict<'a>, name: &[u8], depth: u8) -> Option<Object<'a>> {
-    if depth > 16 {
+/// `left`: nodes that may still be looked at; a damaged tree can contain itself many times.
+fn name_tree<'a>(node: &Dict<'a>, name: &[u8], depth: u8, left: &mut usize) -> Option<Object<'a>> {
+    if depth > 16 || *left == 0 {
         return None;
     }
+    *left -= 1;
     if let Some(names) = node.get::<Array>("Names") {
         let mut it = names.flex_iter();
         while let Some(key) = it.next::<hayro::hayro_syntax::object::String>() {
@@ -178,7 +182,7 @@ fn name_tree<'a>(node: &Dict<'a>, name: &[u8], depth: u8) -> Option<Object<'a>> 
     }
     node.get::<Array>("Kids")?
         .iter::<Dict>()
-        .find_map(|kid| name_tree(&kid, name, depth + 1))
+        .find_map(|kid| name_tree(&kid, name, depth + 1, left))
 }
 
 /// Bookmarks of the PDF in document order. Damaged parts are skipped.
@@ -191,19 +195,25 @@ pub fn outline(bytes: Arc<Vec<u8>>) -> Result<Vec<OutlineEntry>, String> {
         .get::<Dict>("Outlines")
         .and_then(|o| o.get::<Dict>("First"))
     {
-        walk(&doc, first, 0, &mut out);
+        walk(&doc, first, 0, &mut { MAX_ENTRIES }, &mut out);
     }
     Ok(out)
 }
 
-fn walk<'a>(doc: &Doc<'a>, first: Dict<'a>, level: u8, out: &mut Vec<OutlineEntry>) {
+/// `left`: entries that may still be looked at, over all levels. A damaged outline can lead back to itself.
+fn walk<'a>(
+    doc: &Doc<'a>,
+    first: Dict<'a>,
+    level: u8,
+    left: &mut usize,
+    out: &mut Vec<OutlineEntry>,
+) {
     let mut cur = Some(first);
-    let mut guard = 0;
     while let Some(item) = cur {
-        guard += 1;
-        if guard > MAX_ENTRIES || out.len() >= MAX_ENTRIES {
+        if *left == 0 {
             return;
         }
+        *left -= 1;
         let dest = item.get::<Object>("Dest").or_else(|| {
             let action = item.get::<Dict>("A")?;
             (action
@@ -222,7 +232,7 @@ fn walk<'a>(doc: &Doc<'a>, first: Dict<'a>, level: u8, out: &mut Vec<OutlineEntr
         }
         if level < MAX_LEVEL {
             if let Some(child) = item.get::<Dict>("First") {
-                walk(doc, child, level + 1, out);
+                walk(doc, child, level + 1, left, out);
             }
         }
         cur = item.get::<Dict>("Next");

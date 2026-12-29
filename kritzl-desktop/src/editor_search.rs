@@ -86,7 +86,8 @@ impl SearchTask {
                             file_for_sidecar.expect("file present when sidecars missing");
                         if let Some(dir) = sidecar_dir {
                             for source in missing {
-                                if let Ok(bytes) = std::fs::read(dir.join(format!("{source}.pdf")))
+                                if let Some(side) = kritzl_core::link_guard::side_pdf(&dir, &source)
+                                    && let Ok(bytes) = std::fs::read(side)
                                 {
                                     file.set_entry(&format!("sources/{source}.pdf"), bytes);
                                 }
