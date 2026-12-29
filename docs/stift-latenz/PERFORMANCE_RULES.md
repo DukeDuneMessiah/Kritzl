@@ -168,6 +168,20 @@ compare only runs taken under the same power state.)
 2026-12-28: simplified layout with the compact tool bar floating over the page (`KRITZL_BENCH_SIMPLIFIED=1`). Linux, AMD Radeon RX 7600 (RADV, Vulkan), windowless `app_write_bench`, release without LTO, 16 codegen units, 12 pages × 600 strokes with an 8 MB PDF, default synthetic input, one run per view, alternating before/after:
 Writing p50 / p99: `dev` `765f14a` Ribbon 0.173 / 0.245 ms, simplified PR Ribbon 0.176 / 0.251 ms, simplified layout on 0.165 / 0.256 ms. Lift-off p50 / p99: before 0.231 / 0.316 ms, after Ribbon 0.239 / 0.306 ms, simplified on 0.236 / 0.291 ms. No full redraws while writing in any run (196–224 unchanged, the rest partial); largest quiet frame 2.072 / 2.078 / 3.132 ms. The bar only draws header and ribbon helpers; the canvas and pen path are unchanged.
 
+2026-12-28: Android pen path. `run_android` now requests `AutoNoVsync` with
+`desired_maximum_frame_latency = 1` (the shared `SurfaceConfig` default was
+`AutoVsync` with two queued frames). The patched winit Android backend now emits
+the batched `MotionEvent` history for single-pointer moves and stylus hover in
+order, and exposes each event's `System.nanoTime()` timestamp to `pen.rs`.
+`PenInput` attaches those timestamps to its samples, so the predictor gets real
+inter-sample intervals instead of the timestamp-less 7.5 ms fallback and also
+sees historical hover points before contact. Device smoke check on Android 16
+tablet (ADB-injected single-pointer swipe): every batch arrived in one frame with
+2 samples, monotonic timestamps 3–8 ms apart, and the page still panned
+correctly. Physical stylus-to-pixel latency was not measured automatically and
+still needs a manual check with a stylus. Desktop is unchanged (Android-only
+host and winit patches).
+
 Windowless benchmarks (CPU of the UI thread; with a software GPU in WSL, GPU times are not meaningful):
 
 ```bash

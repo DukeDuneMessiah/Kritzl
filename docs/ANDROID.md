@@ -54,6 +54,10 @@ process. winit cannot run a second event loop in the same process.
   `kritzl-desktop/vendor/winit` (copy of 0.30.13) puts the `MotionEvent` tool type into the upper bits of the touch ID
   (`KRITZL_PATCH`); `pen.rs` evaluates it. Pen buttons, pressure, pen prediction via the shared UI, finger gestures,
   full-screen page overview, page flipping and "new page".
+- **Pen input and presentation:** the vendored winit forwards the batched `MotionEvent` history (stylus and hover) and
+  each event's nanosecond time to `pen.rs`, so `PenPredictor` receives every intermediate point with its real sample
+  interval instead of one point per frame at a fixed 7.5 ms. The Android surface requests `AutoNoVsync` with at most one
+  queued frame (`run_android`), like the desktop hosts, instead of the default two-frame queue.
 - **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`), exchange via archive or
   sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
   `pick_file` and `save_file` (via a cache file plus `commit_save` in `host::write_linked`). "Open PDF …" also accepts
@@ -81,8 +85,8 @@ process. winit cannot run a second event loop in the same process.
 - Device checks for file picker, save, clipboard and autosave.
 - Clipboard images, pasting into text fields from outside, sharing files, on-screen keyboard details, rotation, multi-window,
   "share with covers".
-- Pen path: `MotionEvent` history (intermediate points) and hover not yet connected to `PenPredictor`; objective frame time
-  measurement and frame pacing (Choreographer, possibly `SurfaceControl`). Recordings go under
+- Pen path: objective frame time measurement and frame pacing (Choreographer, possibly `SurfaceControl`); check the
+  pen-to-pixel latency on the device with a stylus. Recordings go under
   `trainingsdaten/vergleich/android/` (local-only).
 - Sync: PDFs, folders, deletion, snippets, backup, conflict copies, automatic sync.
 - Minimum requirement Vulkan/GLES (check a GLES fallback on older tablets); IME/text fields in egui.
