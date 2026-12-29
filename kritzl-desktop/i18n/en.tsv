@@ -1146,7 +1146,7 @@ Dunkel schont die Augen am Abend, hell wirkt wie Papier. „Wie das System“ we
 Wie das System	Like the system
 Hell	Light
 Dunkel	Dark
-Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben.	Ribbon view: a ribbon with Draw, Insert, Page and Study. Classic: floating bars like in the Android app, more room for the page. Top tool row: the classic view where pen, highlighter and eraser get a second row with pen types, three widths and the colors.
+Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben. Vereinfacht: reduzierte Kopfzeile mit kompakter schwebender Werkzeugleiste. Abschnitte und Seiten lassen sich über die Schaltfläche in der Kopfzeile aus- und einblenden.	Ribbon view: a ribbon with Draw, Insert, Page and Study. Classic: floating bars like in the Android app, more room for the page. Top tool row: the classic view where pen, highlighter and eraser get a second row with pen types, three widths and the colors. Simplified: reduced header with a compact floating tool bar. Sections and pages can be shown and hidden with the header button.
 Ribbon-Ansicht	Ribbon view
 Gleiche Grösse	Same size
 Vorschau der Hefte	Notebook previews
@@ -3836,3 +3836,9 @@ Jede PDF im Fachordner und seinen Unterordnern wird einmal ein Heft, auch die sc
 {} in „{}“ übernommen.	{} in “{}” taken over.
 PDF nicht übernommen: {}	PDF not taken over: {}
 Die PDF ist beschädigt.	The PDF is damaged.
+Vereinfachte Oberfläche	Simplified interface
+Notizbücher	Notebooks
+Notizbuch wechseln	Switch notebook
+Vereinfacht	Simplified
+Stifte in der vereinfachten Leiste	Pens in the simplified bar
+Wie viele Stifte neben dem Radierer fest in der kompakten Werkzeugleiste stehen. Die übrigen bleiben über das Pfeilchen erreichbar.	How many pens stay permanently in the compact tool bar beside the eraser. The rest stay reachable through the small chevron.

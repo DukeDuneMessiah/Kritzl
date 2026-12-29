@@ -108,6 +108,14 @@ fn scenes() -> Vec<(&'static str, Setup)> {
         ("start-klassisch", |b| {
             b.app.cfg.settings.one_note_layout = false;
         }),
+        ("start-vereinfacht", |b| {
+            add_notebook(b, "simp", "Calculus I", "Studies");
+            b.app.lib.scan();
+            b.app.cfg.settings.one_note_layout = true;
+            b.app.cfg.settings.simplified_ui = true;
+            b.app.open_wait(&b.data.join("simp.kritzel"));
+            b.settle();
+        }),
     ]
 }
 
@@ -419,6 +427,90 @@ fn new_and_quick_note_work_from_the_tool_row() {
     b.press(quick.1.center(), egui::PointerButton::Primary);
     b.settle();
     assert!(b.app.editor.is_some(), "quick note opens");
+}
+
+/// The simplified layout is chosen in the layout settings; its reduced header (back, familiar folder button,
+/// notebook button, section tabs, actions) shows the notebook, and the subject menu keeps its usual entries instead
+/// of another layout switch.
+#[test]
+fn simplified_interface_keeps_the_familiar_subject_menu() {
+    let mut b = first_start("start-vereinfacht");
+    add_notebook(&b, "simp", "Calculus I", "Studies");
+    b.app.lib.scan();
+    b.app.cfg.settings.simplified_ui = true;
+    b.app.open_wait(&b.data.join("simp.kritzel"));
+    b.settle();
+    b.rest();
+    // Simplified header: back, the familiar subject button, the notebook button and the centered section tabs.
+    assert!(
+        b.find("Zurück").is_some(),
+        "back button in the simplified header"
+    );
+    assert!(
+        b.find("Fach wechseln, Bibliothek, neues Heft").is_some(),
+        "subject button stays the familiar one"
+    );
+    assert!(
+        b.find("Notizbuch wechseln").is_some(),
+        "notebook button next to the subject"
+    );
+    for tab in ["Zeichnen", "Einfügen", "Seite", "Lernen"] {
+        b.text_at(tab);
+    }
+    let painted = b.painted();
+    let subject: String = b
+        .root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .chars()
+        .take(12)
+        .collect();
+    assert!(painted.iter().any(|(t, _)| t.contains(&subject)));
+    assert!(painted.iter().any(|(t, _)| t.starts_with("Ca")));
+    assert!(!painted.iter().any(|(t, _)| t == "/"), "no slash path");
+    // The subject menu stays the familiar one; the layout is chosen under Settings › Appearance › Layout.
+    b.click("Fach wechseln, Bibliothek, neues Heft");
+    b.rest();
+    b.text_at("Bibliothek öffnen");
+    assert!(
+        b.find("Vereinfachte Oberfläche").is_none(),
+        "no layout switch in the subject menu"
+    );
+}
+
+/// The simplified layout has no notebook tabs, so it always uses the sections-and-pages side list; the header has a
+/// button that hides and opens it, without needing the "Notebook navigation" setting.
+#[test]
+fn simplified_interface_opens_the_side_tabs_with_the_navigation_button() {
+    let mut b = first_start("start-vereinfacht-navigation");
+    add_notebook(&b, "simp", "Calculus I", "Studies");
+    b.app.lib.scan();
+    b.app.cfg.settings.simplified_ui = true;
+    b.app.cfg.settings.show_notebook_navigation = false;
+    b.app.open_wait(&b.data.join("simp.kritzel"));
+    b.settle();
+    b.rest();
+    // The side tabs start open and the header has the button to hide and open them again.
+    assert!(b.app.navigation.is_expanded());
+    assert!(
+        b.find("Navigation ausblenden").is_some(),
+        "navigation toggle in the simplified header"
+    );
+    b.text_at("Studies");
+    b.text_at("Seite 1");
+    b.click("Navigation ausblenden");
+    b.rest();
+    assert!(!b.app.navigation.is_expanded());
+    assert!(
+        b.find("Navigation anzeigen").is_some(),
+        "toggle stays in the header while the side tabs are hidden"
+    );
+    // The separate page sidebar stays hidden while the navigation is collapsed.
+    assert!(b.app.editor.as_ref().unwrap().canvas_rect().unwrap().left() < 10.0);
+    b.click("Navigation anzeigen");
+    b.rest();
+    assert!(b.app.navigation.is_expanded());
 }
 
 /// One gear for the settings everywhere: the one of the ribbon (user wish 2026-12-23).

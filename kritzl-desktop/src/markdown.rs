@@ -363,6 +363,11 @@ pub(super) struct Note {
 }
 
 impl Note {
+    /// Display title of the note (also used by the simplified app header).
+    pub(super) fn title(&self) -> &str {
+        &self.title
+    }
+
     pub(super) fn new(path: PathBuf, loaded: Loaded) -> Self {
         static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let title = files::title(&file_name(&path)).to_owned();

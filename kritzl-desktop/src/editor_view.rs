@@ -230,11 +230,7 @@ impl Editor {
             // Cards may sit on both page edges (comments can be dragged to the left).
             let (left, right) = self.margin_reserves(free);
             self.zoom = ((free - left - right - 32.0) / page_w).max(0.1);
-            let top = if self.full_view_flush {
-                0.0
-            } else {
-                super::PAGE_TOP_MARGIN
-            };
+            let top = self.page_fit_top_margin();
             // A page with comment pages: the whole row is fitted (`page_w` is its width), the current page may
             // be one to the right.
             let row_left = if self.scroll_mode() {
@@ -362,11 +358,7 @@ impl Editor {
             Some(rect) if self.page_ref().endless != Some(true) && !self.view_locked => {
                 self.fit_pending = false;
                 self.zoom = zoom;
-                let top = if self.full_view_flush {
-                    0.0
-                } else {
-                    super::PAGE_TOP_MARGIN
-                };
+                let top = self.page_fit_top_margin();
                 let ph = self.page_ref().h as f32 * zoom;
                 let y = if over > 0.0 {
                     top

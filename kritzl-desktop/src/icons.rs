@@ -9,6 +9,15 @@ pub struct Icons {
     cache: HashMap<(&'static str, u32), Option<TextureHandle>>,
 }
 
+/// Rectangle of an icon `px` physical pixels wide, centered on `center` and snapped to the physical pixel grid so
+/// the rasterized SVG is drawn 1:1 instead of between pixels (icons looked blurry in centered bars).
+fn snapped_rect(center: Pos2, px: u32, ppp: f32) -> Rect {
+    let size = px as f32 / ppp;
+    let left = ((center.x - size / 2.0) * ppp).round() / ppp;
+    let top = ((center.y - size / 2.0) * ppp).round() / ppp;
+    Rect::from_min_size(pos2(left, top), egui::vec2(size, size))
+}
+
 impl Icons {
     fn texture(
         &mut self,
@@ -52,13 +61,29 @@ impl Icons {
         let ppp = painter.ctx().pixels_per_point();
         let px = (size * ppp).round().max(8.0) as u32;
         if let Some(t) = self.texture(painter.ctx(), name, px) {
-            let r = Rect::from_center_size(center, egui::vec2(size, size));
+            let r = snapped_rect(center, px, ppp);
             painter.image(
                 t.id(),
                 r,
                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                 color,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icons_are_snapped_to_the_physical_pixel_grid() {
+        for ppp in [1.0, 1.25, 1.5, 2.0] {
+            let r = snapped_rect(pos2(100.3, 50.7), 23, ppp);
+            assert!(((r.left() * ppp) - (r.left() * ppp).round()).abs() < 1e-4);
+            assert!(((r.top() * ppp) - (r.top() * ppp).round()).abs() < 1e-4);
+            assert!((r.width() * ppp - 23.0).abs() < 1e-4);
+            assert!((r.height() * ppp - 23.0).abs() < 1e-4);
         }
     }
 }

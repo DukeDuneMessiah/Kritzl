@@ -49,6 +49,8 @@ pub(crate) struct Split {
     pub view: SplitView,
     /// Floating bar of the full view in this frame.
     pub(super) full_bar: Option<Rect>,
+    /// Floating tool bar of the simplified layout in this frame (when it spans the window beside a document).
+    pub(super) top_bar: Option<Rect>,
 }
 
 /// Height of the header bar above the right half (name, status, buttons).
@@ -1041,12 +1043,12 @@ impl Split {
         if self.view.on_left {
             std::mem::swap(&mut main, &mut pane);
         }
-        // Full view with a narrow notebook: the floating bar reaches over the other half, which starts below it so
-        // that its buttons stay in reach.
-        if let Some(bar) = self.full_bar
-            && bar.intersects(Rect::from_min_size(pane.min, vec2(pane.width(), HEAD_H)))
-        {
-            pane.min.y = bar.bottom();
+        // Full view or simplified layout with a narrow notebook: the floating bar reaches over the other half, which
+        // starts below it so that its buttons stay in reach.
+        for bar in [self.full_bar, self.top_bar].into_iter().flatten() {
+            if bar.intersects(Rect::from_min_size(pane.min, vec2(pane.width(), HEAD_H))) {
+                pane.min.y = pane.min.y.max(bar.bottom());
+            }
         }
         if self.divider(ui, rect, gap, th) {
             // Refit the notebook. Preserve the document's reading position if a lock is active.
