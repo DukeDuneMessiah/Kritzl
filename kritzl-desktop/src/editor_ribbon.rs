@@ -3210,11 +3210,9 @@ impl Editor {
     /// rectangle. Shared by the pre-canvas pass that reserves the rectangle in `float_rects` and the drawing pass.
     fn simplified_ribbon_layout(&self, ui: &Ui, area: Rect) -> SimplifiedLayout {
         let groups = self.simplified_ribbon_groups();
-        let actual_pens = if self.ribbon == Ribbon::Draw {
-            self.presets.len()
-        } else {
-            0
-        };
+        // Only the Draw section keeps tools out of the bar; the others need the "⋯" menu just when they do not fit.
+        let drawing = self.ribbon == Ribbon::Draw;
+        let actual_pens = if drawing { self.presets.len() } else { 0 };
         // The simplified layout has its own setting for how many pens stay in the compact bar; the rest of the set
         // is behind the chevron of the pens.
         let max_pens = actual_pens.min(self.simplified_pen_count.clamp(1, 6) as usize);
@@ -3237,7 +3235,7 @@ impl Editor {
             &widths,
             fit_avail,
             max_pens,
-            true,
+            drawing,
             if actual_pens > 0 { 1 } else { 0 },
         );
         // The compact bar never draws labels under or beside icons, also when every group fits in the first pass.
@@ -3256,7 +3254,10 @@ impl Editor {
                     }
                 }
             }
-            w + SEP + BTN
+            if drawing || shown < widths.len() {
+                w += SEP + BTN;
+            }
+            w
         };
         let inner = content_w(fit.shown, fit.pens);
         let fits = inner <= content_avail + 0.5;
@@ -3347,12 +3348,17 @@ impl Editor {
                 .copied()
                 .collect()
         };
-        let (_, more_rect, a) = self.ribbon_overflow_ui(ui, x, r.center().y, items, th, icons);
-        if a.is_some() {
-            act = a;
+        // No button that opens an empty menu.
+        let mut more = None;
+        if !items.is_empty() {
+            let (_, rect, a) = self.ribbon_overflow_ui(ui, x, r.center().y, items, th, icons);
+            more = Some(rect);
+            if a.is_some() {
+                act = a;
+            }
         }
         self.ribbon_state.bar = Some(r);
-        if let Some(a) = self.tool_drag_step(ui, r, Some(more_rect), th, icons) {
+        if let Some(a) = self.tool_drag_step(ui, r, more, th, icons) {
             act = Some(a);
         }
         self.pen_props_ui(ui, th, icons, &mut art);
@@ -3529,6 +3535,7 @@ impl Editor {
         th: &Theme,
         icons: &mut Icons,
     ) -> (f32, Rect, Option<EdAction>) {
+        debug_assert!(!items.is_empty(), "the ⋯ button would open an empty menu");
         let x = Self::separator(ui, x, cy, th);
         let rect = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(BTN, BTN));
         let resp = ui
@@ -4701,6 +4708,29 @@ mod tests {
                     egui::Popup::is_any_open(&ctx),
                     "{width} {ribbon:?}: the ⋯ button is reachable at {more:?}"
                 );
+            }
+        }
+    }
+
+    /// User report 2026-12-29: in the Learn section "⋯" opened an empty menu. `ribbon_overflow_ui` refuses that, here
+    /// for every section, wide and narrow, in both layouts with a ribbon.
+    #[test]
+    fn the_more_button_never_opens_an_empty_menu() {
+        for simplified in [true, false] {
+            for ribbon in Ribbon::ALL {
+                let mut widths = Vec::new();
+                for width in [480.0, 736.0, 1000.0, 1400.0, 2200.0] {
+                    let (mut ed, ctx) = onenote_editor();
+                    ed.one_note_layout = true;
+                    ed.simplified_ui = simplified;
+                    ed.ribbon = ribbon;
+                    frame(&mut ed, &ctx, width, vec![]);
+                    frame(&mut ed, &ctx, width, vec![]);
+                    if simplified {
+                        widths.push(simplified_bar(&ed).width());
+                    }
+                }
+                assert!(widths.is_sorted(), "{ribbon:?}: {widths:?}");
             }
         }
     }

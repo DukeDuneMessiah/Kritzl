@@ -38,6 +38,7 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   the page sidebar. The header now takes a second row, and everything can be clicked.
 - **Menus in small windows:** "More commands" in the ribbon scrolls instead of running out of the window, and the list of
   further tabs no longer covers the whole width. Two headings in the ⋮ menu were still German.
+- **No empty menu:** in the simplified layout the three dots only show when there are more commands behind them.
 - **Safer with files from other people:** a notebook or note can no longer make Kritzl contact somebody else's server just
   by being opened (linked tables, note cards, pictures in Markdown notes), and links to tables and notes only read such
   files. Damaged or deliberately tangled PDFs, ink files and formulas no longer freeze or end the program. Linked files on
