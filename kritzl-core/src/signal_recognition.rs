@@ -13,7 +13,7 @@ use crate::signal::{Axes, Form, Signal};
 
 type Point = [f64; 2];
 
-/// Strokes smaller than this (screen points) are handwriting.
+/// Strokes smaller than this are handwriting: in screen points, and zoomed in also in page points (`least_size`).
 const MIN_SIZE: f64 = 30.0;
 /// Snapping of recognized values: at least this many screen points apart.
 const SNAP_PX: f64 = 12.0;
@@ -52,13 +52,15 @@ pub fn recognize(points: &[f64], axes: &Axes, zoom: f64) -> Option<Signal> {
         .collect();
     let (lo, hi) = bounds(&pts);
     let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
-    if w.max(h) < MIN_SIZE {
+    let least = least_size(axes, zoom);
+    if w.max(h) < least {
         return None;
     }
     let unit = axes.unit(zoom, SNAP_PX);
     let ctx = Ctx {
         k,
         unit,
+        least,
         axes,
         pts: &pts,
     };
@@ -83,6 +85,15 @@ pub fn recognize(points: &[f64], axes: &Axes, zoom: f64) -> Option<Signal> {
         }
     };
     Some(signal.sane().fit_range(axes))
+}
+
+/// The smallest signal in screen points. Zoomed in, a letter is as large on screen as a small signal at 100 %, but it is
+/// still a letter: it keeps its size on the page (user report 2026-12-29: at 200 % an "n" became a rectangle, an "l" on
+/// the axis an impulse and a short dash a line). A chart with a small grid takes signals from one step on.
+fn least_size(axes: &Axes, zoom: f64) -> f64 {
+    let [sx, sy] = axes.scale();
+    let step = (axes.step_x() * sx).min(axes.step_y() * sy);
+    MIN_SIZE.max(MIN_SIZE.min(step) * zoom)
 }
 
 /// Whether a stroke (scaled units, value upward) goes back against its main direction by more than a quarter of its
@@ -220,6 +231,8 @@ struct Ctx<'a> {
     k: Point,
     /// Snapping step in axis units.
     unit: Point,
+    /// Smallest size of a signal (screen points).
+    least: f64,
     axes: &'a Axes,
     /// The stroke in scaled axis units.
     pts: &'a [Point],
@@ -1009,7 +1022,7 @@ fn straight_line(c: &Ctx) -> Option<Signal> {
         return None;
     }
     // Small horizontal bars (e.g. a minus sign or the top of a "T" label) stay ink.
-    if angle < 10.0 && chord < 36.0 {
+    if angle < 10.0 && chord < 1.2 * c.least {
         return None;
     }
     // Must move steadily forward without loops or scribbles.
@@ -1153,6 +1166,48 @@ mod tests {
                 [p[0], p[1], 0.5]
             })
             .collect()
+    }
+
+    /// User report 2026-12-29: writing in a chart while zoomed in, as one does on a tablet, turned letters and short
+    /// strokes into signals. Their size on the page decides, not only their size on screen.
+    #[test]
+    fn letters_stay_ink_when_zoomed_in_and_signals_are_still_read() {
+        let a = axes();
+        let letters: [(&str, Vec<Point>); 6] = [
+            ("l", vec![[0.05, 1.0], [0.0, 0.0]]),
+            ("/", vec![[0.0, 0.0], [0.5, 1.0]]),
+            ("−", vec![[0.0, 0.5], [0.8, 0.5]]),
+            ("bar", vec![[0.0, 0.5], [1.6, 0.5]]),
+            ("V", vec![[0.0, 1.0], [0.35, 0.0], [0.7, 1.0]]),
+            ("n", vec![[0.0, 0.0], [0.0, 1.0], [0.6, 1.0], [0.6, 0.0]]),
+        ];
+        for zoom in [1.0, 1.5, 2.0, 3.0, 5.0] {
+            for size in [10.0, 14.0, 18.0] {
+                for (name, points) in &letters {
+                    for at in [[2.2, 0.02], [2.2, 0.7]] {
+                        let o = a.page(at);
+                        let corners: Vec<Point> = points
+                            .iter()
+                            .map(|p| a.axis([o[0] + p[0] * size, o[1] - p[1] * size]))
+                            .collect();
+                        let read = recognize(&stroke(&a, &corners, 0.3), &a, zoom);
+                        assert!(read.is_none(), "{name} of {size} at {zoom}: {read:?}");
+                    }
+                }
+            }
+            // Signals of one step are read at every zoom.
+            for (form, corners) in [
+                (Form::Dirac, vec![[2.0, 0.0], [2.0, 1.0]]),
+                (Form::Line, vec![[1.0, 1.0], [2.0, 1.0]]),
+                (
+                    Form::Rect,
+                    vec![[1.0, 0.0], [1.0, 1.0], [2.0, 1.0], [2.0, 0.0]],
+                ),
+            ] {
+                let read = recognize(&stroke(&a, &corners, 0.3), &a, zoom);
+                assert_eq!(read.map(|s| s.form), Some(form), "at {zoom}");
+            }
+        }
     }
 
     #[test]

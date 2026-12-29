@@ -12,6 +12,8 @@ mod integral;
 mod moving;
 #[path = "interaction_tests/removal.rs"]
 mod removal;
+#[path = "interaction_tests/touch_moving.rs"]
+mod touch_moving;
 
 /// Textures of the frames so far. Only a picture needs them on the GPU, so the other tests run on machines without one
 /// (the CI runners).

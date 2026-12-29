@@ -2453,14 +2453,15 @@ impl Editor {
         {
             return false;
         }
-        // An implicit selection (e.g. just inserted) is not consent to edit with a finger.
-        // An unselected chart must also leave the start of a lasso loop alone.
-        if (src == Source::Touch && !self.explicit_pinch_selection())
-            || (self.tool == Tool::Lasso
-                && !self.chart_selection()
-                && self.selected_integral().is_none())
+        // An unselected chart must leave the start of a lasso loop alone.
+        if self.tool == Tool::Lasso && !self.chart_selection() && self.selected_integral().is_none()
         {
             return false;
+        }
+        // An implicit selection (just inserted, tapped with the pen) is not consent to edit curves with a finger, but
+        // the handles the page shows can be grabbed.
+        if src == Source::Touch && !self.explicit_pinch_selection() {
+            return self.study.state.may_write(false) && self.begin_shown_grip(x, y);
         }
         self.signal.source = Some(src);
         if let Some((chart, initial)) = self.selected_integral() {
@@ -2669,6 +2670,78 @@ impl Editor {
             self.signal.drawing_in = focus;
         }
         false
+    }
+
+    /// A finger on a handle of a coordinate system that is drawn right now: of the selected chart, of the chart of the
+    /// selected curve or of the one in focus. Before, only a chart selected with a finger tap could be moved with the
+    /// finger; on one just inserted or tapped with the pen the finger panned the page although the handles showed
+    /// (user report 2026-12-29).
+    fn begin_shown_grip(&mut self, x: f32, y: f32) -> bool {
+        let id = if let Some((chart, _)) = self.selected_coordinate_system() {
+            Some(chart.id)
+        } else if let Some((_, _, axes)) = self.selected_signal() {
+            Some(axes.id().to_owned())
+        } else {
+            self.signal.focus.clone()
+        };
+        let Some(id) = id else {
+            return false;
+        };
+        let found = self.elements().iter().find_map(|e| match e {
+            Element::Diagram(d) if d.id == id && !e.locked() && d.rot.unwrap_or(0.0) == 0.0 => {
+                Axes::of(d).map(|axes| (d.clone(), axes))
+            }
+            _ => None,
+        });
+        let Some((chart, axes)) = found else {
+            return false;
+        };
+        let (x, y) = (f64::from(x), f64::from(y));
+        let Some(grip) = self.chart_grip_at(&axes, x, y, Source::Touch) else {
+            return false;
+        };
+        self.signal.source = Some(Source::Touch);
+        self.start_chart_grip(chart, &axes, grip, Source::Touch, [x, y])
+    }
+
+    /// A finger on the frame of the selected coordinate system moves it, as the pen does (`start_selection_drag`).
+    /// Reach on both sides of the frame like for the handles; a small chart keeps half of its size free inside.
+    pub(super) fn begin_frame_drag(&mut self, x: f32, y: f32) -> bool {
+        if self.read_only
+            || self.drawing()
+            || self.hl()
+            || !matches!(
+                self.tool,
+                Tool::Pen(_) | Tool::Lasso | Tool::Hand | Tool::Shape
+            )
+        {
+            return false;
+        }
+        let Some((d, axes)) = self.selected_coordinate_system() else {
+            return false;
+        };
+        if self.editing_domain(&d.id) {
+            return false;
+        }
+        let reach = self.reach(Source::Touch);
+        let (px, py) = (f64::from(x), f64::from(y));
+        // How far outside (positive) or inside the frame the finger is.
+        let out = (d.x - px)
+            .max(px - d.x - d.w)
+            .max(d.y - py)
+            .max(py - d.y - d.h);
+        if out > reach || -out > reach.min(d.w.min(d.h) * 0.25) {
+            return false;
+        }
+        // A curve or a number that reaches the frame can still be tapped.
+        if self
+            .chart_pick([px, py], 18.)
+            .is_some_and(|hit| hit != d.id)
+            || chart_grips::tick_at(&axes, [px, py], 1.0 / f64::from(self.zoom.max(0.05))).is_some()
+        {
+            return false;
+        }
+        self.begin_selection_move(Source::Touch, x, y)
     }
 
     /// The phasor arrows of chart `plane` that can steer their source signal: (source signal id, tip on the page).

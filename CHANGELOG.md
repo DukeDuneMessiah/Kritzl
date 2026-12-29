@@ -23,6 +23,14 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   failed upload no longer leaves a second conflict copy, and a lost local copy is loaded again instead of being taken
   for deleted.
 
+### Fixed
+
+- **Moving coordinate systems with a finger:** a finger now grabs the handles as soon as they show, also right after
+  inserting the coordinate system or tapping it with the pen. Before, it moved the page instead. The frame of a
+  selected coordinate system can be dragged with a finger too, and two fingers there still zoom the page.
+- **Writing in a coordinate system while zoomed in:** letters and short strokes stay handwriting. Before, from about
+  150 % on, an "n" could become a rectangle signal, an "l" on the axis an impulse and a dash a line.
+
 ## v0.8.1
 
 ### New name
