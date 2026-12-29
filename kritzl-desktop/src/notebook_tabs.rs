@@ -297,8 +297,6 @@ pub(super) enum HeadAction {
     Settings,
     /// Simplified header: full view on (`true`) or off.
     FullView(bool),
-    /// Setting "Vereinfachte Oberfläche" switched from the subject menu or the simplified header.
-    SimplifiedUi(bool),
     /// An editor command from the simplified header (share menu, second notebook …).
     Editor(super::EdAction),
     #[cfg(not(target_arch = "wasm32"))]
@@ -469,16 +467,6 @@ impl App {
             Some(HeadAction::FullView(on)) => {
                 let ctx = ui.ctx().clone();
                 self.set_full_view(&ctx, on);
-            }
-            Some(HeadAction::SimplifiedUi(on)) => {
-                self.cfg.settings.simplified_ui = on;
-                if let Some(ed) = &mut self.editor {
-                    ed.simplified_ui = on;
-                }
-                if let Err(error) = self.cfg.save() {
-                    self.toast(error);
-                }
-                ui.ctx().request_repaint();
             }
             Some(HeadAction::Editor(action)) => {
                 self.pending_editor_action = Some(action);
@@ -917,19 +905,6 @@ impl App {
         {
             act = Some(HeadAction::Library);
         }
-        if crate::editor::menu_toggle(
-            ui,
-            icons,
-            th,
-            "r_eye",
-            "Vereinfachte Oberfläche",
-            self.cfg.settings.simplified_ui,
-        )
-        .clicked()
-        {
-            act = Some(HeadAction::SimplifiedUi(!self.cfg.settings.simplified_ui));
-            ui.close();
-        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             caption(ui, th, t("Fach wechseln"));
@@ -994,11 +969,24 @@ impl App {
         th: &Theme,
         act: &mut Option<HeadAction>,
     ) -> Rect {
+        self.fach_button_with_max(ui, x, bar, th, act, 150.0)
+    }
+
+    /// [`Self::fach_button`] with a maximum name width (the simplified header keeps more room for the sections).
+    fn fach_button_with_max(
+        &mut self,
+        ui: &mut egui::Ui,
+        x: f32,
+        bar: Rect,
+        th: &Theme,
+        act: &mut Option<HeadAction>,
+        max_name_w: f32,
+    ) -> Rect {
         let tiny = bar.width() < TINY;
         let cy = bar.center().y;
         // ---------------- Subject
         let fach_name = self.fach_name();
-        let (name, name_w) = truncate(ui, &fach_name, 150.0, 13.0);
+        let (name, name_w) = truncate(ui, &fach_name, max_name_w, 13.0);
         let fach_w = if tiny {
             12.0 + 18.0 + 6.0 + 14.0 + 8.0
         } else {
@@ -1218,6 +1206,80 @@ impl App {
             .and_then(|inner| inner.inner)
     }
 
+    /// Width of one header icon button; header-high buttons on the tablet give 48 dp touch targets.
+    fn head_button_width() -> f32 {
+        if cfg!(target_os = "android") {
+            HEAD_HEIGHT
+        } else {
+            34.0
+        }
+    }
+
+    /// Undo and redo buttons of the header at `x`, shared by the navigation header and the simplified header.
+    /// Returns the x after them. `always` also draws them disabled when no editor is open.
+    #[allow(clippy::too_many_arguments)]
+    fn head_history_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        mut x: f32,
+        bar: Rect,
+        button_w: f32,
+        th: &Theme,
+        act: &mut Option<HeadAction>,
+        always: bool,
+    ) -> f32 {
+        let (can_undo, can_redo) = match self.editor.as_ref() {
+            Some(ed) => ed.history_enabled(),
+            None if always => (false, false),
+            None => return x,
+        };
+        for (redo, enabled, icon, tip) in [
+            (false, can_undo, "r_undo", "Rückgängig"),
+            (true, can_redo, "r_redo", "Wiederholen"),
+        ] {
+            let r = Rect::from_min_size(pos2(x, bar.top()), vec2(button_w, bar.height()));
+            if self.head_icon(ui, r, icon, tip, enabled, th) {
+                *act = Some(HeadAction::History(redo));
+            }
+            x = r.right();
+        }
+        x
+    }
+
+    /// Total width of the four ribbon section tabs in the header.
+    fn ribbon_tabs_width(&self, ui: &egui::Ui) -> f32 {
+        Ribbon::ALL
+            .iter()
+            .map(|r| self.ribbon_tab_width(ui, *r))
+            .sum()
+    }
+
+    /// The four ribbon section tabs from `left`, plain or in the pill colors of the simplified capsule.
+    fn ribbon_tabs_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        left: f32,
+        bar: Rect,
+        th: &Theme,
+        styled: Option<(Color32, Color32)>,
+    ) -> (f32, Option<HeadAction>) {
+        let mut x = left;
+        let mut act = None;
+        for ribbon in Ribbon::ALL {
+            let w = self.ribbon_tab_width(ui, ribbon);
+            let r = Rect::from_min_size(pos2(x, bar.top()), vec2(w, bar.height()));
+            let clicked = match styled {
+                Some((active, hover)) => self.ribbon_tab_styled(ui, r, ribbon, th, active, hover),
+                None => self.ribbon_tab(ui, r, ribbon, th),
+            };
+            if clicked {
+                act = Some(HeadAction::Ribbon(ribbon));
+            }
+            x += w;
+        }
+        (x, act)
+    }
+
     /// Header of the navigation layout (user wish 2026-12-13), from the left: the navigation switch at the edge (as in
     /// other apps), undo and redo of the open notebook, then the sections of the ribbon. The subject picker moves into
     /// the navigation; only while the navigation is hidden it stays here, after undo and redo. The rest of the header
@@ -1230,27 +1292,10 @@ impl App {
     ) -> Option<HeadAction> {
         let mut act = None;
         let tiny = bar.width() < TINY;
-        // Header-high buttons on the tablet give 48 dp touch targets.
-        let button_w = if cfg!(target_os = "android") {
-            HEAD_HEIGHT
-        } else {
-            34.0
-        };
+        let button_w = Self::head_button_width();
         let toggle = self.navigation_toggle(ui, bar.left() + 6.0, bar, th);
         let mut x = toggle.right() + 4.0;
-        if let Some(ed) = &self.editor {
-            let (can_undo, can_redo) = ed.history_enabled();
-            for (redo, enabled, icon, tip) in [
-                (false, can_undo, "r_undo", "Rückgängig"),
-                (true, can_redo, "r_redo", "Wiederholen"),
-            ] {
-                let r = Rect::from_min_size(pos2(x, bar.top()), vec2(button_w, bar.height()));
-                if self.head_icon(ui, r, icon, tip, enabled, th) {
-                    act = Some(HeadAction::History(redo));
-                }
-                x = r.right();
-            }
-        }
+        x = self.head_history_buttons(ui, x, bar, button_w, th, &mut act, false);
         x += 6.0;
         if !self.navigation.is_expanded() {
             x = self.fach_button(ui, x, bar, th, &mut act).right() + 6.0;
@@ -1266,16 +1311,11 @@ impl App {
                 }
                 x = r.right();
             } else {
-                for ribbon in Ribbon::ALL {
-                    let r = Rect::from_min_size(
-                        pos2(x, bar.top()),
-                        vec2(self.ribbon_tab_width(ui, ribbon), bar.height()),
-                    );
-                    if self.ribbon_tab(ui, r, ribbon, th) {
-                        act = Some(HeadAction::Ribbon(ribbon));
-                    }
-                    x = r.right();
+                let (nx, a) = self.ribbon_tabs_row(ui, x, bar, th, None);
+                if a.is_some() {
+                    act = a;
                 }
+                x = nx;
             }
         }
         // The sections list names the open notebook and offers its menu: the header stays free to move the window.
@@ -1388,28 +1428,12 @@ impl App {
         th: &Theme,
     ) -> Option<HeadAction> {
         let mut act = None;
-        let button_w = if cfg!(target_os = "android") {
-            HEAD_HEIGHT
-        } else {
-            34.0
-        };
+        let button_w = Self::head_button_width();
         let editor_open = self.editor.is_some();
-        let (can_undo, can_redo) = self
-            .editor
-            .as_ref()
-            .map_or((false, false), |ed| ed.history_enabled());
-        let mut right_actions: Vec<(&'static str, &'static str, bool)> = vec![
-            ("r_undo", "Rückgängig", can_undo),
-            ("r_redo", "Wiederholen", can_redo),
-        ];
-        if bar.width() >= 560.0 {
-            right_actions.push(("r_search", "Im Heft suchen", editor_open));
-        }
-        if bar.width() >= 640.0 {
-            right_actions.push(("r_share", "Teilen und exportieren", editor_open));
-        }
-        right_actions.push(("r_more", "Mehr", true));
-        let right_start = bar.right() - 6.0 - right_actions.len() as f32 * button_w;
+        let show_search = bar.width() >= 560.0;
+        let show_share = bar.width() >= 640.0;
+        let right_count = 3 + usize::from(show_search) + usize::from(show_share);
+        let right_start = bar.right() - 6.0 - right_count as f32 * button_w;
         let cy = bar.center().y;
 
         let back = Rect::from_min_size(
@@ -1433,14 +1457,10 @@ impl App {
         }
         // The subject part stays the familiar folder button (folder, subject name, chevron and its menu), without a
         // slash path; the open notebook follows as its own button.
-        let fach = self.fach_button(ui, x, bar, th, &mut act);
+        let fach = self.fach_button_with_max(ui, x, bar, th, &mut act, 120.0);
         x = fach.right() + 4.0;
         let full_tab_w = if editor_open {
-            Ribbon::ALL
-                .iter()
-                .map(|r| self.ribbon_tab_width(ui, *r))
-                .sum::<f32>()
-                + 8.0
+            self.ribbon_tabs_width(ui) + 8.0
         } else {
             0.0
         };
@@ -1473,7 +1493,11 @@ impl App {
             );
             let label = crate::i18n::t("Notizbuch wechseln");
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-            let resp = resp.on_hover_text(label);
+            let resp = if cfg!(target_os = "android") {
+                resp
+            } else {
+                resp.on_hover_text(label)
+            };
             if resp.hovered() || resp.is_pointer_button_down_on() {
                 ui.painter()
                     .rect_filled(notebook, CornerRadius::same(PILL_R), th.hover());
@@ -1537,14 +1561,15 @@ impl App {
                 } else {
                     th.surface2
                 };
-                let mut tx = capsule.left() + 4.0;
-                for ribbon in Ribbon::ALL {
-                    let w = self.ribbon_tab_width(ui, ribbon);
-                    let r = Rect::from_min_size(pos2(tx, bar.top()), vec2(w, bar.height()));
-                    if self.ribbon_tab_styled(ui, r, ribbon, th, active_fill, hover_fill) {
-                        act = Some(HeadAction::Ribbon(ribbon));
-                    }
-                    tx += w;
+                let (_, a) = self.ribbon_tabs_row(
+                    ui,
+                    capsule.left() + 4.0,
+                    bar,
+                    th,
+                    Some((active_fill, hover_fill)),
+                );
+                if a.is_some() {
+                    act = a;
                 }
             } else {
                 let r = Rect::from_min_size(
@@ -1556,140 +1581,99 @@ impl App {
                 }
             }
         }
-        for (i, (icon, tip, enabled)) in right_actions.into_iter().enumerate() {
-            let r = Rect::from_min_size(
-                pos2(right_start + i as f32 * button_w, bar.top()),
-                vec2(button_w, bar.height()),
-            );
-            let resp = self.head_icon_response(ui, r, icon, tip, enabled, th);
-            if !enabled {
-                continue;
+        let mut rx = self.head_history_buttons(ui, right_start, bar, button_w, th, &mut act, true);
+        if show_search {
+            let r = Rect::from_min_size(pos2(rx, bar.top()), vec2(button_w, bar.height()));
+            let resp =
+                self.head_icon_response(ui, r, "r_search", "Im Heft suchen", editor_open, th);
+            if editor_open && resp.clicked() {
+                act = Some(HeadAction::Search);
             }
-            match icon {
-                "r_undo" if resp.clicked() => act = Some(HeadAction::History(false)),
-                "r_redo" if resp.clicked() => act = Some(HeadAction::History(true)),
-                "r_search" if resp.clicked() => act = Some(HeadAction::Search),
-                "r_share" => {
-                    egui::Popup::menu(&resp)
-                        .app_menu()
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                        .show(|ui| {
-                            ui.set_width(crate::editor::menu_width(
-                                ui,
-                                [
-                                    ("Als PDF exportieren …", ""),
-                                    ("Exportieren als …", ""),
-                                    ("Seite als Bild teilen", ""),
-                                ],
-                            ));
-                            if crate::editor::menu_row(
-                                ui,
-                                &mut self.icons,
-                                th,
-                                "a_pictureAsPdf",
-                                "Als PDF exportieren …",
-                                "",
-                                true,
-                            )
-                            .clicked()
-                            {
-                                act = Some(HeadAction::Editor(EdAction::ExportPdf));
-                                ui.close();
-                            }
-                            if crate::editor::menu_row(
-                                ui,
-                                &mut self.icons,
-                                th,
-                                "mi_SaveAlt",
-                                "Exportieren als …",
-                                "",
-                                true,
-                            )
-                            .clicked()
-                            {
-                                act = Some(HeadAction::Editor(EdAction::ExportAs));
-                                ui.close();
-                            }
-                            if crate::editor::menu_row(
-                                ui,
-                                &mut self.icons,
-                                th,
-                                "mi_Share",
-                                "Seite als Bild teilen",
-                                "",
-                                true,
-                            )
-                            .clicked()
-                            {
-                                act = Some(HeadAction::Editor(EdAction::SharePageImage));
-                                ui.close();
-                            }
-                        });
-                }
-                "r_more" => {
-                    egui::Popup::menu(&resp)
-                        .app_menu()
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                        .show(|ui| {
-                            ui.set_width(
-                                crate::editor::menu_width(
-                                    ui,
-                                    [
-                                        ("Vollansicht", ""),
-                                        ("Zweites Heft daneben …", ""),
-                                        ("Einstellungen", ""),
-                                    ],
-                                )
-                                .max(220.0),
-                            );
-                            if crate::editor::menu_row(
-                                ui,
-                                &mut self.icons,
-                                th,
-                                "r_full",
-                                "Vollansicht",
-                                "",
-                                true,
-                            )
-                            .clicked()
-                            {
-                                act = Some(HeadAction::FullView(true));
-                                ui.close();
-                            }
-                            if editor_open
-                                && crate::editor::menu_row(
-                                    ui,
-                                    &mut self.icons,
-                                    th,
-                                    "a_viewColumn",
-                                    "Zweites Heft daneben …",
-                                    "",
-                                    true,
-                                )
-                                .clicked()
-                            {
-                                act = Some(HeadAction::Editor(EdAction::Split));
-                                ui.close();
-                            }
-                            if crate::editor::menu_row(
-                                ui,
-                                &mut self.icons,
-                                th,
-                                "r_gear",
-                                "Einstellungen",
-                                "",
-                                true,
-                            )
-                            .clicked()
-                            {
-                                act = Some(HeadAction::Settings);
-                                ui.close();
-                            }
-                        });
-                }
-                _ => {}
-            }
+            rx += button_w;
         }
+        if show_share {
+            let r = Rect::from_min_size(pos2(rx, bar.top()), vec2(button_w, bar.height()));
+            let resp = self.head_icon_response(
+                ui,
+                r,
+                "r_share",
+                "Teilen und exportieren",
+                editor_open,
+                th,
+            );
+            if editor_open {
+                egui::Popup::menu(&resp)
+                    .app_menu()
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| {
+                        if let Some(a) = crate::editor::share_menu_items(ui, th, &mut self.icons) {
+                            act = Some(HeadAction::Editor(a));
+                        }
+                    });
+            }
+            rx += button_w;
+        }
+        let r_more = Rect::from_min_size(pos2(rx, bar.top()), vec2(button_w, bar.height()));
+        let resp = self.head_icon_response(ui, r_more, "r_more", "Mehr", true, th);
+        egui::Popup::menu(&resp)
+            .app_menu()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(
+                    crate::editor::menu_width(
+                        ui,
+                        [
+                            ("Vollansicht", ""),
+                            ("Zweites Heft daneben …", ""),
+                            ("Einstellungen", ""),
+                        ],
+                    )
+                    .max(220.0),
+                );
+                if crate::editor::menu_row(
+                    ui,
+                    &mut self.icons,
+                    th,
+                    "r_full",
+                    "Vollansicht",
+                    "",
+                    true,
+                )
+                .clicked()
+                {
+                    act = Some(HeadAction::FullView(true));
+                    ui.close();
+                }
+                if editor_open
+                    && crate::editor::menu_row(
+                        ui,
+                        &mut self.icons,
+                        th,
+                        "a_viewColumn",
+                        "Zweites Heft daneben …",
+                        "",
+                        true,
+                    )
+                    .clicked()
+                {
+                    act = Some(HeadAction::Editor(EdAction::Split));
+                    ui.close();
+                }
+                if crate::editor::menu_row(
+                    ui,
+                    &mut self.icons,
+                    th,
+                    "r_gear",
+                    "Einstellungen",
+                    "",
+                    true,
+                )
+                .clicked()
+                {
+                    act = Some(HeadAction::Settings);
+                    ui.close();
+                }
+            });
         act
     }
 
@@ -1713,16 +1697,12 @@ impl App {
                 }
                 right = r.left() - 4.0;
             } else {
-                for ribbon in Ribbon::ALL.iter().rev() {
-                    let w = self.ribbon_tab_width(ui, *ribbon);
-                    let r =
-                        Rect::from_min_max(pos2(right - w, bar.top()), pos2(right, bar.bottom()));
-                    if self.ribbon_tab(ui, r, *ribbon, th) {
-                        act = Some(HeadAction::Ribbon(*ribbon));
-                    }
-                    right = r.left();
+                let left = right - self.ribbon_tabs_width(ui);
+                let (_, a) = self.ribbon_tabs_row(ui, left, bar, th, None);
+                if a.is_some() {
+                    act = a;
                 }
-                right -= 6.0;
+                right = left - 6.0;
             }
         }
         // ---------------- Tabs in between

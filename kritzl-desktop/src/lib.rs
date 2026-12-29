@@ -2822,14 +2822,6 @@ impl eframe::App for App {
                         msg = Some(e);
                     }
                 }
-                Some(EdAction::SimplifiedUi(on)) => {
-                    self.cfg.settings.simplified_ui = on;
-                    ed.simplified_ui = on;
-                    if let Err(e) = self.cfg.save() {
-                        msg = Some(e);
-                    }
-                    ctx.request_repaint();
-                }
                 Some(EdAction::RibbonDrawTools(tools)) => {
                     self.cfg.settings.ribbon_draw_tools = tools;
                     ed.ribbon_draw_tools = tools;

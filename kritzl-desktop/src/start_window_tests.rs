@@ -429,10 +429,11 @@ fn new_and_quick_note_work_from_the_tool_row() {
     assert!(b.app.editor.is_some(), "quick note opens");
 }
 
-/// The simplified layout is optional: the subject menu switches it on and off again, and the reduced header
-/// (back, familiar folder button, notebook button, section tabs, actions) shows the notebook in both states.
+/// The simplified layout is chosen in the layout settings; its reduced header (back, familiar folder button,
+/// notebook button, section tabs, actions) shows the notebook, and the subject menu keeps its usual entries instead
+/// of another layout switch.
 #[test]
-fn simplified_interface_is_a_setting_that_the_subject_menu_toggles() {
+fn simplified_interface_keeps_the_familiar_subject_menu() {
     let mut b = first_start("start-vereinfacht");
     add_notebook(&b, "simp", "Calculus I", "Studies");
     b.app.lib.scan();
@@ -468,37 +469,25 @@ fn simplified_interface_is_a_setting_that_the_subject_menu_toggles() {
     assert!(painted.iter().any(|(t, _)| t.contains(&subject)));
     assert!(painted.iter().any(|(t, _)| t.starts_with("Ca")));
     assert!(!painted.iter().any(|(t, _)| t == "/"), "no slash path");
-    // The subject menu contains the switch; a tap turns the simplified interface off.
+    // The subject menu stays the familiar one; the layout is chosen under Settings › Appearance › Layout.
     b.click("Fach wechseln, Bibliothek, neues Heft");
     b.rest();
-    b.text_at("Vereinfachte Oberfläche");
-    b.press(
-        b.text_at("Vereinfachte Oberfläche").center(),
-        egui::PointerButton::Primary,
+    b.text_at("Bibliothek öffnen");
+    assert!(
+        b.find("Vereinfachte Oberfläche").is_none(),
+        "no layout switch in the subject menu"
     );
-    b.rest();
-    assert!(!b.app.cfg.settings.simplified_ui);
-    // In the normal header the subject button opens the same menu again; its switch turns it back on.
-    b.click("Fach wechseln, Bibliothek, neues Heft");
-    b.rest();
-    b.text_at("Vereinfachte Oberfläche");
-    b.press(
-        b.text_at("Vereinfachte Oberfläche").center(),
-        egui::PointerButton::Primary,
-    );
-    b.rest();
-    assert!(b.app.cfg.settings.simplified_ui);
 }
 
-/// Simplified interface with "Sections and pages" chosen: the header has a button that opens the side tabs.
+/// The simplified layout has no notebook tabs, so it always uses the sections-and-pages side list; the header has a
+/// button that hides and opens it, without needing the "Notebook navigation" setting.
 #[test]
 fn simplified_interface_opens_the_side_tabs_with_the_navigation_button() {
     let mut b = first_start("start-vereinfacht-navigation");
     add_notebook(&b, "simp", "Calculus I", "Studies");
     b.app.lib.scan();
     b.app.cfg.settings.simplified_ui = true;
-    b.app.cfg.settings.show_notebook_navigation = true;
-    b.app.cfg.settings.navigation_pages = true;
+    b.app.cfg.settings.show_notebook_navigation = false;
     b.app.open_wait(&b.data.join("simp.kritzel"));
     b.settle();
     b.rest();
@@ -517,6 +506,8 @@ fn simplified_interface_opens_the_side_tabs_with_the_navigation_button() {
         b.find("Navigation anzeigen").is_some(),
         "toggle stays in the header while the side tabs are hidden"
     );
+    // The separate page sidebar stays hidden while the navigation is collapsed.
+    assert!(b.app.editor.as_ref().unwrap().canvas_rect().unwrap().left() < 10.0);
     b.click("Navigation anzeigen");
     b.rest();
     assert!(b.app.navigation.is_expanded());

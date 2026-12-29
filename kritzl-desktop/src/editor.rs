@@ -484,8 +484,6 @@ pub enum EdAction {
     ExportAs,
     /// Setting "Kommentare anzeigen" (show comments) from the ⋮ menu (view).
     ShowComments(bool),
-    /// Layout "Vereinfacht" (simplified layout based on the Ribbon view) switched from its overflow menu.
-    SimplifiedUi(bool),
     /// "Aufgabe einfügen" (insert task): the app passes along the library's PDF notebooks and the last used task sheet.
     TaskPicker,
     /// Last used task sheet, page and "Ohne Hintergrund" (without background) (the app stores them in the settings).
