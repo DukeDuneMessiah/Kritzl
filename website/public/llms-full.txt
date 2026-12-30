@@ -761,7 +761,7 @@ Under Page you add, duplicate and delete pages, change the paper and its color, 
 
 ## 4Pens and writing
 
-Pick a pen from the bar at the top. Tap the pen again to change its color and thickness.
+Pick a pen from the bar at the top. Tap the pen again to change its color, thickness, stabilizer and prediction. Each pen remembers its own stabilizer (0–100 %) and prediction time (0–80 ms).
 
 - **Pens:** fountain pen, ballpoint, pencil, brush, calligraphy pen, colored pencil and highlighter. They all react to how hard you press.
 - **Highlighter:** goes *behind* your writing and the PDF text, so nothing gets covered. Drawing over PDF text marks it line by line.
@@ -928,7 +928,7 @@ Start a **presentation** to show your notebook full screen. On an endless canvas
 - **Dark or light:** choose, or simply follow your system.
 - **Language:** English or German, following your system by default.
 
-In the Settings, the writing aids (smoothing, pen prediction, draw and hold, math mode) play a short preview of what they change, so you never have to guess.
+In the Settings, writing aids such as draw and hold, math mode and pen effects play a short preview of what they change. Smoothing and pen prediction are set for each pen in its own properties, so you never have to guess.
 
 ![The settings with picture tiles for dark and light and animated previews of the writing aids](https://kritzl.org/media/settings.gif)
 

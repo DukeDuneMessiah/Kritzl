@@ -185,8 +185,9 @@ dark, light or following the system.
 
 ### Settings that show what they do
 
-Pick the color scheme and the layout from pictures; writing aids like *draw and hold*, math mode, smoothing and pen
-prediction play a short preview of what they change. Kritzl speaks **English and German** and follows your system.
+Pick the color scheme and the layout from pictures; writing aids like *draw and hold*, math mode and pen effects play a
+short preview of what they change. Stabilizer (0–100 %) and pen prediction (0–80 ms) are set per pen in its
+properties, so each pen has its own writing feel. Kritzl speaks **English and German** and follows your system.
 
 <img src="docs/media/settings.gif" width="860" alt="Settings: switching dark and light from picture tiles, animated previews of the writing aids">
 
