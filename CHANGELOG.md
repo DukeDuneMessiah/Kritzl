@@ -3,7 +3,24 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
-## Unreleased
+## v0.8.3
+
+### New
+
+- **Keyboard shortcuts for every tool:** Settings › Pen, buttons and gestures › "Keyboard shortcuts". Give a tool any key and choose per
+  key: hold (only while the key is down), switch (stay there) or toggle (press again to go back). "Add suggestions" fills in a
+  common set, for example Space for the hand and E for the eraser. While you write text, the letters stay letters.
+- **Zoom with a key:** hold the key for "Zoom" and drag up or down to zoom in and out.
+- **Hold the pen still for the lasso:** choose "Lasso" under "Hold the pen still". The pen becomes the lasso after the time
+  you set, and comes back as soon as nothing is selected.
+- **Draw shapes by hand:** the shape tool now starts with "By hand". Draw a rectangle, circle, triangle, arrow or line, and it
+  becomes a clean shape as soon as you lift the pen. The fixed shapes are still there beside it.
+- **Pen button at the edge:** a round button at the left or right edge of the page, for the thumb. With another tool it brings
+  the pen back, with the pen it opens undo, eraser, lasso and your favorite pens. Switch it on in the settings.
+- **"Back to the pen" for pen buttons and keys:** the action can be put on a pen button, a double tap or a key.
+- **Choose the notebook folder on Android:** "Choose folder …" now opens the folder picker. Android asks for access to all
+  files first; without it your notebooks stay in the app's folder. Notebooks are not moved, copy them yourself if you need them
+  in the new folder. Folders of PDFs can be imported on Android too.
 
 ### Improved
 
@@ -18,6 +35,12 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### Fixed
 
+- **Pen pointer over menus:** the pointer of a drawing tablet no longer disappears over menus and pop-ups.
+- **Flicker while handwriting on Android:** the button in the top left corner no longer lights up after every stroke, and no
+  text cursor blinks on the page while you write by hand.
+- **Paper picker:** after choosing the blueprint the other papers no longer turn blue, and long paper names no longer run over
+  their neighbor.
+- **Pen buttons on a phone:** the trash button no longer covers "hold" on a narrow screen.
 - **Evaluation lines in math mode:** a fraction bar no longer grows through an upright line or a bracket beside the
   fraction, for example when you write the point at the foot of "∂z/∂x |".
 - **"= 7" and "= 1" in math mode:** a 7 or a slanted 1 after an equals sign stays a digit and no longer turns into the
