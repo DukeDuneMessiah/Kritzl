@@ -7,6 +7,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### Improved
 
+- **The Android app is now simply called "Kritzl"** instead of "Kritzl Neu". It updates the installed app, and your
+  notebooks stay.
 - **Coordinate systems on squared paper:** a newly inserted coordinate system lies on the squares of the page. The axes
   run along the lines and every step on the axes is a whole number of squares.
 - **Pasting screenshots on the Android tablet:** some tablets only save a screenshot and never copy it. Switch on "Paste the

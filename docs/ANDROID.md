@@ -6,12 +6,12 @@ dialogs. All features, rules and drawing come from the same Rust code as on the 
 
 | | |
 |---|---|
-| Display name | **Kritzl Neu** (beta) |
+| Display name | **Kritzl** (beta; "Kritzl Neu" up to v0.8.2) |
 | `applicationId` | `ch.kritzel.rust` |
 | Version | 2.0.0-beta.N |
 | Release tag | `android-rust-v2.0.0-beta.N` |
 
-Settings › About shows "Kritzl Neu (Rust) 2.0.0-beta.N", the git revision and the core version. Behavior that intentionally
+Settings › About shows the version, the git revision and the core version. Behavior that intentionally
 differs on the tablet from the PC is listed in [PLATFORM_DIFFERENCES.md](PLATFORM_DIFFERENCES.md).
 
 ## Building
@@ -19,6 +19,7 @@ differs on the tablet from the PC is listed in [PLATFORM_DIFFERENCES.md](PLATFOR
 ```bash
 bash kritzl-android/build-apk.sh          # release build (measurements, beta packages)
 FAST=1 bash kritzl-android/build-apk.sh   # profile android-dev, without LTO, incremental about 30 s
+KRITZL_APP_ID=ch.kritzel.rust.dev bash kritzl-android/build-apk.sh   # "Kritzl (dev)", next to the released app
 ```
 
 The APK is built without Gradle (Android SDK/NDK required; javac → d8 → `classes.dex` for the Java helper). The first build

@@ -4209,7 +4209,7 @@ pub fn run_native() -> eframe::Result {
     result
 }
 
-/// Entry point for Android ("Kritzl Neu", crate `kritzl-android`). The same UI as on the desktop;
+/// Entry point for Android (crate `kritzl-android`). The same UI as on the desktop;
 /// the desktop's window selection, pen paths and file dialogs are left out. Phase 0 of the Android plan:
 /// pen via egui pointer events; file picker (SAF) and `MotionEvent` history follow in phase 1/2.
 #[cfg(target_os = "android")]
@@ -4243,7 +4243,7 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "Kritzl Neu",
+        "Kritzl",
         options,
         Box::new(move |cc| Ok(Box::new(App::new(cc, None)))),
     );

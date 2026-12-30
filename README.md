@@ -300,7 +300,7 @@ Pen diagnostics (F12), WSL and Windows builds from WSL: [kritzl-desktop/README.m
 |---|---|
 | Windows 10/11 | native, Windows Ink pen with pressure, eraser end and pen buttons |
 | Linux | native, Wayland tablet protocol and X11; optional direct hidraw path; AppImage, Flatpak and AUR |
-| Android tablets | native app "Kritzl Neu" from the same Rust code |
+| Android tablets | native app from the same Rust code |
 | iPad | experimental native build with Apple Pencil from the same Rust code ([install](docs/IPAD_INSTALLATION.md)) |
 | Browser | the same app as WebAssembly |
 

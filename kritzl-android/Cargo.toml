@@ -2,7 +2,7 @@
 name = "kritzl-android"
 version = "2.0.0-beta.0"
 edition = "2024"
-description = "Kritzl Neu: Android-Host der gemeinsamen Rust-Oberfläche (applicationId ch.kritzel.rust)"
+description = "Kritzl: Android-Host der gemeinsamen Rust-Oberfläche (applicationId ch.kritzel.rust)"
 
 [lib]
 name = "kritzl_android"
