@@ -52,10 +52,6 @@ pub(crate) enum Mock {
 /// Animated previews with the value they show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Anim {
-    /// Smoothing level 0–3.
-    Smoothing(u8),
-    /// Prediction in ms, `None` off.
-    Prediction(Option<u32>),
     DrawHold(bool),
     /// Pen wheel: rest the pen, a ring of pens opens, one is chosen.
     PenWheel(bool),
@@ -1771,28 +1767,6 @@ fn wave(r: Rect, n: usize, tremor: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// Moving average over `window` neighbours (the line keeps its ends).
-fn smoothed(points: &[Pos2], window: usize) -> Vec<Pos2> {
-    if window <= 1 {
-        return points.to_vec();
-    }
-    (0..points.len())
-        .map(|i| {
-            let a = i.saturating_sub(window / 2);
-            let b = (i + window / 2 + 1).min(points.len());
-            let n = (b - a) as f32;
-            let sum = points[a..b]
-                .iter()
-                .fold(vec2(0.0, 0.0), |s, p| s + p.to_vec2());
-            if i == 0 || i == points.len() - 1 {
-                points[i]
-            } else {
-                (sum / n).to_pos2()
-            }
-        })
-        .collect()
-}
-
 fn lerp_points(a: &[Pos2], b: &[Pos2], t: f32) -> Vec<Pos2> {
     a.iter().zip(b).map(|(p, q)| p.lerp(*q, t)).collect()
 }
@@ -1812,61 +1786,6 @@ fn draw_anim(p: &Painter, r: Rect, anim: Anim, t: f32, th: &Theme) -> &'static s
     };
     let area = Rect::from_min_max(r.min, pos2(r.right(), r.bottom() - 16.0));
     match anim {
-        Anim::Smoothing(level) => {
-            let raw = wave(area, 90, 3.2);
-            let soft = smoothed(&raw, [1, 4, 8, 14][level.min(3) as usize]);
-            let draw = (t / 0.5).min(1.0);
-            if t < 0.5 {
-                let n = ((raw.len() as f32) * draw) as usize;
-                line(raw[..n.max(2)].to_vec(), 2.6, ink);
-                pen_tip(p, raw[n.max(1) - 1], th);
-                "Beim Schreiben: die Spitze folgt dem Stift direkt"
-            } else {
-                let k = smoothstep((t - 0.55) / 0.3);
-                line(lerp_points(&raw, &soft, k), 2.6, ink);
-                match level {
-                    0 => "Aus: der Strich bleibt genau, wie er gezeichnet wurde",
-                    1 => "Leicht: kleines Zittern verschwindet nach dem Abheben",
-                    2 => "Mittel: ruhiger Strich nach dem Abheben",
-                    _ => "Stark: sehr glatt, feine Details werden weicher",
-                }
-            }
-        }
-        Anim::Prediction(ms) => {
-            // The pen moves straight from left to right; the drawn line lags one frame behind it. With prediction
-            // a lighter piece reaches ahead towards the tip.
-            let y = area.center().y - 4.0;
-            let (x0, x1) = (area.left() + 20.0, area.right() - 40.0);
-            let tip_x = x0 + (x1 - x0) * smoothstep(t.min(0.85) / 0.85);
-            let lag = 46.0;
-            let drawn = (tip_x - lag).max(x0);
-            let wave = |x: f32| y + ((x - x0) * 0.05).sin() * 9.0;
-            let path = |a: f32, b: f32| -> Vec<Pos2> {
-                let n = ((b - a) / 3.0).max(1.0) as usize;
-                (0..=n)
-                    .map(|i| {
-                        let x = a + (b - a) * i as f32 / n as f32;
-                        pos2(x, wave(x))
-                    })
-                    .collect()
-            };
-            if drawn > x0 + 1.0 {
-                line(path(x0, drawn), 2.8, ink);
-            }
-            if let Some(ms) = ms {
-                let ahead = (lag * (ms as f32 / 45.0).min(1.0) * 0.92).min(tip_x - drawn);
-                if ahead > 1.0 {
-                    line(path(drawn, drawn + ahead), 2.8, ink.gamma_multiply(0.45));
-                }
-            }
-            pen_tip(p, pos2(tip_x, wave(tip_x)), th);
-            match ms {
-                None => "Aus: der Strich hängt ein kleines Stück hinter der Stiftspitze",
-                Some(ms) if ms < 25 => "Wenig voraus: ruhig, ein kleines Stück fehlt noch",
-                Some(ms) if ms < 50 => "Die Vorhersage zeichnet das fehlende Stück bis zur Spitze",
-                Some(_) => "Viel voraus: ganz nah am Stift, in Kurven etwas unruhiger",
-            }
-        }
         Anim::DrawHold(on) => {
             let c = area.center() - vec2(area.width() * 0.18, 0.0);
             let radius = area.height() * 0.42;
@@ -2670,10 +2589,6 @@ mod tests {
         );
         // Every animation draws every phase without panicking.
         for anim in [
-            Anim::Smoothing(0),
-            Anim::Smoothing(3),
-            Anim::Prediction(None),
-            Anim::Prediction(Some(40)),
             Anim::DrawHold(false),
             Anim::Math(true),
             Anim::Math(false),

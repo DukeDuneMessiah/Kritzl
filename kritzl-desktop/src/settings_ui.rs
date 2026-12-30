@@ -2316,44 +2316,13 @@ fn render_section(
         2 => {
             use crate::settings_preview::Anim;
             card(ui, "Schreibhilfen", th, result, |c| {
-                c.choice(
-                    &mut s.smoothing,
-                    &[(0, "Aus"), (1, "Leicht"), (2, "Mittel"), (3, "Stark")],
-                    "Glättung",
-                    Some("Glättet durchgezogene Linien nach dem Abheben. Bei Linienmustern bleiben die Abstände wie beim Zeichnen."),
-                );
-                c.preview(Anim::Smoothing(s.smoothing_level()));
-                let mut predict = s.pen_prediction_enabled();
-                c.switch(
-                    &mut predict,
-                    "Stiftvorhersage",
+                c.row(
+                    "Pro Stift einstellbar",
                     Some(
-                        "Zeichnet ein kurzes Stück voraus, damit die Linie dem Stift näher folgt.",
+                        "Glättung und Stiftvorhersage stellst du bei jedem Stift selbst ein: Stift antippen und noch einmal antippen.",
                     ),
+                    |_| {},
                 );
-                if predict != s.pen_prediction_enabled() {
-                    s.pen_prediction = Some(predict);
-                }
-                let mut ms = s.pen_prediction_ms.clamp(10, 80);
-                if predict {
-                    c.row(
-                        "Vorhersagezeit",
-                        Some(
-                            "Höchstens so weit voraus; weniger wirkt ruhiger, mehr näher am Stift.",
-                        ),
-                        |ui| {
-                            ui.add(
-                                egui::Slider::new(&mut ms, 10..=80)
-                                    .step_by(5.0)
-                                    .suffix(" ms"),
-                            );
-                        },
-                    );
-                    if ms != s.pen_prediction_ms.clamp(10, 80) {
-                        s.pen_prediction_ms = ms;
-                    }
-                }
-                c.preview(Anim::Prediction(predict.then_some(ms)));
                 // Frame presentation belongs to the writing feel (user wish 2026-12-01); desktop only, the browser and
                 // the new Android app do not choose the present mode themselves.
                 if !info.browser && !cfg!(target_os = "android") {

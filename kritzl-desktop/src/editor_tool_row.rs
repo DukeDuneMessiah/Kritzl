@@ -1030,6 +1030,36 @@ impl Editor {
                 }
             });
         }
+        if matches!(row, Row::Pen | Row::Marker) {
+            ui.add_space(2.0);
+            let marker = row == Row::Marker;
+            let mut smooth = if marker {
+                self.hl_smooth
+            } else {
+                self.pen_smooth
+            };
+            let mut predict = if marker {
+                self.hl_predict_ms
+            } else {
+                self.pen_predict_ms
+            };
+            let (smooth_changed, predict_changed) =
+                crate::widgets::writing_aids(ui, th, &mut smooth, &mut predict, 300.0);
+            if smooth_changed {
+                if marker {
+                    self.hl_smooth = smooth;
+                } else {
+                    self.pen_smooth = smooth;
+                }
+            }
+            if predict_changed {
+                if marker {
+                    self.hl_predict_ms = predict;
+                } else {
+                    self.pen_predict_ms = predict;
+                }
+            }
+        }
     }
 
     /// Chosen palette color: no mixer, the palette is changed in the settings (user wish 2026-12-01).

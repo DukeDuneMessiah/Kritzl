@@ -424,6 +424,8 @@ struct PenProps {
     mixer: Option<crate::color_picker::ColorPicker>,
     /// The list of palettes is open (palette button next to "Farbe").
     palettes: bool,
+    /// The advanced writing-aid sliders (stabilizer and prediction) are expanded.
+    advanced: bool,
 }
 
 #[derive(Default)]
@@ -2040,6 +2042,7 @@ impl Editor {
             id: self.ribbon_state.props_seq,
             mixer: None,
             palettes: false,
+            advanced: false,
         });
     }
 
@@ -2396,6 +2399,8 @@ impl Editor {
         let pen_palette = self.tool_palette(false).to_vec();
         let mut mixed = None;
         let count = self.presets.len();
+        let default_smooth = self.default_smooth;
+        let default_predict = self.default_predict_ms;
         let mut marker_pdf_text = self.marker_pdf_text;
         let mut marker_merge = self.marker_merge;
         // New Android app: while the on-screen keyboard is active for a text field inside the pen
@@ -2804,17 +2809,7 @@ impl Editor {
                             }
                         });
                     }
-                    ui.add_enabled(
-                        false,
-                        egui::Label::new(
-                            egui::RichText::new(crate::i18n::t(
-                                "Deckkraft und Druckkurve · folgen später",
-                            ))
-                            .color(th.muted)
-                            .size(11.5),
-                        ),
-                    );
-                    // Stroke preview
+                    // Stroke preview (above the advanced section so it stays visible without expanding it).
                     let (r, _) = ui.allocate_exact_size(vec2(304.0, 44.0), Sense::hover());
                     ui.painter().rect(
                         r,
@@ -2887,6 +2882,75 @@ impl Editor {
                         let w = (d.width as f32 * pressure).clamp(0.6, 22.0);
                         ui.painter()
                             .line_segment([seg[0], seg[1]], Stroke::new(w, seg_color));
+                    }
+                    // Per-pen writing feel in a collapsible "Erweitert" section.
+                    let mut smooth = d
+                        .smooth()
+                        .unwrap_or(default_smooth)
+                        .min(kritzl_core::pen_presets::SMOOTH_MAX);
+                    let mut predict = d
+                        .prediction_ms()
+                        .unwrap_or(default_predict)
+                        .min(kritzl_core::pen_presets::PREDICT_MAX_MS);
+                    let row_h = if cfg!(target_os = "android") { 44.0 } else { 34.0 };
+                    let (ar, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(ar, CornerRadius::same(8), th.hover());
+                    }
+                    ui.painter().text(
+                        pos2(ar.left() + 4.0, ar.center().y),
+                        Align2::LEFT_CENTER,
+                        crate::i18n::t("Erweitert"),
+                        font(13.0, W::Semi),
+                        th.ink,
+                    );
+                    let chevron = if props.advanced {
+                        "a_keyboardArrowUp"
+                    } else {
+                        "a_keyboardArrowDown"
+                    };
+                    if !props.advanced {
+                        ui.painter().text(
+                            pos2(ar.right() - 30.0, ar.center().y),
+                            Align2::RIGHT_CENTER,
+                            format!("{smooth} % · {predict} ms"),
+                            font(12.0, W::Medium),
+                            th.muted,
+                        );
+                    }
+                    icons.paint(
+                        ui.painter(),
+                        pos2(ar.right() - 14.0, ar.center().y),
+                        16.0,
+                        chevron,
+                        th.muted,
+                    );
+                    if resp.clicked() {
+                        props.advanced = !props.advanced;
+                    }
+                    if props.advanced {
+                        ui.add_space(2.0);
+                        let (smooth_changed, predict_changed) =
+                            crate::widgets::writing_aids(ui, th, &mut smooth, &mut predict, 304.0);
+                        if smooth_changed {
+                            d.set_smooth(smooth);
+                            changed = true;
+                        }
+                        if predict_changed {
+                            d.set_prediction_ms(predict);
+                            changed = true;
+                        }
+                        ui.add_enabled(
+                            false,
+                            egui::Label::new(
+                                egui::RichText::new(crate::i18n::t(
+                                    "Deckkraft und Druckkurve · folgen später",
+                                ))
+                                .color(th.muted)
+                                .size(11.5),
+                            ),
+                        );
                     }
                     if let Some(message) = &props.message {
                         ui.label(

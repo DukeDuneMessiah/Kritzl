@@ -340,6 +340,132 @@ pub(crate) fn text_field(
     child.add_sized(inner.size(), edit)
 }
 
+/// Horizontal integer slider in the app style (0..=`max`, snapped to `step`). Used for per-pen stabilizer and
+/// prediction controls inside the pen properties popup.
+pub(crate) fn slider(
+    ui: &mut Ui,
+    th: &Theme,
+    value: &mut u32,
+    max: u32,
+    step: u32,
+    width: f32,
+) -> Response {
+    let height = row_height().max(34.0);
+    let width = width.min(ui.available_width()).max(80.0);
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
+    let pad = 12.0;
+    let track = Rect::from_min_max(
+        pos2(rect.left() + pad, rect.center().y - 3.0),
+        pos2(rect.right() - pad, rect.center().y + 3.0),
+    );
+    let radius = CornerRadius::same(3);
+    let t = if max == 0 {
+        0.0
+    } else {
+        (*value).min(max) as f32 / max as f32
+    };
+    let knob = pos2(track.left() + track.width() * t, rect.center().y);
+    let p = ui.painter();
+    p.rect_filled(track, radius, th.line2);
+    if t > 0.0 {
+        p.rect_filled(
+            Rect::from_min_max(track.min, pos2(knob.x, track.max.y)),
+            radius,
+            th.acc,
+        );
+    }
+    let knob_r = if cfg!(target_os = "android") {
+        11.0
+    } else {
+        9.0
+    };
+    p.circle_filled(knob, knob_r, Color32::WHITE);
+    p.circle_filled(knob, knob_r * 0.62, th.acc);
+    if resp.dragged() || resp.clicked() || resp.drag_stopped() {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            let step = step.max(1);
+            let mut next = ((t * max as f32) / step as f32).round() as u32 * step;
+            next = next.min(max);
+            if next != *value {
+                *value = next;
+                resp.mark_changed();
+            }
+        }
+    }
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Slider, ui.is_enabled(), value.to_string())
+    });
+    resp
+}
+
+/// Per-pen writing feel: stabilizer (0–100 %, 0 = off) and prediction time (0–80 ms, 0 = off). Works in the Ribbon
+/// properties popup and in the classic pen menu. Returns `(smooth_changed, predict_changed)`.
+pub(crate) fn writing_aids(
+    ui: &mut Ui,
+    th: &Theme,
+    smooth: &mut u8,
+    predict: &mut u32,
+    width: f32,
+) -> (bool, bool) {
+    let mut changed = (false, false);
+    let heading = |ui: &mut Ui, text: &'static str, value: String| {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(text))
+                    .font(font(13.0, W::Semi))
+                    .color(th.ink),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(value)
+                        .font(font(13.0, W::Medium))
+                        .color(th.muted),
+                );
+            });
+        });
+    };
+    let mut smooth_value = u32::from((*smooth).min(100));
+    heading(
+        ui,
+        "Stabilisator",
+        if smooth_value == 0 {
+            crate::i18n::t("Aus").to_string()
+        } else {
+            format!("{smooth_value} %")
+        },
+    );
+    let resp = slider(ui, th, &mut smooth_value, 100, 1, width).on_hover_text(crate::i18n::t(
+        "Glättet den Strich nach dem Abheben. 0 = aus, 100 = stark.",
+    ));
+    if resp.changed() {
+        *smooth = smooth_value as u8;
+        changed.0 = true;
+    }
+    ui.add_space(2.0);
+    let mut predict_value = (*predict).min(80);
+    heading(
+        ui,
+        "Vorhersage",
+        if predict_value == 0 {
+            crate::i18n::t("Aus").to_string()
+        } else {
+            format!("{predict_value} ms")
+        },
+    );
+    let resp = slider(ui, th, &mut predict_value, 80, 5, width).on_hover_text(crate::i18n::t(
+        "Zeichnet ein kurzes Stück voraus, damit die Linie dem Stift näher folgt.",
+    ));
+    if resp.changed() {
+        if predict_value > 0 && predict_value < 10 {
+            predict_value = 10;
+        }
+        *predict = predict_value;
+        changed.1 = true;
+    }
+    changed
+}
+
 /// One row of controls, all centered on the same line, [`row_height`] tall (egui's `ui.horizontal` centers a label
 /// against the row height known when the label is placed, so it sits too high next to chips).
 pub(crate) fn row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {

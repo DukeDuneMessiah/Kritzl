@@ -3859,3 +3859,11 @@ Die Konfliktkopie tritt an die Stelle des fehlenden Originals.	The conflict copy
 Als eigenes Heft behalten	Keep as its own notebook
 Entfernt nur die Markierung.	Only removes the mark.
 Original	Original
+Stabilisator	Stabilizer
+Vorhersage	Prediction
+Glättet den Strich nach dem Abheben. 0 = aus, 100 = stark.	Smooths the stroke after lifting. 0 = off, 100 = strong.
+Pro Stift einstellbar	Adjustable per pen
+Glättung und Stiftvorhersage stellst du bei jedem Stift selbst ein: Stift antippen und noch einmal antippen.	You set smoothing and pen prediction for each pen yourself: tap a pen and tap it again.
+Stift {}: ungültige Glättung.	Pen {}: invalid smoothing.
+Stift {}: ungültige Vorhersagezeit.	Pen {}: invalid prediction time.
+Erweitert	Advanced

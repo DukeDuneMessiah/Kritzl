@@ -72,8 +72,9 @@ impl LiveMeshCache {
                 });
             }
             let n = source.len();
-            // Influence radius of the smoothing: passes plus the corner detection around a point.
-            let margin = usize::from(smoothing.min(3)) * 2 + 4;
+            // Influence radius of the smoothing: at most six passes plus the corner detection around a point.
+            let passes = (f32::from(smoothing.min(100)) / 100.0 * 6.0).ceil() as usize;
+            let margin = passes + 4;
             let from = self.fed.saturating_sub(margin);
             let mut window: Vec<f64> = pts[from * 3..].to_vec();
             let _ = kritzl_core::stroke_tools::post_smooth(&mut window, smoothing);
