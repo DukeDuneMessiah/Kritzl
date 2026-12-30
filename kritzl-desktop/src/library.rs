@@ -22,6 +22,8 @@ use std::path::PathBuf;
 mod text_search;
 
 pub const QUICK_FOLDER: &str = "Schnelle Notizen";
+#[path = "library_conflict_dialog.rs"]
+mod conflict_dialog;
 #[path = "library_select.rs"]
 mod select;
 const RECENT_MAX: usize = 12;
@@ -369,6 +371,8 @@ pub struct Library {
     stack_popup: Option<Vec<Entry>>,
     /// Dialog for a selection bar action (tablet only).
     sel_dialog: Option<select::SelDialog>,
+    /// "Konflikt lösen", opened by the warning sign of a notebook.
+    conflict_dialog: Option<conflict_dialog::ConflictDialog>,
     /// Further actions emitted in the next frames (e.g. color for several folders).
     queued: Vec<Action>,
     /// Setting `stackNotebookFront`: solution notebooks are at the front of the stack (the app sets it before each
@@ -723,6 +727,7 @@ impl Library {
             confirm_delete: None,
             stack_popup: None,
             sel_dialog: None,
+            conflict_dialog: None,
             queued: Vec::new(),
             stack_front: true,
             folder_palette: None,
@@ -2715,6 +2720,9 @@ impl Library {
         if let Some(a) = self.sel_dialog_ui(ui.ctx(), th) {
             act = Some(a);
         }
+        if let Some(a) = self.conflict_dialog_ui(ui.ctx(), th, icons) {
+            act = Some(a);
+        }
         if act.is_none() && !self.queued.is_empty() {
             act = Some(self.queued.remove(0));
         }
@@ -3759,6 +3767,7 @@ impl Library {
             );
             bx += 32.0;
         }
+        let mut conflict_clicked = false;
         if self.conflict_ids.contains(&e.meta.id) || !e.copies.is_empty() {
             let c = pos2(bx + 13.0, thumb.top() + 19.0);
             p.circle_filled(
@@ -3766,8 +3775,9 @@ impl Library {
                 13.0,
                 Color32::from_rgba_unmultiplied(0xFF, 0xF3, 0xE0, 242),
             );
-            icons.paint(p, c, 16.0, "lib_warn", Color32::from_rgb(0xE6, 0x51, 0x00));
+            icons.paint(p, c, 16.0, "lib_warn", CONFLICT);
             bx += 32.0;
+            conflict_clicked = self.conflict_resolvable(e) && conflict_sign(ui, c, e).clicked();
         }
         if e.meta.extra.get("quick").is_some() && e.meta.folder == QUICK_FOLDER {
             let c = pos2(bx + 13.0, thumb.top() + 19.0);
@@ -3999,6 +4009,10 @@ impl Library {
         if incoming_clicked {
             return Some(Action::GitIncoming(e.path.clone()));
         }
+        if conflict_clicked {
+            self.open_conflict_dialog(e);
+            return None;
+        }
         self.notebook_row_action(ui, th, icons, e, &resp, None)
     }
 
@@ -4039,7 +4053,21 @@ impl Library {
             } else {
                 date_shown(e.meta.modified)
             };
-            compact_text(ui, th, row, &e.meta.title, &detail);
+            // The warning sign of a conflict, as on the cards; the text ends before it.
+            let conflict = self.conflict_ids.contains(&e.meta.id) || !e.copies.is_empty();
+            let text_row = if conflict {
+                row.with_max_x(row.right() - 40.0)
+            } else {
+                row
+            };
+            compact_text(ui, th, text_row, &e.meta.title, &detail);
+            if conflict {
+                let at = row.right_center() - vec2(108.0, 0.0);
+                icons.paint(ui.painter(), at, 18.0, "lib_warn", CONFLICT);
+                if self.conflict_resolvable(e) && conflict_sign(ui, at, e).clicked() {
+                    self.open_conflict_dialog(e);
+                }
+            }
             // Where the file stands, as on the cards (the list showed nothing of it).
             if let Some((icon, color, tip)) = self.file_badge(e, th).filter(|_| !self.in_trash) {
                 let at = row.right_center() - vec2(64.0, 0.0);
@@ -4135,16 +4163,7 @@ impl Library {
         // Nextcloud client: conflict files in this group, sharing via the client, on-demand download.
         #[cfg(not(target_arch = "wasm32"))]
         let (client_conflicts, shareable): (Vec<PathBuf>, bool) = {
-            let dir = e.path.parent();
-            let conflicts = std::iter::once(e.path.clone())
-                .chain(e.copies.iter().filter_map(|n| dir.map(|d| d.join(n))))
-                .filter(|p| {
-                    !is_note
-                        && p.file_name().is_some_and(|n| {
-                            kritzl_core::nextcloud_client::is_conflict_file(&n.to_string_lossy())
-                        })
-                })
-                .collect();
+            let conflicts = conflict_dialog::client_conflict_files(e);
             (conflicts, self.client_state(&e.path).is_some())
         };
         #[cfg(target_arch = "wasm32")]
@@ -5564,6 +5583,23 @@ fn compact_row(
     (row, hit)
 }
 
+/// Orange of the warning sign on notebooks in a conflict.
+const CONFLICT: Color32 = Color32::from_rgb(0xE6, 0x51, 0x00);
+
+/// Touch target (44 dp) around the warning sign: opens "Konflikt lösen".
+fn conflict_sign(ui: &Ui, center: Pos2, e: &Entry) -> egui::Response {
+    let r = Rect::from_center_size(center, vec2(44.0, 44.0));
+    #[cfg(test)]
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::unique(("conflict_sign", e.meta.id.as_str())), r));
+    ui.interact(
+        r,
+        ui.scope_id().with(("conflict_sign", &e.path)),
+        Sense::click(),
+    )
+    .on_hover_text(crate::i18n::t("Konflikt lösen"))
+}
+
 fn compact_text(ui: &Ui, th: &Theme, row: Rect, title: &str, detail: &str) {
     let left = row.left() + 46.0;
     let right = row.right() - 90.0;
@@ -6303,7 +6339,7 @@ mod subjects_overview_tests {
         }
     }
 
-    fn find_text(shapes: &[egui::epaint::ClippedShape], label: &str) -> Option<Pos2> {
+    pub(super) fn find_text(shapes: &[egui::epaint::ClippedShape], label: &str) -> Option<Pos2> {
         fn walk(shape: &egui::Shape, label: &str, found: &mut Option<Pos2>) {
             match shape {
                 egui::Shape::Vec(list) => list.iter().for_each(|s| walk(s, label, found)),

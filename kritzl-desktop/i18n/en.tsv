@@ -3849,3 +3849,13 @@ VORLAGEN UND NAVIGATION	TEMPLATES AND NAVIGATION
 ANSICHT	VIEW
 Papier des letzten Hefts übernehmen	Use the paper of the last notebook
 Neue Hefte haben Format, Vorlage und Papierfarbe des zuletzt benutzten Hefts im selben Ordner.	New notebooks get the size, template and paper color of the most recently used notebook in the same folder.
+Konflikt lösen	Resolve conflict
+„{}“ wurde an zwei Orten geändert. Welche Fassung soll bleiben?	“{}” was changed in two places. Which version should stay?
+Übernimmt alles aus beiden Fassungen in ein Heft.	Puts everything from both versions into one notebook.
+Zeigt die Unterschiede auf den Seiten, du wählst einzeln.	Shows the differences on the pages, you choose one by one.
+Die Konfliktkopie kommt in den Papierkorb.	The conflict copy goes to the trash.
+Die Konfliktkopie ersetzt das Original, das in den Papierkorb kommt.	The conflict copy replaces the original, which goes to the trash.
+Die Konfliktkopie tritt an die Stelle des fehlenden Originals.	The conflict copy takes the place of the missing original.
+Als eigenes Heft behalten	Keep as its own notebook
+Entfernt nur die Markierung.	Only removes the mark.
+Original	Original

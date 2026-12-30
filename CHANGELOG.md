@@ -7,6 +7,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### Improved
 
+- **Resolve conflicts with a tap, also on the tablet:** tap the warning sign on a notebook and choose: merge both versions,
+  keep one of them or keep both. It works on the original and on the conflict copy, on cards and in the list.
 - **The Android app is now simply called "Kritzl"** instead of "Kritzl Neu". It updates the installed app, and your
   notebooks stay.
 - **Coordinate systems on squared paper:** a newly inserted coordinate system lies on the squares of the page. The axes
