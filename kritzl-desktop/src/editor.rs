@@ -2101,6 +2101,11 @@ impl Editor {
             .inspect_err(|_| self.dirty = true)
     }
 
+    /// Center of the canvas (last frame), where the floating tool bar and the page are centered.
+    pub(super) fn tool_bar_center(&self) -> Option<f32> {
+        self.canvas_rect.map(|canvas| canvas.center().x)
+    }
+
     pub(super) fn navigation_visible(&self) -> bool {
         self.presentation.is_none()
     }
@@ -2593,11 +2598,10 @@ impl Editor {
         // The pills of a solution notebook likewise: no stroke starts under them.
         self.float_rects.extend(self.task_pills_rect);
         self.float_rects.extend(self.cards.rects());
-        // Tool row of the Goodnotes style and its open menu (last frame).
-        if classic {
-            self.float_rects.extend(self.tool_row_block());
-            self.float_rects.extend(self.row_menu_rect);
-        }
+        // The tool row and its open menu (last frame), in every layout: a press there is no stroke. With the row only
+        // blocked in the classic view a click on it also erased or drew on the sheet below (user report 2026-12-30).
+        self.float_rects.extend(self.tool_row_block());
+        self.float_rects.extend(self.row_menu_rect);
         if let Some(right) = &mut self.split.editor {
             right.float_rects.clone_from(&self.float_rects);
             right.float_rects.extend(right.cards.rects());
@@ -3969,10 +3973,7 @@ impl Editor {
             if response.clicked() {
                 match id {
                     0 => {
-                        // "Werkzeugzeile oben" without its row: the header has no pill, the button opens the window.
-                        let window = self.goodnotes && !self.tool_options_row;
-                        let open = window && self.tool == Tool::Eraser && !self.width_menu;
-                        if self.tool == Tool::Eraser && !window {
+                        if self.tool == Tool::Eraser {
                             self.choose_eraser_mode(match self.eraser_mode {
                                 EraserMode::Stroke => EraserMode::Pixel,
                                 EraserMode::Pixel => EraserMode::Standard,
@@ -3981,10 +3982,6 @@ impl Editor {
                             act = Some(EdAction::Toast(eraser_mode_label(self.eraser_mode).into()));
                         }
                         self.select_tool(Tool::Eraser);
-                        if open {
-                            self.width_menu = true;
-                            self.width_anchor = response.rect.left_bottom();
-                        }
                     }
                     1 => self.select_tool(Tool::Lasso),
                     2 => self.select_tool(Tool::Text),

@@ -174,7 +174,7 @@ pub fn set_sheet_template(comment: &mut Comment, template: &str) {
 /// Page fields of the writing sheet's background besides its template (user wish 2026-12-12: the page background
 /// dialog works on the sheet): line spacing `sp` and paper color `paper`, stored on the comment under the same names
 /// as on a page. Missing = the template's defaults (also for markers of the legacy Android app).
-const SHEET_PAGE_KEYS: [&str; 2] = ["sp", "paper"];
+const SHEET_PAGE_KEYS: [&str; 3] = crate::paper_look::KEYS;
 
 /// Puts the comment's sheet background (template, spacing, paper color) on the sheet's page when it opens.
 pub fn sheet_background_to_page(comment: &Comment, page: &mut crate::model::PageRef) {

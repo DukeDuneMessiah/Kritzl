@@ -15,6 +15,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::builder::Paper;
 use super::flatten::{self, Background, FlatPage, FlatStroke, FlatText, Item};
 use super::format::{
     Content, ExportOptions, Exported, ExportedFile, Exporter, FormatInfo, Report, Support,
@@ -136,7 +137,7 @@ pub fn page_svg(page: &FlatPage<'_>, title: &str, number: usize) -> String {
         num(h)
     );
     if let Some(p) = paper {
-        pattern(&mut out, &p.template, w, h, p.spacing, paper_color);
+        pattern(&mut out, p, w, h, paper_color);
     }
     for item in &page.items {
         match item {
@@ -181,12 +182,13 @@ pub fn page_svg(page: &FlatPage<'_>, title: &str, number: usize) -> String {
 }
 
 /// Lines and dots of the paper template, in the colors the app derives from the paper color.
-fn pattern(out: &mut String, tpl: &str, w: f64, h: f64, spacing: f64, paper: u32) {
-    let marks = crate::paper::pattern(tpl, w, h, spacing);
+fn pattern(out: &mut String, look: &Paper, w: f64, h: f64, paper: u32) {
+    let tpl = &look.template;
+    let marks = crate::paper::pattern(tpl, w, h, look.spacing);
     if marks.is_empty() {
         return;
     }
-    let colors = crate::paper::colors_for(tpl, paper);
+    let colors = crate::paper::colors_for(tpl, paper, look.line);
     out.push_str("<g fill=\"none\" stroke-linecap=\"butt\">\n");
     for mark in marks {
         match mark {

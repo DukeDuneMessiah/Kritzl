@@ -9,6 +9,7 @@
 use super::*;
 use crate::pen_art::{PenArt, PenKind};
 use crate::theme::AppMenu;
+use kritzl_core::paper_look::PaperLook;
 use kritzl_core::pen_presets::{Command, Preset};
 
 /// Button and menu entry for the template picker (`paper_picker`).
@@ -1188,7 +1189,13 @@ impl Editor {
 
     fn switch_template(&mut self, tpl: &str) -> Result<(), String> {
         if self.sheet_or_active().is_endless_page() {
-            self.sheet_or_active().set_endless_paper(Some(tpl), None)
+            let a = self.sheet_or_active();
+            let mut look = a.endless_look();
+            if look.tpl != tpl {
+                look.tpl = tpl.into();
+                look.spacing = 0.0;
+            }
+            a.set_endless_look(&look)
         } else {
             self.set_page_template(tpl)
         }
@@ -1229,15 +1236,8 @@ impl Editor {
     }
 
     fn paper_items(&mut self, ui: &mut Ui, th: &Theme) -> Option<EdAction> {
-        let current = {
-            let a = self.sheet_or_active();
-            if a.is_endless_page() {
-                a.endless_config().paper
-            } else {
-                kritzl_core::page_template::paper(a.page_ref())
-            }
-        }
-        .unwrap_or(0xFF_FFFF);
+        let look = self.sheet_or_active().paper_look();
+        let current = look.paper.unwrap_or(0xFF_FFFF);
         let mut chosen = None;
         ui.label(
             egui::RichText::new(crate::i18n::t("Papierfarbe"))
@@ -1266,7 +1266,10 @@ impl Editor {
         chosen.and_then(|color| {
             let a = self.sheet_or_active();
             let result = if a.is_endless_page() {
-                a.set_endless_paper(None, Some(Some(color)))
+                a.set_endless_look(&PaperLook {
+                    paper: Some(color),
+                    ..look
+                })
             } else {
                 a.set_page_paper(color)
             };
@@ -1855,12 +1858,6 @@ impl Editor {
 
     /// Opens the template picker for the current page. Endless canvases only know the four basic templates.
     fn open_more_backgrounds(&mut self) -> Option<EdAction> {
-        if self.sheet_or_active().is_endless_page() {
-            return Some(EdAction::Toast(
-                "Weitere Vorlagen gibt es für Papierseiten. Endlosflächen haben Leer, Liniert, Kariert und Gepunktet."
-                    .into(),
-            ));
-        }
         self.sheet_or_active().open_background_dialog();
         None
     }
@@ -4462,6 +4459,7 @@ mod tests {
             ("endlos-tafel", "DOTS", 0x1F3A2E),
             ("endlos-creme", "LINED", 0xFBF6E9),
             ("endlos-schwarz", "GRID", 0x111214),
+            ("endlos-dialog", "LINED", 0xFFFFFF),
         ] {
             let meta: kritzl_core::DocMeta = serde_json::from_value(serde_json::json!({
                 "id": "e", "title": "Endlos", "pages": [kritzl_core::endless::new_page("ep".into())]
@@ -4472,7 +4470,22 @@ mod tests {
             ed.one_note_layout = true;
             ed.ribbon = Ribbon::Page;
             ed.switch_template(tpl).unwrap();
-            ed.set_endless_paper(None, Some(Some(paper))).unwrap();
+            let look = PaperLook {
+                paper: Some(paper),
+                ..ed.endless_look()
+            };
+            ed.set_endless_look(&look).unwrap();
+            let dialog = name == "endlos-dialog";
+            if dialog {
+                let look = PaperLook {
+                    line: Some(0x7FA8E0),
+                    ..ed.endless_look()
+                }
+                .with_mm(5.0);
+                ed.set_endless_look(&look).unwrap();
+                ed.open_background_dialog();
+            }
+            let height = if dialog { 832.0 } else { 360.0 };
             let th = Theme::DARK;
             let ctx = egui::Context::default();
             crate::theme::install_fonts(&ctx);
@@ -4483,7 +4496,7 @@ mod tests {
                 if let Some(out) = output.as_mut() {
                     qa_render::upload(out);
                 }
-                output = Some(ctx.run_ui(qa_render::input(1440.0, 360.0, frame), |ui| {
+                output = Some(ctx.run_ui(qa_render::input(1440.0, height, frame), |ui| {
                     ed.editor_ui(
                         ui,
                         &th,
@@ -4496,7 +4509,7 @@ mod tests {
                     );
                 }));
             }
-            qa_render::save(&ctx, output.unwrap(), 1440.0, 360.0, name);
+            qa_render::save(&ctx, output.unwrap(), 1440.0, height, name);
         }
     }
 
@@ -4512,10 +4525,29 @@ mod tests {
         ed.switch_template("DOTS").unwrap();
         assert_eq!(ed.current_template(), "DOTS");
         assert_eq!(ed.file.endless_data().unwrap().config("ep").bg, "DOTS");
-        ed.set_endless_paper(None, Some(Some(0x1F3A2E))).unwrap();
+        let look = PaperLook {
+            paper: Some(0x1F3A2E),
+            ..ed.endless_look()
+        };
+        ed.set_endless_look(&look).unwrap();
         let stored = ed.file.endless_data().unwrap().config("ep");
         assert_eq!((stored.bg.as_str(), stored.paper), ("DOTS", Some(0x1F3A2E)));
         assert!(ed.dirty);
+        // Spacing and line color: the squares to snap to follow, another template starts with its own spacing.
+        let look = PaperLook {
+            line: Some(0x7FA8E0),
+            ..ed.endless_look()
+        }
+        .with_mm(7.0);
+        ed.set_endless_look(&look).unwrap();
+        assert_eq!(ed.endless_look(), look);
+        assert!((ed.paper_lattice().unwrap().0 - look.spacing).abs() < 1e-6);
+        ed.switch_template("LINED").unwrap();
+        assert_eq!(ed.endless_look().spacing, 0.0);
+        assert_eq!(ed.endless_look().line, Some(0x7FA8E0));
+        // The dialog with all of it opens for the canvas, too.
+        assert!(ed.open_more_backgrounds().is_none());
+        assert!(ed.media.bg_dialog.take().is_some());
         assert!(ed.switch_template("MUSIC").is_err());
         // Paper pages are unaffected by the endless setting.
         assert!(ed.file.meta.pages[0].endless == Some(true));

@@ -30,6 +30,8 @@ const SLOT_NARROW: f32 = 36.0;
 const BTN: f32 = 38.0;
 /// The math button of the shape row with its name.
 const MATH_W: f32 = 96.0;
+/// Dot and line of the laser with their names.
+const LASER_W: f32 = 96.0;
 /// Corner radius of the modern row's glass panel (`Editor::panel`).
 const PANEL_RADIUS: f32 = 24.0;
 
@@ -267,6 +269,11 @@ impl Editor {
         self.tool_row_rect.is_some()
     }
 
+    #[cfg(test)]
+    pub(super) fn row_menu_open(&self) -> bool {
+        self.row_menu.is_some()
+    }
+
     /// Room the row takes at the top of the canvas (last frame), so the pen does not start on it.
     pub(super) fn tool_row_block(&self) -> Option<Rect> {
         self.shown_row().and(self.tool_row_rect)
@@ -407,7 +414,13 @@ impl Editor {
                 Row::Lasso => 128.0 + BTN + sep + 144.0,
                 // Exactly the buttons: the ends then follow the panel's round ends (`tile_corners`).
                 Row::Text => 240.0,
-                Row::Laser => 196.0,
+                // Dot, line and the colors (the colors used to stick out of the row, user report 2026-12-30).
+                Row::Laser => {
+                    let kind = if fold >= 1 { BTN } else { LASER_W };
+                    2.0 * (kind + 4.0)
+                        + 8.0
+                        + kritzl_core::settings::LASER_COLORS.len() as f32 * 32.0
+                }
                 Row::Bucket => 360.0,
             }
         };
@@ -1432,7 +1445,7 @@ impl Editor {
             } else if self.row_modern {
                 p.rect_filled(r, self.tile_corners(r, 12), th.surface2);
             }
-            if let Some(element) = choice.preview(ink) {
+            if let Some(element) = self.shape_preview(choice, ink) {
                 let origin = r.center() - vec2(16.0, 18.0);
                 p.add(render::element(
                     &element,
@@ -1483,7 +1496,7 @@ impl Editor {
         } else {
             self.shape_choice
         };
-        if let Some(element) = shown.preview(ink) {
+        if let Some(element) = self.shape_preview(shown, ink) {
             let origin = pos2(r.left() + 20.0, cy) - vec2(16.0, 18.0);
             p.add(render::element(
                 &element,
@@ -2107,7 +2120,9 @@ impl Editor {
     fn row_laser(&mut self, ui: &mut Ui, p: &egui::Painter, th: &Theme, mut x: f32, cy: f32) {
         let red = super::laser::laser_rgb(self.laser_color);
         for (line, label) in [(false, "Punkt"), (true, "Linie")] {
-            let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(96.0, BTN));
+            let named = self.row_fold == 0;
+            let w = if named { LASER_W } else { BTN };
+            let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(w, BTN));
             let on = self.laser_line == line;
             let resp = ui.interact(r, egui::Id::unique(("row_laser", line)), Sense::click());
             if on {
@@ -2117,7 +2132,7 @@ impl Editor {
             } else if self.row_modern {
                 p.rect_filled(r, self.tile_corners(r, 12), th.surface2);
             }
-            let icon = pos2(r.left() + 22.0, cy);
+            let icon = pos2(r.left() + if named { 22.0 } else { BTN / 2.0 }, cy);
             if line {
                 let pts: Vec<Pos2> = (0..12)
                     .map(|i| {
@@ -2130,18 +2145,20 @@ impl Editor {
                 p.circle_filled(icon, 7.0, red.gamma_multiply(0.3));
                 p.circle_filled(icon, 3.5, red);
             }
-            p.text(
-                pos2(r.left() + 42.0, cy),
-                Align2::LEFT_CENTER,
-                crate::i18n::tx(label),
-                font(13.0, W::Semi),
-                if on { th.acc } else { th.ink },
-            );
+            if named {
+                p.text(
+                    pos2(r.left() + 42.0, cy),
+                    Align2::LEFT_CENTER,
+                    crate::i18n::tx(label),
+                    font(13.0, W::Semi),
+                    if on { th.acc } else { th.ink },
+                );
+            }
             if resp.clicked() && !on {
                 self.laser_line = line;
                 self.lasso_prefs_changed = true;
             }
-            x += 100.0;
+            x += w + 4.0;
         }
         // Colors for online teaching (GitHub #2), swatches like the pen colors.
         x += 8.0;

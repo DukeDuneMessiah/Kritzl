@@ -717,6 +717,171 @@ mod clickable {
         std::fs::write(std::env::var("AUDIT_OUT").unwrap(), out.join("\n")).unwrap();
     }
 
+    /// Presses every button of the bars with the pen, in every combination of the layout choices (user wish
+    /// 2026-12-30: "click every button in every combination"). A press on a button must neither draw nor erase on
+    /// the sheet below, and it must do something. Writes the findings to `AUDIT_OUT`.
+    #[test]
+    #[ignore = "audit, needs AUDIT_OUT"]
+    fn every_button_in_every_combination() {
+        use crate::pen::{Phase, Sample, Source};
+        use kritzl_core::settings::{Layout, SectionTabs, Switching};
+        // These open a window of the system or leave the notebook on purpose.
+        const SKIP: [&str; 22] = [
+            "caption", "image", "Image", "PDF", "Export", "back", "Back", "close", "Close", "logo",
+            "drag", "tab_bg", "Print", "print", "GIF", "File", "file", "ideo", "Record", "canvas",
+            "icture", "resize",
+        ];
+        type Combination = (Layout, Switching, SectionTabs, bool, bool, &'static str);
+        fn start(name: &str, c: Combination) -> Bench {
+            let (layout, switching, sections, row, modern, tool) = c;
+            let mut b = english(name, 0, vec2(1366.0, 768.0));
+            let s = &mut b.app.cfg.settings;
+            s.set_layout(layout);
+            s.set_switching(switching);
+            s.section_tabs = Some(sections);
+            s.set_tool_row(row);
+            s.tool_row_modern = modern;
+            s.eraser_auto_deselect = true;
+            b.rest();
+            b.app.editor.as_mut().unwrap().choose_tool_for_test(tool);
+            b.rest();
+            b
+        }
+        fn walk(name: &str, c: Combination) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut b = start(name, c);
+            let first = b.app.cfg.settings.clone();
+            let list = buttons(&b);
+            let ids: Vec<egui::Id> = list.iter().map(|w| w.0).collect();
+            for (id, label, rect, hit, _) in &list {
+                let text = format!("{id:?} {label}");
+                if SKIP.iter().any(|k| text.contains(k))
+                    || hit.width() < 3.0
+                    || hit.height() < 3.0
+                    || rect.height() > 200.0
+                {
+                    continue;
+                }
+                let at = hit.center();
+                b.run(vec![egui::Event::PointerMoved(at)]);
+                b.run(vec![]);
+                let seen = |b: &Bench| {
+                    let mut v: Vec<String> =
+                        b.shapes.iter().map(|s| format!("{:?}", s.shape)).collect();
+                    v.sort();
+                    v
+                };
+                let before = seen(&b);
+                let mut drew = false;
+                for pressed in [true, false] {
+                    let sample = Sample {
+                        time_ms: None,
+                        captured_at: None,
+                        src: Source::Stift,
+                        phase: if pressed { Phase::Down } else { Phase::Up },
+                        pos: at,
+                        pressure: 0.5,
+                    };
+                    b.app.pen.inject(vec![sample], true);
+                    b.run(vec![egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    }]);
+                    drew |= b.app.editor.as_ref().is_some_and(|e| e.drawing_for_test());
+                }
+                for _ in 0..3 {
+                    b.run(vec![]);
+                }
+                if drew {
+                    out.push(format!("DRAWS BELOW {text} {at:?} {c:?}"));
+                }
+                if seen(&b) == before {
+                    out.push(format!("NOTHING {text} {at:?} {c:?}"));
+                }
+                // Back to the start; a new window where that is not enough.
+                egui::Popup::close_all(&b.ctx);
+                b.app.settings_open = false;
+                b.app.cfg.settings = first.clone();
+                if let Some(ed) = b.app.editor.as_mut() {
+                    ed.choose_tool_for_test(c.5);
+                }
+                b.run(vec![egui::Event::PointerGone]);
+                b.run(vec![]);
+                let now: Vec<egui::Id> = buttons(&b).iter().map(|w| w.0).collect();
+                if now != ids {
+                    b = start(name, c);
+                }
+            }
+            out
+        }
+        let mut jobs: Vec<Combination> = Vec::new();
+        for layout in [Layout::Ribbon, Layout::Classic, Layout::Simplified] {
+            for switching in [
+                Switching::Open,
+                Switching::Folder,
+                Switching::Sections,
+                Switching::Hidden,
+            ] {
+                for sections in [SectionTabs::Left, SectionTabs::Center, SectionTabs::Right] {
+                    if layout == Layout::Classic && sections != SectionTabs::Right {
+                        continue;
+                    }
+                    for row in [true, false] {
+                        for modern in [false, true] {
+                            for tool in ["eraser", "shape", "pen"] {
+                                jobs.push((layout, switching, sections, row, modern, tool));
+                            }
+                        }
+                    }
+                }
+            }
+            for row in [true, false] {
+                for tool in ["marker", "lasso", "text", "laser", "bucket"] {
+                    jobs.push((
+                        layout,
+                        Switching::Folder,
+                        SectionTabs::Right,
+                        row,
+                        false,
+                        tool,
+                    ));
+                }
+            }
+        }
+        // `AUDIT_PART=1/4`: only a part, so several can run side by side.
+        if let Ok(part) = std::env::var("AUDIT_PART") {
+            let (at, of) = part.split_once('/').unwrap();
+            let (at, of): (usize, usize) = (at.parse().unwrap(), of.parse().unwrap());
+            let mut i = 0;
+            jobs.retain(|_| {
+                i += 1;
+                i % of == at % of
+            });
+        }
+        let count = jobs.len();
+        let queue = std::sync::Mutex::new(jobs.into_iter().enumerate().collect::<Vec<_>>());
+        let out = std::sync::Mutex::new(vec![format!("COMBINATIONS {count}")]);
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                s.spawn(|| {
+                    loop {
+                        let Some((i, c)) = queue.lock().unwrap().pop() else {
+                            return;
+                        };
+                        let found = std::panic::catch_unwind(|| walk(&format!("walk-{i}"), c))
+                            .unwrap_or_else(|_| vec![format!("PANIC {c:?}")]);
+                        out.lock().unwrap().extend(found);
+                    }
+                });
+            }
+        });
+        let mut out = out.into_inner().unwrap();
+        out.sort();
+        std::fs::write(std::env::var("AUDIT_OUT").unwrap(), out.join("\n")).unwrap();
+    }
+
     /// Opens every menu of the bars and checks what is in it.
     #[test]
     #[ignore = "audit, needs AUDIT_OUT"]

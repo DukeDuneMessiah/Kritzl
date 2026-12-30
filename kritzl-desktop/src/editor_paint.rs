@@ -136,16 +136,15 @@ impl Editor {
             }
             if paper.is_positive() {
                 let painter = painter.with_clip_rect(paper);
-                let color = self.endless_config().paper;
-                let fill = self.paper_shown(paper_fill(color));
+                let look = self.endless_look();
+                let fill = self.paper_shown(paper_fill(look.paper));
                 painter.rect_filled(paper, CornerRadius::ZERO, fill);
                 self.pdf_background(ui.ctx(), &painter, &self.page_ref().clone(), cx.rect, false);
                 // Endless canvas: markers above the paper, below template and ink.
                 self.under_slots = Some((painter.add(Shape::Noop), painter.add(Shape::Noop)));
-                let tpl = self.endless_config().bg.clone();
                 render::background(
                     &painter,
-                    &render::Background::endless(&tpl, color),
+                    &render::Background::endless(&look),
                     paper,
                     view.zoom,
                     true,

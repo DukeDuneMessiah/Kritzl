@@ -285,3 +285,134 @@ fn ribbon_view_library_follows_tab_order_unless_explicitly_overridden() {
     .unwrap();
     assert_eq!(explicit_modified.effective_library_sort(), modified);
 }
+
+#[test]
+fn settings_of_the_removed_workspace_view_open_with_the_top_tool_row() {
+    let stored = serde_json::json!({
+        "oneNoteLayout": false,
+        "goodnotesView": true,
+        "goodnotesStyle": false,
+        "libraryLayout": "cards",
+        "inactiveViewOptions": {"goodnotesStyle": false, "libraryLayout": "list"},
+    });
+    let mut settings: Settings = serde_json::from_value(stored).unwrap();
+    settings.migrate_removed_views();
+    assert!(settings.goodnotes_style && !settings.one_note_layout);
+    assert_eq!(settings.library_layout, "cards");
+    let saved = serde_json::to_value(&settings).unwrap();
+    assert!(saved.get("goodnotesView").is_none());
+    assert!(saved.get("inactiveViewOptions").is_none());
+
+    // The Ribbon view stays the Ribbon view; without the old key nothing changes.
+    for stored in [
+        serde_json::json!({"oneNoteLayout": true, "goodnotesView": true}),
+        serde_json::json!({"oneNoteLayout": false, "goodnotesStyle": false}),
+    ] {
+        let mut settings: Settings = serde_json::from_value(stored).unwrap();
+        settings.migrate_removed_views();
+        assert!(!settings.goodnotes_style);
+    }
+}
+
+/// User report 2026-12-30 ("so many combinations"): layout, tool options and switching notebooks are three questions
+/// with answers of their own. Old settings keep what they showed, and changing the layout changes only the layout.
+#[test]
+fn layout_tool_options_and_switching_are_independent_and_keep_old_settings() {
+    use kritzl_core::settings::{Layout, SectionTabs, Switching};
+    let load = |v: serde_json::Value| serde_json::from_value::<Settings>(v).unwrap();
+    for (stored, layout, row, switching) in [
+        (json!({}), Layout::Ribbon, true, Switching::Folder),
+        (
+            json!({"oneNoteLayout": true, "showNotebookNavigation": true}),
+            Layout::Ribbon,
+            true,
+            Switching::Sections,
+        ),
+        (
+            json!({"oneNoteLayout": false, "goodnotesStyle": false}),
+            Layout::Classic,
+            false,
+            Switching::Open,
+        ),
+        (
+            json!({"oneNoteLayout": false, "goodnotesStyle": true}),
+            Layout::Classic,
+            true,
+            Switching::Open,
+        ),
+        (
+            json!({"oneNoteLayout": true, "simplifiedUi": true}),
+            Layout::Simplified,
+            true,
+            Switching::Sections,
+        ),
+    ] {
+        let s = load(stored.clone());
+        assert_eq!(
+            (s.layout(), s.tool_row(), s.switching()),
+            (layout, row, switching),
+            "{stored}"
+        );
+    }
+    let mut s = load(json!({}));
+    s.set_switching(Switching::Open);
+    s.set_tool_row(false);
+    for layout in [
+        Layout::Classic,
+        Layout::Ribbon,
+        Layout::Simplified,
+        Layout::Classic,
+    ] {
+        s.set_layout(layout);
+        assert_eq!(s.layout(), layout);
+        assert!(!s.tool_row(), "{layout:?}");
+        assert_eq!(s.switching(), Switching::Open, "{layout:?}");
+        // The sections of the ribbon follow the layout until the user places them.
+        assert_eq!(
+            s.section_tabs(),
+            if layout == Layout::Simplified {
+                SectionTabs::Center
+            } else {
+                SectionTabs::Right
+            }
+        );
+        s = load(serde_json::to_value(&s).unwrap());
+    }
+    s.section_tabs = Some(SectionTabs::Center);
+    s.set_switching(Switching::Hidden);
+    s.set_layout(Layout::Ribbon);
+    s = load(serde_json::to_value(&s).unwrap());
+    assert_eq!(s.section_tabs(), SectionTabs::Center);
+    assert_eq!(s.switching(), Switching::Hidden);
+    // Without an explicit choice the visible behavior moves along, too.
+    let mut s = load(json!({"oneNoteLayout": true, "showNotebookNavigation": true}));
+    s.set_layout(Layout::Classic);
+    assert_eq!((s.switching(), s.tool_row()), (Switching::Sections, true));
+}
+
+/// One paper for every new notebook: pages and canvases take template, spacing and both colors from it.
+#[test]
+fn the_paper_of_new_notebooks_applies_to_pages_and_canvases() {
+    use kritzl_core::paper_look::PaperLook;
+    let mut s = Settings::default();
+    assert_eq!(s.paper_of_new(false).tpl, "LINED");
+    assert_eq!(s.paper_of_new(true).tpl, "GRID");
+    assert!(serde_json::to_value(&s).unwrap().get("newPaper").is_none());
+    let look = PaperLook {
+        line: Some(0x7FA8E0),
+        ..Default::default()
+    }
+    .with_mm(5.0);
+    s.new_paper = Some(look.clone());
+    s = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+    assert_eq!(s.paper_of_new(false), look);
+    assert_eq!(s.paper_of_new(true), look);
+    // A canvas cannot draw staves: its squares stay, the colors come along.
+    s.new_paper = Some(PaperLook {
+        tpl: "MUSIC".into(),
+        ..look
+    });
+    let canvas = s.paper_of_new(true);
+    assert_eq!((canvas.tpl.as_str(), canvas.spacing), ("GRID", 0.0));
+    assert_eq!(canvas.line, Some(0x7FA8E0));
+}

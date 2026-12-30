@@ -211,11 +211,7 @@ impl KritzlFile {
         let pdf = like.extra.contains_key("src");
         let mut extra = crate::model::Extra::default();
         if !pdf {
-            for key in ["sp", "paper"] {
-                if let Some(value) = like.extra.get(key) {
-                    extra.insert(key.into(), value.clone());
-                }
-            }
+            crate::paper_look::copy_keys(&like.extra, &mut extra);
         }
         let w = if like.w.is_finite() && like.w > 0.0 {
             like.w
@@ -280,21 +276,21 @@ impl KritzlFile {
         let mut page = crate::endless::new_page(id.into());
         let mut data = self.endless_data()?;
         let previous = data.stored_config(&like.id).unwrap_or_else(|| {
-            let paper = like
-                .extra
-                .get("paper")
-                .and_then(|v| v.as_i64())
-                .map(|c| c as u32);
+            let look = crate::paper_look::PaperLook::of(like);
             crate::endless::Config {
                 bg: if like.extra.contains_key("src") {
                     "BLANK".into()
                 } else {
-                    like.tpl.clone()
+                    look.tpl
                 },
-                paper,
+                paper: look.paper,
+                spacing: look.spacing,
+                line: look.line,
                 ..Default::default()
             }
         });
+        // Another template starts with its own spacing.
+        let same = template.is_none_or(|tpl| tpl == previous.bg);
         let bg = template.map(str::to_owned).unwrap_or(previous.bg);
         page.tpl = bg.clone();
         data.set_config(
@@ -302,6 +298,8 @@ impl KritzlFile {
             crate::endless::Config {
                 bg,
                 paper: previous.paper,
+                line: previous.line,
+                spacing: if same { previous.spacing } else { 0.0 },
                 ..Default::default()
             },
         )?;

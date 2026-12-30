@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::new_menu::{Extra, caption, row};
+use kritzl_core::paper_look::PaperLook;
 
 /// Kind of a new page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -251,13 +252,15 @@ impl Editor {
                     return None;
                 }
                 if !endless && like.endless == Some(true) {
-                    // From an endless page to a bounded paper page: A4 portrait, keeping the paper color.
+                    // From an endless page to a bounded paper page: A4 portrait, keeping paper and line color.
                     like.w = 595.0;
                     like.h = 842.0;
                     like.endless = None;
-                    if let Some(paper) = self.endless_config.as_ref().and_then(|c| c.paper) {
-                        like.extra.insert("paper".into(), paper.into());
-                    }
+                    let look = PaperLook {
+                        spacing: 0.0,
+                        ..self.endless_look()
+                    };
+                    look.write(&mut like);
                 }
                 self.insert_page_with_template(index, &like, endless, Some(template))?
             }

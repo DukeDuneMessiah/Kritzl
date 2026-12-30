@@ -2,6 +2,7 @@
 use crate::{
     geom::Bounds,
     model::{DocMeta, Element, Extra, PageRef},
+    paper_look::{color_value, parse_color},
     sidecar::PageStore,
 };
 use serde::{Deserialize, Serialize};
@@ -264,6 +265,12 @@ pub struct Config {
     /// Paper color as 0xRRGGBB; `None` is white. In `endless.json` as `"paper": "#rrggbb"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper: Option<u32>,
+    /// Line spacing in points, 0 = the template's default. In `endless.json` as `"sp"`, like on paper pages.
+    #[serde(default)]
+    pub spacing: f64,
+    /// Own line color as 0xRRGGBB (`"line": "#rrggbb"`); `None` follows the paper color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -273,6 +280,8 @@ impl Default for Config {
             frames: vec![],
             show: false,
             paper: None,
+            spacing: 0.0,
+            line: None,
         }
     }
 }
@@ -299,27 +308,6 @@ pub fn dark_paper(paper: Option<u32>) -> bool {
     l < 128.0
 }
 
-/// Changes the template and paper color of an endless surface. Origin, frame and visibility stay.
-/// White is stored as "no own color".
-pub fn with_paper(mut config: Config, bg: &str, paper: Option<u32>) -> Result<Config, String> {
-    if !crate::page_template::TEMPLATES.contains(&bg) {
-        return Err(format!("Unbekannte Papiervorlage „{bg}“."));
-    }
-    if paper.is_some_and(|c| c > 0xFFFFFF) {
-        return Err("Ungültige Papierfarbe.".into());
-    }
-    config.bg = bg.into();
-    config.paper = paper.filter(|&c| c != 0xFFFFFF);
-    Ok(config)
-}
-
-fn parse_paper(value: &Value) -> Option<u32> {
-    let text = value.as_str()?.strip_prefix('#')?;
-    if text.len() != 6 {
-        return None;
-    }
-    u32::from_str_radix(text, 16).ok()
-}
 #[derive(Clone, Debug, Default)]
 pub struct EndlessData {
     store: PageStore,
@@ -350,7 +338,13 @@ impl EndlessData {
             result.bg = bg.into();
         }
         result.show = value.get("show").and_then(Value::as_bool) == Some(true);
-        result.paper = value.get("paper").and_then(parse_paper);
+        result.paper = value.get("paper").and_then(parse_color);
+        result.line = value.get("line").and_then(parse_color);
+        result.spacing = value
+            .get("sp")
+            .and_then(Value::as_f64)
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .unwrap_or(0.0);
         if let Some(frames) = value.get("frames").and_then(Value::as_array) {
             for frame in frames {
                 if let Some(frame) = parse_frame(frame, result.frames.len() as f64 + 1.0) {
@@ -361,7 +355,9 @@ impl EndlessData {
         Some(result)
     }
     pub fn set_config(&mut self, page: &str, config: Config) -> Result<(), String> {
-        if config.origin.iter().any(|v| !v.is_finite()) || config.frames.iter().any(|f| !f.valid())
+        if config.origin.iter().any(|v| !v.is_finite())
+            || !config.spacing.is_finite()
+            || config.frames.iter().any(|f| !f.valid())
         {
             return Err("Ungültige Endlosblatt-Einstellungen.".into());
         }
@@ -408,12 +404,19 @@ impl EndlessData {
             object.insert("bg".into(), config.bg.clone().into());
             object.insert("frames".into(), frames.into());
             object.insert("show".into(), config.show.into());
-            match config.paper {
-                Some(color) => {
-                    object.insert("paper".into(), format!("#{:06x}", color & 0xFF_FFFF).into());
-                }
-                None => {
-                    object.remove("paper");
+            let own = [
+                ("paper", config.paper.map(color_value)),
+                ("line", config.line.map(color_value)),
+                ("sp", (config.spacing > 0.0).then(|| config.spacing.into())),
+            ];
+            for (key, value) in own {
+                match value {
+                    Some(value) => {
+                        object.insert(key.into(), value);
+                    }
+                    None => {
+                        object.remove(key);
+                    }
                 }
             }
             Ok(Some(object.into()))
@@ -430,12 +433,22 @@ impl EndlessData {
 mod canvas_tests {
     use super::*;
 
+    fn look(tpl: &str, paper: Option<u32>) -> crate::paper_look::PaperLook {
+        crate::paper_look::PaperLook {
+            tpl: tpl.into(),
+            paper,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn paper_color_and_template_round_trip_and_keep_frames_and_unknown_fields() {
         let raw = br#"{"v":1,"future":"bleibt","pages":{"ep1":{"origin":[0,0],"bg":"GRID","show":true,"frames":[{"id":"f1","x":0,"y":0,"w":595,"h":842,"fmt":"A4h","n":1}],"extra":7}}}"#;
         let mut data = EndlessData::read(raw).unwrap();
         let before = data.config("ep1");
-        let next = with_paper(before.clone(), "DOTS", Some(0x1F3A2E)).unwrap();
+        let next = look("DOTS", Some(0x1F3A2E))
+            .on_canvas(before.clone())
+            .unwrap();
         data.set_config("ep1", next).unwrap();
         let reread = EndlessData::read(&data.write().unwrap()).unwrap();
         let config = reread.config("ep1");
@@ -448,7 +461,7 @@ mod canvas_tests {
         assert!(text.contains("\"extra\":7") && text.contains("\"future\":\"bleibt\""));
         // Going back to white removes the color again.
         let mut data = reread;
-        let white = with_paper(config, "BLANK", Some(0xFFFFFF)).unwrap();
+        let white = look("BLANK", Some(0xFFFFFF)).on_canvas(config).unwrap();
         assert_eq!(white.paper, None);
         data.set_config("ep1", white).unwrap();
         assert!(!String::from_utf8(data.write().unwrap())
@@ -458,8 +471,10 @@ mod canvas_tests {
 
     #[test]
     fn paper_rejects_unknown_templates_and_tells_dark_from_light() {
-        assert!(with_paper(Config::default(), "MUSIC", None).is_err());
-        assert!(with_paper(Config::default(), "GRID", Some(0x1_000000)).is_err());
+        assert!(look("MUSIC", None).on_canvas(Config::default()).is_err());
+        assert!(look("GRID", Some(0x1_000000))
+            .on_canvas(Config::default())
+            .is_err());
         assert!(dark_paper(Some(0x111214)) && dark_paper(Some(0x2B2F36)));
         assert!(!dark_paper(None) && !dark_paper(Some(0xFBF6E9)));
     }

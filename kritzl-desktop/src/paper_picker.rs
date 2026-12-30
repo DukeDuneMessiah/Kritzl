@@ -6,6 +6,7 @@ use crate::render;
 use crate::theme::{Theme, W, font};
 use eframe::egui::{self, Color32, CornerRadius, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use kritzl_core::paper::{self, PT_PER_MM};
+use kritzl_core::paper_look::PaperLook;
 
 /// Page formats in points, as in the legacy Android app's "Neues Notizbuch" dialog.
 pub const FORMATS: [(&str, f64, f64); 6] = [
@@ -28,37 +29,13 @@ pub fn format_name(w: f64, h: f64) -> String {
         )
 }
 
-/// What is chosen: template, spacing in mm (0 = template default) and paper color (`None` = white).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Choice {
-    pub tpl: String,
-    pub mm: f64,
-    pub paper: Option<u32>,
-}
-
-impl Choice {
-    /// Spacing in points for `sp` (0 = default).
-    pub fn spacing_pt(&self) -> f64 {
-        if self.mm > 0.0 && self.tpl != "BLANK" {
-            self.mm * PT_PER_MM
-        } else {
-            0.0
-        }
+/// Look of an existing page as a starting point for the picker; an unknown template counts as blank.
+pub fn look_of(page: &kritzl_core::model::PageRef) -> PaperLook {
+    let mut look = PaperLook::of(page);
+    if !paper::known(&look.tpl) {
+        look.tpl = "BLANK".into();
     }
-
-    /// Selection for an existing page.
-    pub fn of(page: &kritzl_core::model::PageRef) -> Self {
-        let sp = kritzl_core::page_template::spacing(page);
-        Choice {
-            tpl: if paper::known(&page.tpl) {
-                page.tpl.clone()
-            } else {
-                "BLANK".into()
-            },
-            mm: if sp > 0.0 { sp / PT_PER_MM } else { 0.0 },
-            paper: kritzl_core::page_template::paper(page),
-        }
-    }
+    look
 }
 
 /// Thumbnail size: larger on the tablet (finger target well above 48 dp).
@@ -71,9 +48,64 @@ fn tile_width() -> f32 {
 }
 
 /// Draw the picker. `size` is the page size in points (for preview and page-dependent templates).
-/// Returns `true` if something changed.
-pub fn show(ui: &mut Ui, th: &Theme, choice: &mut Choice, size: [f32; 2], max_height: f32) -> bool {
+/// An endless canvas (`canvas`) offers the templates it can draw. Returns `true` if something changed.
+pub fn show(
+    ui: &mut Ui,
+    th: &Theme,
+    choice: &mut PaperLook,
+    size: [f32; 2],
+    canvas: bool,
+    max_height: f32,
+) -> bool {
     let before = choice.clone();
+    paper_colors(ui, th, choice);
+    ui.add_space(10.0);
+    crate::wheel_scroll::vertical(
+        ui,
+        "paper_picker",
+        egui::ScrollArea::vertical()
+            .id_salt("paper_picker_tiles")
+            .max_height(max_height)
+            .auto_shrink([false, true]),
+        |ui| {
+            for group in paper::GROUPS {
+                let styles: Vec<_> = paper::styles()
+                    .filter(|s| s.group == group && (!canvas || on_canvas(s.id)))
+                    .collect();
+                if styles.is_empty() {
+                    continue;
+                }
+                section(ui, th, group);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+                    for style in styles {
+                        tile(ui, th, choice, style, size, tile_width());
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        },
+    );
+    lines(ui, th, choice, size);
+    *choice != before
+}
+
+fn on_canvas(tpl: &str) -> bool {
+    kritzl_core::page_template::TEMPLATES.contains(&tpl)
+}
+
+/// The four templates every sheet knows, page or canvas, as one row of samples (settings, first-run guide).
+pub fn basics(ui: &mut Ui, th: &Theme, choice: &mut PaperLook, size: [f32; 2], width: f32) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(12.0, 10.0);
+        for style in paper::styles().filter(|s| on_canvas(s.id)) {
+            tile(ui, th, choice, style, size, width);
+        }
+    });
+}
+
+/// Paper color as swatches.
+pub fn paper_colors(ui: &mut Ui, th: &Theme, choice: &mut PaperLook) {
     section(ui, th, "Papierfarbe");
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -87,37 +119,95 @@ pub fn show(ui: &mut Ui, th: &Theme, choice: &mut Choice, size: [f32; 2], max_he
             }
         }
     });
-    ui.add_space(10.0);
-    crate::wheel_scroll::vertical(
-        ui,
-        "paper_picker",
-        egui::ScrollArea::vertical()
-            .id_salt("paper_picker_tiles")
-            .max_height(max_height)
-            .auto_shrink([false, true]),
-        |ui| {
-            for group in paper::GROUPS {
-                section(ui, th, group);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-                    for style in paper::styles().filter(|s| s.group == group) {
-                        if tile(ui, th, choice, style, size) {
-                            if choice.tpl != style.id {
-                                choice.mm = 0.0;
-                                // The blueprint brings its blue paper onto white and takes it along when left.
-                                choice.paper =
-                                    paper::paper_for_template(style.id, &choice.tpl, choice.paper);
-                            }
-                            choice.tpl = style.id.to_owned();
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-            }
-        },
-    );
+}
+
+/// A corner of the sheet close to its real size, with some handwriting and the spacing written beside two lines.
+pub fn closeup(ui: &mut Ui, th: &Theme, look: &PaperLook, size: egui::Vec2) {
+    let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+    let corner = CornerRadius::same(12);
+    let color = |c: u32| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
+    let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+    p.rect_filled(r, corner, color(look.paper.unwrap_or(0xFF_FFFF)));
+    // Screen points per page point: about life-size on a usual monitor, a little larger to see the lines well.
+    let z = 1.9;
+    let o = r.min;
+    let to_s = move |x: f32, y: f32| pos2(o.x + x * z, o.y + y * z);
+    let to_p = move |q: egui::Pos2| ((q.x - o.x) / z, (q.y - o.y) / z);
+    let bg = render::Background::endless(look);
+    render::background(&p, &bg, r, z, true, &to_s, &to_p);
+    let ink = if kritzl_core::endless::dark_paper(look.paper) {
+        Color32::from_gray(235)
+    } else {
+        Color32::from_rgb(28, 42, 92)
+    };
+    let step = paper::spacing_mm(&look.tpl, look.spacing, 595.0, 842.0);
+    let pt = step.map_or(20.0, |mm| mm * PT_PER_MM) as f32;
+    // Lines start 8 points down (as `render::background` draws them), squares and dots at the origin.
+    let first = if look.tpl == "LINED" { 8.0 } else { 0.0 };
+    let row = |n: f32| r.top() + (first + n * pt) * z;
+    let lines = ((r.height() / (pt * z)) - 1.0).floor().max(2.0);
+    for (n, text) in ["Kritzl", "Notizen", "auf Papier"].into_iter().enumerate() {
+        let at = pos2(r.left() + 34.0, row(1.0 + n as f32) + 0.06 * pt * z);
+        if 1.0 + n as f32 <= lines {
+            let text = crate::i18n::tx(text);
+            p.text(
+                at,
+                egui::Align2::LEFT_BOTTOM,
+                text,
+                egui::FontId::new(pt * z * 0.78, egui::FontFamily::Name("hand".into())),
+                ink,
+            );
+        }
+    }
+    if let Some(mm) = step {
+        let x = r.right() - 90.0;
+        let (a, b) = (row(1.0), row(2.0));
+        let stroke = Stroke::new(1.6, th.acc);
+        p.line_segment([pos2(x, a), pos2(x, b)], stroke);
+        for y in [a, b] {
+            p.line_segment([pos2(x - 5.0, y), pos2(x + 5.0, y)], stroke);
+        }
+        let label = format!("{} mm", kritzl_core::locale::decimal(&format!("{mm:.1}")));
+        let galley = p.layout_no_wrap(label, font(13.0, W::Semi), th.onacc);
+        let tag = egui::Rect::from_min_size(
+            pos2(x + 10.0, (a + b) / 2.0 - 11.0),
+            galley.size() + vec2(14.0, 6.0),
+        );
+        p.rect_filled(tag, CornerRadius::same(8), th.acc);
+        p.galley(tag.min + vec2(7.0, 3.0), galley, th.onacc);
+    }
+    ui.painter()
+        .rect_stroke(r, corner, Stroke::new(1.0, th.line2), StrokeKind::Inside);
+}
+
+/// Spacing and color of the lines; nothing on blank paper.
+pub fn lines(ui: &mut Ui, th: &Theme, choice: &mut PaperLook, size: [f32; 2]) {
+    if choice.tpl == "BLANK" {
+        return;
+    }
     spacing_row(ui, th, choice, size);
-    *choice != before
+    ui.add_space(8.0);
+    section(ui, th, "Linienfarbe");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        // "Automatisch" shows the color the paper gives.
+        let paper = choice.paper.unwrap_or(0xFF_FFFF);
+        let auto = paper::colors_for(&choice.tpl, paper, None).line;
+        if swatch(ui, th, auto, choice.line.is_none())
+            .on_hover_text(crate::i18n::t("Automatisch, passend zum Papier"))
+            .clicked()
+        {
+            choice.line = None;
+        }
+        for (color, name) in kritzl_core::paper_look::LINE_COLORS {
+            if swatch(ui, th, color, choice.line == Some(color))
+                .on_hover_text(crate::i18n::tx(name))
+                .clicked()
+            {
+                choice.line = Some(color);
+            }
+        }
+    });
 }
 
 fn section(ui: &mut Ui, th: &Theme, text: &str) {
@@ -150,19 +240,31 @@ fn swatch(ui: &mut Ui, th: &Theme, color: u32, on: bool) -> egui::Response {
     response
 }
 
-/// A thumbnail with a name. The chosen template shows the chosen spacing, the others their default.
-fn tile(ui: &mut Ui, th: &Theme, choice: &Choice, style: &paper::Style, size: [f32; 2]) -> bool {
+/// A thumbnail with a name; a click chooses it. The chosen template shows the chosen spacing, the others their default.
+fn tile(
+    ui: &mut Ui,
+    th: &Theme,
+    choice: &mut PaperLook,
+    style: &paper::Style,
+    size: [f32; 2],
+    width: f32,
+) {
     let on = choice.tpl == style.id;
-    let bg = render::Background {
-        tpl: style.id,
-        spacing: if on { choice.spacing_pt() as f32 } else { 0.0 },
-        size,
+    let look = PaperLook {
+        tpl: style.id.into(),
+        spacing: if on { choice.spacing } else { 0.0 },
         // Every tile shows the paper it would bring: with the blueprint chosen the others stay white (GitHub #5).
         paper: paper::paper_for_template(style.id, &choice.tpl, choice.paper),
+        line: choice.line,
     };
-    sheet(ui, th, &bg, style.label, on, tile_width(), 12.0)
+    let bg = render::Background::look(&look, size);
+    if sheet(ui, th, &bg, style.label, on, width, 12.0)
         .on_hover_text(crate::i18n::tx(style.label))
         .clicked()
+        && !on
+    {
+        *choice = look;
+    }
 }
 
 /// Sheet with a preview of background `bg` and the name below, `width` wide, aspect ratio like `bg.size`.
@@ -215,13 +317,13 @@ pub fn sheet(
 }
 
 /// Spacing of the chosen template with a slider and "Standard" (default).
-fn spacing_row(ui: &mut Ui, th: &Theme, choice: &mut Choice, size: [f32; 2]) {
+fn spacing_row(ui: &mut Ui, th: &Theme, choice: &mut PaperLook, size: [f32; 2]) {
     let Some(spacing) = paper::style(&choice.tpl).and_then(|s| s.spacing) else {
         return;
     };
     let mut value = paper::spacing_mm(
         &choice.tpl,
-        choice.spacing_pt(),
+        choice.spacing,
         f64::from(size[0]),
         f64::from(size[1]),
     )
@@ -242,14 +344,14 @@ fn spacing_row(ui: &mut Ui, th: &Theme, choice: &mut Choice, size: [f32; 2]) {
                 .color(th.ink),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if crate::material::chip(ui, th, choice.mm == 0.0, "Standard") {
-                    choice.mm = 0.0;
+                if crate::material::chip(ui, th, choice.spacing == 0.0, "Standard") {
+                    choice.spacing = 0.0;
                 }
             });
         },
     );
     if crate::material::slider(ui, th, &mut value, (spacing.min_mm, spacing.max_mm), 0.1) {
-        choice.mm = value;
+        choice.spacing = value * PT_PER_MM;
     }
 }
 
@@ -258,26 +360,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn choice_round_trips_a_page_and_converts_spacing() {
-        let page: kritzl_core::model::PageRef = serde_json::from_value(serde_json::json!({
-            "id": "p", "w": 595, "h": 842, "tpl": "CORNELL", "sp": 7.0 * PT_PER_MM, "paper": "#26272b"
-        }))
-        .unwrap();
-        let c = Choice::of(&page);
-        assert_eq!((c.tpl.as_str(), c.paper), ("CORNELL", Some(0x26272B)));
-        assert!((c.mm - 7.0).abs() < 1e-9);
-        assert!((c.spacing_pt() - 7.0 * PT_PER_MM).abs() < 1e-9);
-        let blank = Choice {
-            tpl: "BLANK".into(),
-            mm: 5.0,
-            paper: None,
+    fn an_unknown_template_starts_as_blank_paper() {
+        let page = |tpl: &str| -> kritzl_core::model::PageRef {
+            serde_json::from_value(serde_json::json!({
+                "id": "p", "w": 595, "h": 842, "tpl": tpl, "sp": 7.0 * PT_PER_MM, "paper": "#26272b"
+            }))
+            .unwrap()
         };
-        assert_eq!(blank.spacing_pt(), 0.0);
-        let unknown: kritzl_core::model::PageRef = serde_json::from_value(
-            serde_json::json!({"id": "p", "w": 595, "h": 842, "tpl": "ETWAS"}),
-        )
-        .unwrap();
-        assert_eq!(Choice::of(&unknown).tpl, "BLANK");
+        let look = look_of(&page("CORNELL"));
+        assert_eq!((look.tpl.as_str(), look.paper), ("CORNELL", Some(0x26272B)));
+        assert!((look.spacing - 7.0 * PT_PER_MM).abs() < 1e-9);
+        assert_eq!(look_of(&page("ETWAS")).tpl, "BLANK");
     }
 
     #[test]
@@ -285,12 +378,13 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let th = Theme::LIGHT;
-        let mut choice = Choice {
+        let mut choice = PaperLook {
             tpl: "LINED".into(),
-            mm: 6.0,
             paper: Some(0x26272B),
-        };
-        let frame = |choice: &mut Choice, events: Vec<egui::Event>| {
+            ..Default::default()
+        }
+        .with_mm(6.0);
+        let frame = |choice: &mut PaperLook, events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -301,7 +395,7 @@ mod tests {
             };
             let mut changed = false;
             let mut out = ctx.run_ui(input, |ui| {
-                changed = show(ui, &th, choice, [595.0, 842.0], 1800.0);
+                changed = show(ui, &th, choice, [595.0, 842.0], false, 1800.0);
             });
             out.textures_delta.clear();
             (changed, out.shapes.len())
@@ -328,7 +422,7 @@ mod tests {
         assert_ne!(choice.tpl, "LINED", "keine Kachel getroffen");
         assert!(paper::known(&choice.tpl));
         assert_eq!(
-            choice.mm, 0.0,
+            choice.spacing, 0.0,
             "neue Vorlage beginnt mit ihrem Standardabstand"
         );
         assert_eq!(choice.paper, Some(0x26272B), "Papierfarbe bleibt");
@@ -365,12 +459,12 @@ mod tests {
             ("papier-auswahl-dunkel", true, Some(0x26272B)),
         ] {
             shoot(name, 544.0, 1000.0, dark, &|ui, th| {
-                let mut choice = Choice {
+                let mut choice = PaperLook {
                     tpl: "CORNELL".into(),
-                    mm: 0.0,
                     paper,
+                    ..Default::default()
                 };
-                show(ui, th, &mut choice, [595.0, 842.0], 900.0);
+                show(ui, th, &mut choice, [595.0, 842.0], false, 900.0);
             });
         }
         // Pages at writing size (zoom 1.6 as on the laptop), one clip each at the top left.
@@ -401,12 +495,12 @@ mod tests {
                     let to_s = move |x: f32, y: f32| pos2(o.x + x * z, o.y + y * z);
                     let to_p = move |q: egui::Pos2| ((q.x - o.x) / z, (q.y - o.y) / z);
                     let page = egui::Rect::from_min_size(o, vec2(595.0 * z, 842.0 * z));
-                    let bg = render::Background {
-                        tpl,
-                        spacing: 0.0,
-                        size: [595.0, 842.0],
+                    let look = PaperLook {
+                        tpl: tpl.into(),
                         paper,
+                        ..Default::default()
                     };
+                    let bg = render::Background::look(&look, [595.0, 842.0]);
                     render::background(
                         &ui.painter().with_clip_rect(rect),
                         &bg,
@@ -485,6 +579,15 @@ mod tests {
                 Some("#111214"),
                 " · A5 Schwarz, 7 mm",
             ),
+            (
+                "LINED",
+                595.0,
+                842.0,
+                mm(5.0),
+                None,
+                " · 5 mm, blaue Linien",
+            ),
+            ("GRID", 595.0, 842.0, mm(7.0), None, " · 7 mm, grüne Linien"),
         ]);
         let mut page_refs = Vec::new();
         let mut contents = std::collections::BTreeMap::new();
@@ -496,6 +599,12 @@ mod tests {
             }
             if let Some(c) = color {
                 page["paper"] = (*c).into();
+            }
+            if let Some((_, color)) = [("blaue", "#7fa8e0"), ("grüne", "#8cc5a2")]
+                .iter()
+                .find(|(name, _)| extra.contains(name))
+            {
+                page["line"] = (*color).into();
             }
             page_refs.push(page);
             let dark = color.is_some_and(|c| {
@@ -563,12 +672,11 @@ mod tests {
                     let page = egui::Rect::from_min_size(o, vec2(595.0 * z, 842.0 * z));
                     let to_s = move |x: f32, y: f32| pos2(o.x + x * z, o.y + y * z);
                     let to_p = move |q: egui::Pos2| ((q.x - o.x) / z, (q.y - o.y) / z);
-                    let bg = render::Background {
-                        tpl,
-                        spacing: 0.0,
-                        size: [595.0, 842.0],
-                        paper: None,
+                    let look = PaperLook {
+                        tpl: tpl.into(),
+                        ..Default::default()
                     };
+                    let bg = render::Background::look(&look, [595.0, 842.0]);
                     let t = std::time::Instant::now();
                     render::background(ui.painter(), &bg, page, z, false, &to_s, &to_p);
                     took = t.elapsed().as_secs_f64() * 1000.0;

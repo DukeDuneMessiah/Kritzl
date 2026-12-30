@@ -391,6 +391,8 @@ pub struct Background<'a> {
     pub size: [f32; 2],
     /// Paper color 0xRRGGBB, `None` = white. Line colors adapt to it.
     pub paper: Option<u32>,
+    /// Own line color 0xRRGGBB, `None` = derived from the paper color.
+    pub line: Option<u32>,
 }
 
 impl<'a> Background<'a> {
@@ -401,17 +403,24 @@ impl<'a> Background<'a> {
             spacing: kritzl_core::page_template::spacing(page) as f32,
             size: [page.w as f32, page.h as f32],
             paper: kritzl_core::page_template::paper(page),
+            line: kritzl_core::paper_look::line_color(page),
         }
     }
 
-    /// Endless canvas: only the four older templates, without spacing.
-    pub fn endless(tpl: &'a str, paper: Option<u32>) -> Self {
+    /// A look on a sheet of `size` points (samples, new pages).
+    pub fn look(look: &'a kritzl_core::paper_look::PaperLook, size: [f32; 2]) -> Self {
         Background {
-            tpl,
-            spacing: 0.0,
-            size: [0.0, 0.0],
-            paper,
+            tpl: &look.tpl,
+            spacing: look.spacing as f32,
+            size,
+            paper: look.paper,
+            line: look.line,
         }
+    }
+
+    /// Endless canvas: only the four older templates.
+    pub fn endless(look: &'a kritzl_core::paper_look::PaperLook) -> Self {
+        Self::look(look, [0.0, 0.0])
     }
 }
 
@@ -481,7 +490,9 @@ fn background_with(
     let line = paper_line(
         0.6,
         zoom,
-        if kritzl_core::endless::dark_paper(bg.paper) {
+        if let Some(own) = bg.line {
+            paper_color(own)
+        } else if kritzl_core::endless::dark_paper(bg.paper) {
             Color32::from_white_alpha(44)
         } else {
             Color32::from_rgb(196, 208, 222)
@@ -534,7 +545,9 @@ fn background_with(
         }
         "DOTS" => {
             // Small, soft, light gray dots like in GoodNotes (user request, 2026-11-12, `paper::dot_radius`).
-            let color = paper_color(kritzl_core::paper::colors(bg.paper.unwrap_or(0xFF_FFFF)).line);
+            let color = paper_color(
+                kritzl_core::paper::colors_for(bg.tpl, bg.paper.unwrap_or(0xFF_FFFF), bg.line).line,
+            );
             let radius = kritzl_core::paper::dot_radius(f64::from(step)) as f32 * zoom;
             cached_dots(
                 painter,
@@ -684,7 +697,7 @@ const QUAD_DOT: [u32; 30] = [
 /// Key for finished dot meshes: everything that determines position and appearance (template, format, spacing, color,
 /// zoom, position of the page on screen, visible area, pixels per point). While writing the view stands still, so
 /// every frame reuses the finished mesh (measurement 2026-11-12: dot grid previously 1.8 ms per frame).
-type DotKey = (String, [u32; 13]);
+type DotKey = (String, [u32; 14]);
 
 thread_local! {
     static DOT_MESHES: std::cell::RefCell<Vec<(DotKey, std::sync::Arc<egui::Mesh>)>> =
@@ -715,6 +728,7 @@ fn cached_dots(
             visible.max.x.to_bits(),
             visible.max.y.to_bits(),
             bg.paper.unwrap_or(0xFF_FFFF),
+            bg.line.unwrap_or(u32::MAX),
             painter.ctx().pixels_per_point().to_bits(),
             u32::from(fade),
         ],
@@ -797,7 +811,7 @@ fn paper_style(
     if marks.is_empty() {
         return;
     }
-    let colors = paper::colors_for(bg.tpl, bg.paper.unwrap_or(0xFF_FFFF));
+    let colors = paper::colors_for(bg.tpl, bg.paper.unwrap_or(0xFF_FFFF), bg.line);
     let color = |role| paper_color(colors.of(role));
     let (vl, vt) = to_page(visible.min);
     let (vr, vb) = to_page(visible.max);

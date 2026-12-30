@@ -388,12 +388,10 @@ Dreieck	Triangle
 Raute	Diamond
 Stern	Star
 Mathe	Math
-Rahmen ziehen; das Zeichen füllt ihn aus.	Drag a frame; the symbol fills it.
 Auf dunklem Papier werden Linien und Punkte hell.	On dark paper, lines and dots become light.
 Vollansicht beenden (Esc)	Exit full view (Esc)
 Vollansicht: nur die Seite, die Stifte schweben oben	Full view: only the page, the pens float at the top
 Weitere Vorlagen, Papierfarbe und Abstand	More templates, paper color and spacing
-Weitere Vorlagen gibt es für Papierseiten. Endlosflächen haben Leer, Liniert, Kariert und Gepunktet.	More templates exist for paper pages. Infinite canvases have blank, lined, squared and dotted.
 {} · {} pt. Nochmal tippen öffnet die Eigenschaften, ziehen sortiert.	{} · {} pt. Tap again to open the properties, drag to reorder.
 Radierer · {}. Nochmal tippen öffnet Modus und Grösse.	Eraser · {}. Tap again to open mode and size.
 Dieses Set ist voll (16 Stifte).	This set is full (16 pens).
@@ -1145,8 +1143,6 @@ Dunkel schont die Augen am Abend, hell wirkt wie Papier. „Wie das System“ we
 Wie das System	Like the system
 Hell	Light
 Dunkel	Dark
-Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben. Vereinfacht: reduzierte Kopfzeile mit kompakter schwebender Werkzeugleiste. Abschnitte und Seiten lassen sich über die Schaltfläche in der Kopfzeile aus- und einblenden.	Ribbon view: a ribbon with Draw, Insert, Page and Study. Classic: floating bars like in the Android app, more room for the page. Top tool row: the classic view where pen, highlighter and eraser get a second row with pen types, three widths and the colors. Simplified: reduced header with a compact floating tool bar. Sections and pages can be shown and hidden with the header button.
-Ribbon-Ansicht	Ribbon view
 Gleiche Grösse	Same size
 Vorschau der Hefte	Notebook previews
 Gleiche Grösse: alle Karten gleich, hohe Seiten werden abgeschnitten. Dokumentformat: die ganze erste Seite in ihrem Format, Karten unterschiedlich hoch.	Same size: all cards equal, tall pages are cut off. Document format: the whole first page in its format, cards of different heights.
@@ -2278,7 +2274,6 @@ Winkelpfeil	Elbow arrow
 Sinus	Sine
 Freihandpfeil	Freehand arrow
 Mathe-Zeichen	Math signs
-Dicke, Strichart und Farbe	Thickness, stroke type and color
 Was der Lasso auswählt	What the lasso selects
 Fett	Bold
 Kursiv	Italic
@@ -2301,8 +2296,6 @@ Standard für neue Textfelder	Default for new text boxes
 Neue Textfelder	New text boxes
 Gilt für neue Textfelder; geschriebenen Text formatiert die Leiste am Textfeld.	Applies to new text boxes; written text is formatted with the bar at the text box.
 Leistenstil	Bar style
-Klassisch: die helle Zeile unter der Kopfzeile. Modern: eine durchscheinende, runde Leiste mit Kacheln, wie die Favoritenspalte. Gilt auch für Abdecken und Lernmodus.	Classic: the light row below the header. Modern: a translucent, round bar with tiles, like the favorites column. Also applies to the tape and study bars.
-Modern	Modern
 Dünn	Thin
 Dick	Thick
 Klein	Small
@@ -2666,16 +2659,12 @@ Nach oben kopiert, nach unten fügt ein. Lenovo nutzt das oft für Screenshots.	
 Stifte, Marker, Textfelder, Abdeckband, Ordner und Kommentare bekommen je eine eigene Palette. Aus: Marker, Textfelder und Abdeckband nehmen die Palette der Stifte, Ordner und Kommentare behalten ihre Farben.	Pens, marker, text boxes, tape, folders and comments each get a palette of their own. Off: marker, text boxes and tape use the pens' palette, folders and comments keep their colors.
 Farben beim Schreiben von Text und in der Leiste eines Textfelds.	Colors when writing text and in the bar of a text box.
 Farben des Klebebands, mit dem du im Lernmodus abdeckst.	Colors of the tape you cover things with in study mode.
-Notizbuch-Navigation	Notebook navigation
-Wähle zwischen Heft-Tabs oben und einer Seitenleiste mit Abschnittsgruppen und Seiten.	Choose top notebook tabs or a sidebar with section groups and pages.
 Navigation anzeigen	Show navigation
 Navigation ausblenden	Hide navigation
 Seitentitel ändern	Rename page
 Der OneNote-Abschnitt enthält keine Seiten.	The OneNote section contains no pages.
 Die Vorlage ist keine Endlosfläche.	The template is not an infinite canvas.
 Abschnitte	Sections
-Heft-Tabs	Notebook tabs
-Abschnitte und Seiten	Sections and pages
 Werkzeuge im Zeichnen-Ribbon	Draw ribbon tools
 Wähle die Werkzeuge für die Leiste. Die übrigen findest du unter «Weitere Befehle» (⋯).	Choose the tools for the toolbar. Find the others under More commands (⋯).
 Standardbelegung wiederherstellen	Restore default tools
@@ -3021,31 +3010,14 @@ Ein ZIP aller Hefte im Ordner unten (die letzten drei bleiben). Das ist viel Dat
 Ordner für die Sicherung	Folder for the backup
 Vom obersten Ordner der Cloud aus, z. B. Backups/Kritzel. Leer: Kritzel/_backup. Andere Dateien in diesem Ordner fasst Kritzl nicht an.	From the top folder of your cloud, e.g. Backups/Kritzel. Empty: Kritzel/_backup. Kritzl leaves other files in this folder alone.
 Der Ordner darf kein „.“ oder „..“ enthalten.	The folder must not contain “.” or “..”.
-Dein Arbeitsplatz	Your workspace
-Willkommen bei Kritzl	Welcome to Kritzl
-Wähle einen vertrauten Einstieg. Alle Optionen kannst du später einzeln ändern.	Choose a familiar starting point. You can change every option individually later.
-Ribbon mit Abschnitten	Ribbon with sections
-Ribbon mit Zeichnen, Einfügen, Seite und Lernen. Abschnitte und Seiten links, neue Notizflächen wachsen nach rechts und unten.	Ribbon with Draw, Insert, Page and Study. Sections and pages on the left; new note canvases grow to the right and down.
-Werkzeugleiste mit Stift, Textmarker, Radierer, Dicken und Farben. Papierseiten mit Seitenübersicht und Auswahlleiste am Objekt.	Toolbar with pen, highlighter, eraser, widths and colors. Paper pages with thumbnails and an object selection bar.
-Einrichtung abschließen	Finish setup
-Passe den Vorschlag an. Die vollständigen Einstellungen bleiben jederzeit verfügbar.	Adjust the suggested settings. All preferences remain available at any time.
 Neue Notizbücher	New notebooks
-Notizfläche	Note canvas
-Frei in alle Richtungen	Free in every direction
 Seitenansicht	Page view
-Navigation und Werkzeuge	Navigation and tools
-Abschnitte und Seiten anzeigen	Show sections and pages
-Seitenübersicht anzeigen	Show page thumbnails
 Gespeicherte Stifte anzeigen	Show saved pens
 Nur mit dem Stift zeichnen	Draw with the pen only
 Finger verschieben die Seite. Ausgeschaltet zeichnest du auch mit Maus oder Finger.	Fingers move the page. Turn this off to draw with a mouse or finger as well.
-Stift, Textmarker, Radierer, Lasso, Text, Formen und PDF-Werkzeuge stehen in beiden Ansichten bereit.	Pen, highlighter, eraser, lasso, text, shapes and PDF tools are available in both views.
 Schnelleinrichtung	Quick setup
-Arbeitsweise wählen	Choose your workflow
-Ribbon oder Werkzeugzeile oben wählen und anschließend anpassen.	Choose Ribbon or Top tool row, then customize it.
 Einrichtung öffnen	Open setup
 + Neu	+ New
-Große Werkzeugkacheln	Large tool tiles
 Präzisionsradierer	Precision eraser
 Standardradierer	Standard eraser
 Strichradierer	Stroke eraser
@@ -3839,8 +3811,6 @@ Screenshots	Screenshots
 Vereinfachte Oberfläche	Simplified interface
 Notizbücher	Notebooks
 Notizbuch wechseln	Switch notebook
-Vereinfacht	Simplified
-Stifte in der vereinfachten Leiste	Pens in the simplified bar
 Wie viele Stifte neben dem Radierer fest in der kompakten Werkzeugleiste stehen. Die übrigen bleiben über das Pfeilchen erreichbar.	How many pens stay permanently in the compact tool bar beside the eraser. The rest stay reachable through the small chevron.
 Grafik	Graphics
 VORLAGEN UND NAVIGATION	TEMPLATES AND NAVIGATION
@@ -3899,10 +3869,65 @@ Stift-Knopf am Rand	Pen button at the edge
 Knopf neben dem Blatt	Button beside the sheet
 Ein Tipp holt den Stift zurück, egal welches Werkzeug gerade aktiv ist. Mit dem Stift in der Hand öffnet er die Lieblingsstifte, Radierer, Lasso und Rückgängig, ohne dass die Hand über den Bildschirm greifen muss.	One tap brings the pen back, whatever tool is active. With the pen in hand it opens the favorite pens, eraser, lasso and undo, so the hand does not have to reach across the screen.
 Stifte und Werkzeuge	Pens and tools
-Formen und Radierer	Shapes and eraser
-Optionen zeigen als	Show options as
 Zeile	Row
 Fenster	Window
-Zeile: Unter der Leiste stehen alle Formen oder die Radierer-Grössen, solange das Werkzeug aktiv ist. Fenster: Ein Fenster öffnet sich am Knopf und schliesst sich nach der Wahl.	Row: all shapes or the eraser sizes stay below the bar as long as the tool is active. Window: a window opens at the button and closes after you choose.
 Aussehen, Dicke, Strichart und Farbe	Look, thickness, stroke type and color
 Nochmal tippen bringt den Stift zurück.	Tap again to get the pen back.
+Leitungen bleiben im Schaltplan-Modus glatt.	Wires stay clean in circuit mode.
+Flach: schlichte helle Leisten. Kacheln: durchscheinende runde Leisten mit grösseren Knöpfen. Gilt in jeder Anordnung für die Werkzeugzeile, Abdecken und Lernmodus.	Flat: plain light bars. Tiles: translucent round bars with larger buttons. Applies in every layout to the tool row, covering and study mode.
+Schritt für Schritt: Anordnung, Hefte wechseln, Werkzeug-Optionen, neue Hefte und Aussehen.	Step by step: layout, switching notebooks, tool options, new notebooks and look.
+Stifte in der schwebenden Leiste	Pens in the floating bar
+Wo sind die Werkzeuge?	Where are the tools?
+Wo stehen Zeichnen, Einfügen, Seite und Lernen?	Where are Draw, Insert, Page and Study?
+Wie soll Kritzl aussehen?	What should Kritzl look like?
+Womit zeichnest du?	What do you draw with?
+Alles lässt sich später in den Einstellungen ändern.	Everything can be changed later in the settings.
+In der Mitte	In the middle
+Schwebend	Floating
+Ribbon	Ribbon
+Stift und Finger	Pen and finger
+Kacheln	Tiles
+Kritzl einrichten	Set up Kritzl
+Ableitungen	Derivatives
+Alle Werkzeuge in einer Zeile, deine Lieblingsstifte stehen am Rand der Seite.	All tools in one row, your favorite pens stand at the edge of the page.
+Automatisch, passend zum Papier	Automatic, to match the paper
+Biologie	Biology
+Chemie	Chemistry
+Das Fenster öffnet sich am Knopf und schliesst sich, sobald du gewählt hast.	The window opens at the button and closes as soon as you have chosen.
+Du wählst ein Werkzeug: Wo erscheinen seine Optionen?	You pick a tool: where do its options appear?
+Dunkelgrau	Dark gray
+Einleitung	Introduction
+Endlos in alle Richtungen	Endless in all directions
+Endlos nach rechts und unten	Endless to the right and down
+Feste Leiste über der Seite. Alle Stifte sind immer sichtbar.	Fixed bar above the page. All pens are always visible.
+Formen, Grössen und Farben stehen über der Seite, solange das Werkzeug gewählt ist.	Shapes, sizes and colors stay above the page while the tool is chosen.
+Hellblau	Light blue
+Hinter den Heften.	After the notebooks.
+Hintergrund des Endlosblatts	Background of the endless page
+In einem Fenster	In a window
+In einer Zeile	In a row
+Jedes Heft im Ordner hat oben einen Tab, auch wenn du es noch nie geöffnet hast.	Every notebook in the folder has a tab at the top, even if you have never opened it.
+Keine Tabs. Ein Klick auf den Namen zeigt die anderen Hefte im Ordner.	No tabs. A click on the name shows the other notebooks in the folder.
+Kleine Leiste mit dem Nötigsten, sie schwebt über der Seite. Früher «Vereinfacht».	Small bar with the essentials, floating over the page. Formerly “Simplified”.
+Linienfarbe	Line color
+Linierung, Abstand und Farben gelten für Seiten und Endlosblätter.	Ruling, spacing and colors apply to pages and endless pages.
+Links stehen die Hefte im Ordner und daneben die Seiten des offenen Hefts.	On the left are the notebooks in the folder, next to them the pages of the open notebook.
+Neue Hefte	New notebooks
+Nur der Name	Only the name
+Orange	Orange
+Papier neuer Hefte	Paper of new notebooks
+Physik	Physics
+Prüfung	Exam
+Seiten zum Blättern	Pages to flip through
+Seiten zum Scrollen	Pages to scroll
+Tabs: alle Hefte im Ordner	Tabs: all notebooks in the folder
+Tabs: nur offene Hefte	Tabs: only open notebooks
+Ungültige Linienfarbe.	Invalid line color.
+Vor den Heften.	Before the notebooks.
+Welches Papier haben neue Hefte?	What paper do new notebooks have?
+Wie im Browser: Ein Tab erscheint, wenn du ein Heft öffnest, und geht mit × wieder zu.	Like in a browser: a tab appears when you open a notebook and closes with ×.
+Wie sind neue Hefte aufgeteilt?	How are new notebooks laid out?
+Wie wechselst du zu einem anderen Heft?	How do you switch to another notebook?
+auf Papier	on paper
+Über der Mitte der Seite.	Above the middle of the page.
+Übungen	Exercises

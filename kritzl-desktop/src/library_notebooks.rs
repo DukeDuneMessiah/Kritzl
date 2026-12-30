@@ -1006,7 +1006,7 @@ impl App {
 pub(super) struct NewNotebookDialog {
     name: String,
     /// Template, spacing and paper color (picker after GoodNotes, `paper_picker`).
-    paper: crate::paper_picker::Choice,
+    paper: kritzl_core::paper_look::PaperLook,
     format: usize,
 }
 
@@ -1016,11 +1016,7 @@ impl App {
     pub(super) fn open_new_notebook_dialog(&mut self) {
         let mut dialog = NewNotebookDialog {
             name: String::new(),
-            paper: crate::paper_picker::Choice {
-                tpl: "LINED".into(),
-                mm: 0.0,
-                paper: None,
-            },
+            paper: self.cfg.settings.paper_of_new(false),
             format: 0,
         };
         // Preselected like the notebook "Neues Heft" creates at once (the tablet always asks here first).
@@ -1030,7 +1026,7 @@ impl App {
                 .iter()
                 .position(|(_, w, h)| (w - page.w).abs() < 1.0 && (h - page.h).abs() < 1.0)
                 .unwrap_or(0);
-            dialog.paper = crate::paper_picker::Choice::of(&page);
+            dialog.paper = crate::paper_picker::look_of(&page);
         }
         self.new_notebook_dialog = Some(dialog);
     }
@@ -1056,7 +1052,8 @@ impl App {
                     th,
                     &mut dialog.paper,
                     [fw as f32, fh as f32],
-                    (screen - 480.0).clamp(180.0, 420.0),
+                    false,
+                    (screen - 550.0).clamp(150.0, 420.0),
                 );
                 ui.add_space(8.0);
                 ui.label(
@@ -1103,19 +1100,14 @@ impl App {
                     folder: &folder,
                     template: &dialog.paper.tpl,
                     page_count: 1,
-                    spacing: dialog.paper.spacing_pt(),
+                    spacing: 0.0,
                     width,
                     height,
                 },
                 &id,
                 now_ms(),
             )?;
-            kritzl_core::page_template::set_range_paper(
-                &mut file.meta,
-                0,
-                usize::MAX,
-                dialog.paper.paper,
-            )?;
+            kritzl_core::paper_look::set_range(&mut file.meta, 0, usize::MAX, &dialog.paper)?;
             self.store_new_notebook(&file)
         })();
         match result {
@@ -1471,11 +1463,11 @@ mod tests {
             .push(text("t1", "Vereinfachte Oberfläche", 70.0, 25.0));
         for (i, (line, y)) in [
             ("Optional: nur die wichtigsten Werkzeuge, mehr Platz für die Seite.", 118.0),
-            ("Einschalten: Einstellungen › Darstellung › Anordnung › Vereinfacht", 170.0),
-            ("Ribbon-Ansicht: oben bleiben Zurück, Fach, Notizbuch und die Bereiche Zeichnen, Einfügen, Seite, Lernen.", 202.0),
+            ("Einschalten: Einstellungen › Darstellung › Anordnung › Schwebend", 170.0),
+            ("Oben stehen je nach Wahl Tabs oder der Name des Hefts und die Bereiche Zeichnen, Einfügen, Seite, Lernen.", 202.0),
             ("Die wichtigsten Werkzeuge schweben kompakt über dem oberen Rand der Seite; weitere liegen hinter dem «⋯» am Ende der Leiste.", 250.0),
-            ("Der Fach-Button links bleibt wie gewohnt; der Notizbuchname steht ohne Schrägstrich daneben.", 298.0),
-            ("Eigene Einstellung: „Stifte in der vereinfachten Leiste“. Die Abschnitte-und-Seiten-Liste öffnet und schliesst der Knopf in der Kopfzeile.", 346.0),
+            ("Tabs, Seitenleiste und der Platz der Bereiche sind eigene Fragen in derselben Anordnung.", 298.0),
+            ("Eigene Einstellung: „Stifte in der vereinfachten Leiste“. Eine Seitenleiste öffnet und schliesst der Knopf in der Kopfzeile.", 346.0),
             ("Ausschalten geht jederzeit über die Anordnung in den Einstellungen.", 394.0),
         ]
         .into_iter()
@@ -2015,6 +2007,21 @@ mod tests {
         let dialog = app.new_notebook_dialog.as_ref().unwrap();
         assert_eq!(dialog.paper.tpl, "GRID");
         assert_eq!(FORMATS[dialog.format].1, 420.0);
+        // A paper of one's own: 5 mm lines in blue, on pages and on the endless canvas.
+        app.cfg.settings.new_notes_like_last = false;
+        let look = kritzl_core::paper_look::PaperLook {
+            line: Some(0x7FA8E0),
+            ..Default::default()
+        }
+        .with_mm(5.0);
+        app.cfg.settings.new_paper = Some(look.clone());
+        let page = newest(&mut app);
+        assert_eq!(kritzl_core::paper_look::PaperLook::of(&page), look);
+        app.new_note(false, Some(true));
+        app.poll_opening_wait();
+        let ed = app.editor.as_mut().unwrap();
+        assert!(ed.is_endless_page());
+        assert_eq!(ed.paper_look(), look);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -47,7 +47,7 @@ impl Editor {
         };
         self.tool_bar = s.tool_bar.clone();
         self.tool_bar.sanitize();
-        self.goodnotes = s.goodnotes_style && !s.one_note_layout;
+        self.goodnotes = s.classic_tool_row();
         if self.goodnotes {
             self.apply_tool_bar();
             self.sync_eraser_from_bar();

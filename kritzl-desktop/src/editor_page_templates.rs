@@ -175,6 +175,7 @@ impl Editor {
         } else {
             kritzl_core::page_template::paper(&current)
         };
+        let line = kritzl_core::paper_look::line_color(&current).filter(|_| !pdf);
         let mut choice = None;
         let mut chooser = false;
         let area = egui::Area::new(egui::Id::unique(("page_add_menu", &self.file.meta.id)))
@@ -207,6 +208,7 @@ impl Editor {
                                     spacing: 0.0,
                                     size,
                                     paper,
+                                    line,
                                 };
                                 let label = if template == "BLANK" {
                                     "Leer"

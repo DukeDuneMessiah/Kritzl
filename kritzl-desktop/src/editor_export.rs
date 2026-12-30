@@ -2,6 +2,7 @@
 //! elements), collected on a separate layer and taken out again before the screen.
 
 use super::*;
+use kritzl_core::paper_look::PaperLook;
 use kritzl_core::pdf_export::Slice;
 
 impl Editor {
@@ -57,20 +58,14 @@ impl Editor {
         };
         let mut ready = true;
         let endless = page.endless == Some(true);
-        let (paper, tpl) = if endless {
-            let config = self
-                .file
-                .endless_data()
-                .ok()
-                .and_then(|data| data.stored_config(&page.id));
-            (
-                config.as_ref().and_then(|c| c.paper),
-                config.map_or_else(|| page.tpl.clone(), |c| c.bg),
-            )
-        } else {
-            (kritzl_core::page_template::paper(&page), page.tpl.clone())
-        };
-        painter.rect_filled(clip, CornerRadius::ZERO, paint::paper_fill(paper));
+        let look = endless
+            .then(|| self.file.endless_data().ok()?.stored_config(&page.id))
+            .flatten()
+            .map_or_else(
+                || PaperLook::of(&page),
+                |config| PaperLook::of_canvas(&config),
+            );
+        painter.rect_filled(clip, CornerRadius::ZERO, paint::paper_fill(look.paper));
         let page_rect = if endless {
             clip
         } else {
@@ -84,7 +79,7 @@ impl Editor {
             }
         }
         let bg = if endless {
-            render::Background::endless(&tpl, paper)
+            render::Background::endless(&look)
         } else {
             render::Background::of(&page)
         };

@@ -498,6 +498,7 @@ pub fn import(input: ImportInput<'_>, context: ImportContext) -> Result<Imported
         template: if grid { "GRID" } else { "BLANK" }.into(),
         spacing: 0.0,
         color: background,
+        line: None,
     });
     for element in scene["elements"].as_array().into_iter().flatten() {
         if let Some(e) = element.as_object() {

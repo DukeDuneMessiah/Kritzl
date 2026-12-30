@@ -43,6 +43,8 @@ pub struct Paper {
     pub spacing: f64,
     /// Paper color 0xRRGGBB, `None` for white.
     pub color: Option<u32>,
+    /// Own line color 0xRRGGBB, `None` follows the paper color.
+    pub line: Option<u32>,
 }
 
 impl Paper {
@@ -51,6 +53,7 @@ impl Paper {
             template: "BLANK".into(),
             spacing: 0.0,
             color: None,
+            line: None,
         }
     }
 }
@@ -202,6 +205,8 @@ impl NotebookBuilder {
             crate::endless::Config {
                 bg,
                 paper: paper.color.filter(|&c| c < 0xFF_FFFF),
+                spacing: paper.spacing,
+                line: paper.line,
                 ..Default::default()
             },
         ));

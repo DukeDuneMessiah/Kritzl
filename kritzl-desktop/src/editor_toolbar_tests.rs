@@ -525,7 +525,27 @@ fn the_shape_menu_stays_open_while_the_mouse_moves_into_it() {
 
 /// One pass with a press and release of the mouse at `at`.
 fn click(ed: &mut Editor, ctx: &egui::Context, icons: &mut Icons, at: Pos2) {
-    let mut pass = |events: Vec<egui::Event>| {
+    press(ed, ctx, icons, at, false);
+}
+
+/// A press and release at `at`. With `pen` the samples also arrive on the fast path to the sheet, as from a tablet;
+/// the system additionally reports them as pointer events.
+fn press(ed: &mut Editor, ctx: &egui::Context, icons: &mut Icons, at: Pos2, pen: bool) {
+    let mut time_ms = 0.0;
+    let mut pass = |events: Vec<egui::Event>, phase: Option<Phase>| {
+        time_ms += 16.0;
+        let samples: Vec<Sample> = phase
+            .filter(|_| pen)
+            .map(|phase| Sample {
+                time_ms: Some(time_ms),
+                captured_at: None,
+                src: Source::Stift,
+                phase,
+                pos: at,
+                pressure: 0.5,
+            })
+            .into_iter()
+            .collect();
         let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
@@ -538,8 +558,8 @@ fn click(ed: &mut Editor, ctx: &egui::Context, icons: &mut Icons, at: Pos2) {
                     &Theme::LIGHT,
                     icons,
                     &PenFrame {
-                        samples: vec![],
-                        near: false,
+                        samples: samples.clone(),
+                        near: pen,
                     },
                     false,
                 );
@@ -547,16 +567,19 @@ fn click(ed: &mut Editor, ctx: &egui::Context, icons: &mut Icons, at: Pos2) {
         );
         output.textures_delta.clear();
     };
-    pass(vec![egui::Event::PointerMoved(at)]);
+    pass(vec![egui::Event::PointerMoved(at)], None);
     for pressed in [true, false] {
-        pass(vec![egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        }]);
+        pass(
+            vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            }],
+            Some(if pressed { Phase::Down } else { Phase::Up }),
+        );
     }
-    pass(vec![]);
+    pass(vec![], None);
 }
 
 /// User wish 2026-12-30: shapes and eraser show their options in a row in every layout; the setting switches to windows.
@@ -569,6 +592,10 @@ fn shapes_and_eraser_have_their_row_in_every_layout_unless_switched_to_windows()
         (false, false, true),
     ] {
         for row in [true, false] {
+            // The classic layout with the row is "Werkzeugzeile oben".
+            if goodnotes && !row {
+                continue;
+            }
             let ctx = context();
             let mut icons = Icons::default();
             let mut ed = editor_pages(1, Tool::Pen("FOUNTAIN"));
@@ -587,6 +614,40 @@ fn shapes_and_eraser_have_their_row_in_every_layout_unless_switched_to_windows()
             ed.select_tool(Tool::Pen("FOUNTAIN"));
             click(&mut ed, &ctx, &mut icons, away);
             assert_eq!(ed.tool_row_open(), goodnotes, "pens keep their place");
+        }
+    }
+}
+
+/// User report 2026-12-30 (video): with "Automatisch zurück" on, a click on the eraser's settings button put the
+/// eraser away instead of opening them. Pressing a button is no eraser stroke, in no layout and not with the pen.
+#[test]
+fn the_eraser_settings_open_with_automatic_return_in_every_layout() {
+    for (ribbon, simplified, goodnotes) in [
+        (true, false, false),
+        (true, true, false),
+        (false, false, false),
+        (false, false, true),
+    ] {
+        for modern in [false, true] {
+            let ctx = context();
+            let mut icons = Icons::default();
+            let mut ed = editor_pages(1, Tool::Pen("FOUNTAIN"));
+            (ed.one_note_layout, ed.simplified_ui, ed.goodnotes) = (ribbon, simplified, goodnotes);
+            ed.row_modern = modern;
+            ed.eraser_auto_deselect = true;
+            // Once only: choosing the eraser twice would forget the pen to return to.
+            ed.select_tool(Tool::Eraser);
+            click(&mut ed, &ctx, &mut icons, pos2(-10.0, -10.0));
+            assert!(ed.previous_tool == Tool::Pen("FOUNTAIN"));
+            let button = ctx
+                .read_response(egui::Id::unique("row_eraser_advanced"))
+                .expect("the settings button is shown")
+                .rect
+                .center();
+            press(&mut ed, &ctx, &mut icons, button, true);
+            let what = format!("{ribbon} {simplified} {goodnotes} {modern}");
+            assert!(ed.tool == Tool::Eraser, "eraser put away: {what}");
+            assert!(ed.row_menu_open(), "settings closed: {what}");
         }
     }
 }

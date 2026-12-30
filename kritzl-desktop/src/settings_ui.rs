@@ -1395,7 +1395,7 @@ fn canvas_settings(
     const MODE_HELP: &str = "Oben links fest: oben und links begrenzt, rechts und unten offen.";
     let mut chosen_mode = None;
     let mut convert = None;
-    card(ui, "Endlosblatt", th, result, |c| {
+    card(ui, "Neue Hefte", th, result, |c| {
         c.switch(
             &mut s.new_notes_endless,
             "Neue Hefte als Endlosheft anlegen",
@@ -1406,6 +1406,15 @@ fn canvas_settings(
             "Papier des letzten Hefts übernehmen",
             Some("Neue Hefte haben Format, Vorlage und Papierfarbe des zuletzt benutzten Hefts im selben Ordner."),
         );
+        if !s.new_notes_like_last || s.new_notes_endless {
+            c.stacked(
+                "Papier neuer Hefte",
+                Some("Linierung, Abstand und Farben gelten für Seiten und Endlosblätter."),
+                |ui| crate::setup::new_paper(ui, th, s),
+            );
+        }
+    });
+    card(ui, "Endlosblatt", th, result, |c| {
         c.stacked("Standard für Endlosflächen", Some(MODE_HELP), |ui| {
             use crate::settings_preview::{Mock, tiles};
             tiles(
@@ -1716,8 +1725,8 @@ fn render_section(
             let mut open_setup = false;
             card(ui, "Schnelleinrichtung", th, result, |c| {
                 c.row(
-                    "Arbeitsweise wählen",
-                    Some("Ribbon oder Werkzeugzeile oben wählen und anschließend anpassen."),
+                    "Kritzl einrichten",
+                    Some("Schritt für Schritt: Anordnung, Hefte wechseln, Werkzeug-Optionen, neue Hefte und Aussehen."),
                     |ui| {
                         open_setup = widgets::chip(ui, th, false, "Einrichtung öffnen").clicked();
                     },
@@ -1798,132 +1807,23 @@ fn render_section(
                         }
                     },
                 );
+                // One look for all bars in every layout; it used to be offered only with the top tool row although the
+                // others followed it, too (user report 2026-12-30).
                 c.stacked(
-                    "Anordnung",
-                    Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben. Vereinfacht: reduzierte Kopfzeile mit kompakter schwebender Werkzeugleiste. Abschnitte und Seiten lassen sich über die Schaltfläche in der Kopfzeile aus- und einblenden."),
+                    "Leistenstil",
+                    Some("Flach: schlichte helle Leisten. Kacheln: durchscheinende runde Leisten mit grösseren Knöpfen. Gilt in jeder Anordnung für die Werkzeugzeile, Abdecken und Lernmodus."),
                     |ui| {
-                        // The tiles select among the existing views and the simplified layout (`simplifiedUi`,
-                        // based on the Ribbon view with its own settings); it reuses the shared header/ribbon/editor
-                        // code, no additional editor or parallel UI is added.
-                        let mut view = if s.simplified_ui && s.one_note_layout {
-                            3
-                        } else if s.one_note_layout {
-                            0
-                        } else if s.goodnotes_style {
-                            2
-                        } else {
-                            1
-                        };
-                        if tiles(
+                        tiles(
                             ui,
                             th,
-                            &mut view,
+                            &mut s.tool_row_modern,
                             &[
-                                (0, "Ribbon-Ansicht", Mock::OneNote),
-                                (1, "Klassisch", Mock::Classic),
-                                (2, "Werkzeugzeile oben", Mock::RowClassic),
-                                (3, "Vereinfacht", Mock::Simplified),
+                                (false, "Flach", Mock::Bars(false)),
+                                (true, "Kacheln", Mock::Bars(true)),
                             ],
-                        ) {
-                            s.simplified_ui = view == 3;
-                            s.one_note_layout = view == 0 || view == 3;
-                            if view == 1 || view == 2 {
-                                s.goodnotes_style = view == 2;
-                            }
-                        }
+                        );
                     },
                 );
-                // Own settings of the simplified layout (based on the Ribbon view).
-                if s.simplified_ui && s.one_note_layout {
-                    c.choice(
-                        &mut s.simplified_pen_count,
-                        &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")],
-                        "Stifte in der vereinfachten Leiste",
-                        Some("Wie viele Stifte neben dem Radierer fest in der kompakten Werkzeugleiste stehen. Die übrigen bleiben über das Pfeilchen erreichbar."),
-                    );
-                }
-                // The simplified layout has no notebook tabs; it always uses sections and pages (toggled in its
-                // header), so the choice between tabs and side navigation only fits the full Ribbon view.
-                if s.one_note_layout && !s.simplified_ui {
-                    c.stacked(
-                        "Notizbuch-Navigation",
-                        Some("Wähle zwischen Heft-Tabs oben und einer Seitenleiste mit Abschnittsgruppen und Seiten."),
-                        |ui| {
-                            crate::settings_preview::tiles_wide(
-                                ui,
-                                th,
-                                &mut s.show_notebook_navigation,
-                                &[
-                                    (false, "Heft-Tabs", Mock::OneNote),
-                                    (true, "Abschnitte und Seiten", Mock::NotebookNavigation),
-                                ],
-                                126.0,
-                            );
-                        },
-                    );
-                }
-                // Goodnotes style (classic view, user request 2026-11-30) and right below it the selection bar it decides
-                // about: the tool row takes the top, so the selection bar then always sits at the selection.
-                if !s.one_note_layout {
-                    use kritzl_core::toolbar::FavSide;
-                    c.choice(
-                        &mut s.favorites_side,
-                        &[
-                            (FavSide::Left, "Links"),
-                            (FavSide::Right, "Rechts"),
-                            (FavSide::Bottom, "Unten"),
-                        ],
-                        "Lieblingsstifte",
-                        Some("Wo die Leiste mit den gespeicherten Stiften sitzt (klassische Ansicht). Rechts oder unten ist praktisch, wenn die Hand die Stifte links verdeckt."),
-                    );
-                }
-                if !s.one_note_layout {
-                    c.preview(crate::settings_preview::Anim::Goodnotes(s.goodnotes_style));
-                }
-                // In the Goodnotes style the tool row is at the top and the selection bar always at the selection, so
-                // the choice is not shown there (user wish 2026-12-01).
-                if s.one_note_layout || !s.goodnotes_style {
-                    c.switch(
-                        &mut s.selection_bar_top,
-                        "Auswahlleiste oben in der Mitte",
-                        Some("Wie bei Android. Aus: die Leiste erscheint direkt über dem ausgewählten Element."),
-                    );
-                    c.preview(crate::settings_preview::Anim::SelectionBar(
-                        s.selection_bar_top,
-                    ));
-                }
-                // Look of the tool row (only in Goodnotes style).
-                if s.goodnotes_style && !s.one_note_layout {
-                    c.stacked(
-                        "Leistenstil",
-                        Some("Klassisch: die helle Zeile unter der Kopfzeile. Modern: eine durchscheinende, runde Leiste mit Kacheln, wie die Favoritenspalte. Gilt auch für Abdecken und Lernmodus."),
-                        |ui| {
-                            crate::settings_preview::tiles(
-                                ui,
-                                th,
-                                &mut s.tool_row_modern,
-                                &[
-                                    (false, "Klassisch", crate::settings_preview::Mock::RowClassic),
-                                    (true, "Modern", crate::settings_preview::Mock::RowModern),
-                                ],
-                            );
-                        },
-                    );
-                }
-                if s.one_note_layout && !s.simplified_ui {
-                    c.stacked(
-                        "Werkzeuge im Zeichnen-Ribbon",
-                        Some("Wähle die Werkzeuge für die Leiste. Die übrigen findest du unter «Weitere Befehle» (⋯)."),
-                        |ui| crate::editor::draw_toolbar_settings(ui, th, icons, &mut s.ribbon_draw_tools),
-                    );
-                    c.switch(
-                        &mut s.show_icon_labels,
-                        "Beschriftungen unter Symbolen",
-                        Some(
-                            "Zeigt kurze Namen unter den Werkzeug-Symbolen in der Ribbon-Leiste (hilfreich zum Kennenlernen).",
-                        ),
-                    );
-                }
                 // Android and the browser have no window frame.
                 if cfg!(any(windows, target_os = "linux")) {
                     let system_bar = if cfg!(windows) {
@@ -1948,6 +1848,82 @@ fn render_section(
                         },
                     );
                 }
+            });
+            card(ui, "Anordnung", th, result, |c| {
+                use kritzl_core::settings::Layout;
+                // The same questions as in the first-run guide (`setup`).
+                c.stacked("Wo sind die Werkzeuge?", None, |ui| {
+                    crate::setup::layout_answers(ui, th, s);
+                });
+                c.stacked(
+                    "Du wählst ein Werkzeug: Wo erscheinen seine Optionen?",
+                    None,
+                    |ui| {
+                        crate::setup::options_answers(ui, th, s);
+                    },
+                );
+                c.stacked("Wie wechselst du zu einem anderen Heft?", None, |ui| {
+                    crate::setup::switching_answers(ui, th, s);
+                });
+                if s.layout() != Layout::Classic {
+                    c.stacked(
+                        "Wo stehen Zeichnen, Einfügen, Seite und Lernen?",
+                        None,
+                        |ui| {
+                            crate::setup::sections_answers(ui, th, s);
+                        },
+                    );
+                }
+                if s.layout() == Layout::Simplified {
+                    c.choice(
+                        &mut s.simplified_pen_count,
+                        &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")],
+                        "Stifte in der schwebenden Leiste",
+                        Some("Wie viele Stifte neben dem Radierer fest in der kompakten Werkzeugleiste stehen. Die übrigen bleiben über das Pfeilchen erreichbar."),
+                    );
+                }
+                if s.layout() == Layout::Classic {
+                    use kritzl_core::toolbar::FavSide;
+                    c.choice(
+                        &mut s.favorites_side,
+                        &[
+                            (FavSide::Left, "Links"),
+                            (FavSide::Right, "Rechts"),
+                            (FavSide::Bottom, "Unten"),
+                        ],
+                        "Lieblingsstifte",
+                        Some("Wo die Leiste mit den gespeicherten Stiften sitzt (klassische Ansicht). Rechts oder unten ist praktisch, wenn die Hand die Stifte links verdeckt."),
+                    );
+                    c.preview(crate::settings_preview::Anim::Goodnotes(s.tool_row()));
+                }
+                // With the row of the classic view the selection bar always sits at the selection, so the choice is
+                // not shown there (user wish 2026-12-01).
+                if !s.classic_tool_row() {
+                    c.switch(
+                        &mut s.selection_bar_top,
+                        "Auswahlleiste oben in der Mitte",
+                        Some("Wie bei Android. Aus: die Leiste erscheint direkt über dem ausgewählten Element."),
+                    );
+                    c.preview(crate::settings_preview::Anim::SelectionBar(
+                        s.selection_bar_top,
+                    ));
+                }
+                if s.layout() == Layout::Ribbon {
+                    c.stacked(
+                        "Werkzeuge im Zeichnen-Ribbon",
+                        Some("Wähle die Werkzeuge für die Leiste. Die übrigen findest du unter «Weitere Befehle» (⋯)."),
+                        |ui| crate::editor::draw_toolbar_settings(ui, th, icons, &mut s.ribbon_draw_tools),
+                    );
+                    c.switch(
+                        &mut s.show_icon_labels,
+                        "Beschriftungen unter Symbolen",
+                        Some(
+                            "Zeigt kurze Namen unter den Werkzeug-Symbolen in der Ribbon-Leiste (hilfreich zum Kennenlernen).",
+                        ),
+                    );
+                }
+            });
+            card(ui, "Bibliothek", th, result, |c| {
                 // One library for both views (user wish 2026-12-12): list or cards is a choice of its own.
                 c.row(
                     "Hefte in der Bibliothek",
@@ -2572,14 +2548,6 @@ fn render_section(
                     ],
                     "Knopf neben dem Blatt",
                     Some("Ein Tipp holt den Stift zurück, egal welches Werkzeug gerade aktiv ist. Mit dem Stift in der Hand öffnet er die Lieblingsstifte, Radierer, Lasso und Rückgängig, ohne dass die Hand über den Bildschirm greifen muss."),
-                );
-            });
-            card(ui, "Formen und Radierer", th, result, |c| {
-                c.choice(
-                    &mut s.tool_options_row,
-                    &[(true, "Zeile"), (false, "Fenster")],
-                    "Optionen zeigen als",
-                    Some("Zeile: Unter der Leiste stehen alle Formen oder die Radierer-Grössen, solange das Werkzeug aktiv ist. Fenster: Ein Fenster öffnet sich am Knopf und schliesst sich nach der Wahl."),
                 );
             });
             // The modes of the first bar's "Modi" button together (user wish 2026-12-01).
@@ -4587,6 +4555,9 @@ mod tests {
     fn long_pages_snapshot() {
         use crate::qa_render;
         for (section, width, magnet) in [
+            (0, 992., true),
+            (3, 992., true),
+            (4, 992., true),
             (1, 992., true),
             (1, 512., false),
             (2, 992., true),
@@ -5090,10 +5061,10 @@ mod tests {
         }
     }
 
-    /// The simplified layout has no notebook tabs: the "Notebook navigation" choice with "Notebook tabs" is hidden
-    /// there, while the full Ribbon view keeps it.
+    /// How to switch notebooks is asked in every layout (user wish 2026-12-30); the place of the ribbon's sections
+    /// only where they exist.
     #[test]
-    fn simplified_layout_hides_the_notebook_navigation_choice() {
+    fn every_layout_asks_the_questions_that_apply_to_it() {
         fn has_text(shape: &egui::Shape, needle: &str) -> bool {
             match shape {
                 egui::Shape::Text(text) => text.galley.text() == needle,
@@ -5101,12 +5072,11 @@ mod tests {
                 _ => false,
             }
         }
-        let title = crate::i18n::t("Notizbuch-Navigation");
-        for (simplified, expected) in [(false, true), (true, false)] {
+        for (ribbon, simplified) in [(true, false), (true, true), (false, false)] {
             let ctx = egui::Context::default();
             crate::theme::install_fonts(&ctx);
             let mut settings = Settings {
-                one_note_layout: true,
+                one_note_layout: ribbon,
                 simplified_ui: simplified,
                 ..Default::default()
             };
@@ -5147,14 +5117,26 @@ mod tests {
                 },
             );
             output.textures_delta.clear();
-            let shown = output
-                .shapes
-                .iter()
-                .any(|clipped| has_text(&clipped.shape, title));
-            assert_eq!(
-                shown, expected,
-                "Notebook navigation shown={shown} in simplified={simplified}"
-            );
+            for (title, expected) in [
+                ("Wo sind die Werkzeuge?", true),
+                (
+                    "Du wählst ein Werkzeug: Wo erscheinen seine Optionen?",
+                    true,
+                ),
+                ("Wie wechselst du zu einem anderen Heft?", true),
+                ("Wo stehen Zeichnen, Einfügen, Seite und Lernen?", ribbon),
+                ("Leistenstil", true),
+            ] {
+                let title = crate::i18n::t(title);
+                let shown = output
+                    .shapes
+                    .iter()
+                    .any(|clipped| has_text(&clipped.shape, title));
+                assert_eq!(
+                    shown, expected,
+                    "{title}: ribbon={ribbon} simplified={simplified}"
+                );
+            }
         }
     }
 

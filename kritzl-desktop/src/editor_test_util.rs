@@ -136,8 +136,24 @@ impl Editor {
         }
     }
 
+    /// Something started on the sheet: a stroke, but also erasing, a lasso or moving the page.
     pub(crate) fn drawing_for_test(&self) -> bool {
-        self.live.is_some()
+        self.drawing() || self.erasing
+    }
+
+    /// The tool as chosen after a pen, so there is one to return to.
+    pub(crate) fn choose_tool_for_test(&mut self, tool: &str) {
+        self.select_tool(Tool::Pen("FOUNTAIN"));
+        match tool {
+            "eraser" => self.select_tool(Tool::Eraser),
+            "shape" => self.select_tool(Tool::Shape),
+            "marker" => self.select_tool(Tool::Pen("HIGHLIGHTER")),
+            "lasso" => self.select_tool(Tool::Lasso),
+            "text" => self.select_tool(Tool::Text),
+            "laser" => self.select_tool(Tool::Laser),
+            "bucket" => self.select_tool(Tool::Bucket),
+            _ => {}
+        }
     }
 
     pub(crate) fn canvas_for_test(&self) -> Option<egui::Rect> {

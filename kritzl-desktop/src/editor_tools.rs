@@ -1124,9 +1124,12 @@ impl Editor {
     pub(super) fn paper_lattice(&self) -> Option<(f64, [f64; 2])> {
         let page = self.page_ref();
         if self.is_endless_page() {
-            // The cached background of the endless canvas (loaded when it is painted); it has no spacing.
-            let tpl = self.endless_config.as_ref().map_or(&page.tpl, |c| &c.bg);
-            return kritzl_core::paper::snap_lattice(tpl, 0.0, 0.0, 0.0);
+            // The cached background of the endless canvas (loaded when it is painted).
+            let (tpl, spacing) = self
+                .endless_config
+                .as_ref()
+                .map_or((&page.tpl, 0.0), |c| (&c.bg, c.spacing));
+            return kritzl_core::paper::snap_lattice(tpl, 0.0, 0.0, spacing);
         }
         let spacing = kritzl_core::page_template::spacing(page);
         kritzl_core::paper::snap_lattice(&page.tpl, page.w, page.h, spacing)
@@ -1213,10 +1216,11 @@ impl Editor {
     }
 
     /// Gives a new shape the chosen look (hand-drawn or sketchy, like Excalidraw) with `seed`. Wires of a circuit,
-    /// highlighters and math signs stay clean.
+    /// highlighters and math signs stay clean. In the circuit mode only the wires do: it used to switch the look off
+    /// for every shape without a word (user report 2026-12-30).
     pub(super) fn apply_shape_look(&self, element: &mut Element, seed: u32) {
         if let Some(roughness) = self.sketch_roughness()
-            && !self.schematic_mode
+            && !(self.schematic_mode && kritzl_core::schematic::wire_ends(element).is_some())
             && let Element::Shape(shape) = element
             && kritzl_core::sketch::can_sketch(shape)
         {
@@ -1263,6 +1267,13 @@ impl Editor {
         self.sel = vec![id];
     }
 
+    /// Small picture of a shape in the row, in the chosen look (what is drawn next looks like it).
+    pub(super) fn shape_preview(&self, choice: ShapeChoice, ink: i64) -> Option<Element> {
+        let mut element = choice.preview(ink)?;
+        self.apply_shape_look(&mut element, 7);
+        Some(element)
+    }
+
     /// The shape window at `response` (a header button, or the math button of the shape row).
     pub(super) fn shape_popup(&mut self, response: &egui::Response, th: &Theme) {
         let mut open = self.shape_menu;
@@ -1283,10 +1294,6 @@ impl Editor {
     pub(super) fn shape_tiles(&mut self, ui: &mut egui::Ui, th: &Theme) {
         let in_row = self.tool_row_open();
         let mut chosen = None;
-        let tile_look = self
-            .sketch_roughness()
-            .filter(|_| !self.schematic_mode)
-            .map(|roughness| kritzl_core::sketch::Sketch::new(7, roughness));
         let touch = cfg!(target_os = "android");
         let tile = if touch {
             vec2(68.0, 64.0)
@@ -1370,12 +1377,7 @@ impl Editor {
                                 };
                                 if let Some(mut element) = preview.element(String::new()) {
                                     // The tiles show the chosen look.
-                                    if let (Some(sketch), Element::Shape(shape)) =
-                                        (tile_look, &mut element)
-                                        && kritzl_core::sketch::can_sketch(shape)
-                                    {
-                                        sketch.store(shape);
-                                    }
+                                    self.apply_shape_look(&mut element, 7);
                                     let origin = pos2(rect.center().x - 16.0, rect.top() + 3.0);
                                     ui.painter().add(render::element(
                                         &element,
@@ -1467,6 +1469,15 @@ impl Editor {
                 }
             }
         });
+        if look != 0 && self.schematic_mode {
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "Leitungen bleiben im Schaltplan-Modus glatt.",
+                ))
+                .font(crate::theme::font(12.0, crate::theme::W::Regular))
+                .color(th.muted),
+            );
+        }
         if look != self.shape_sketch {
             self.shape_sketch = look;
             self.shape_sketch_changed = true;
@@ -2269,6 +2280,39 @@ mod tests {
         ed.begin_shape(20.0, 20.0);
         ed.update_shape(204.0, 64.0);
         assert_eq!(ed.snap_hint.unwrap().guide_x, Some(200.0));
+    }
+
+    #[test]
+    fn the_look_reaches_new_shapes_and_their_pictures_also_in_the_circuit_mode() {
+        for schematic in [false, true] {
+            let mut ed = editor();
+            ed.schematic_mode = schematic;
+            ed.select_tool(Tool::Shape);
+            for (look, choice, hand_drawn) in [
+                (0, ShapeChoice::Rect, false),
+                (1, ShapeChoice::Rect, true),
+                (2, ShapeChoice::Ellipse, true),
+                (2, ShapeChoice::Line, !schematic),
+            ] {
+                ed.shape_sketch = look;
+                ed.shape_choice = choice;
+                ed.begin_shape(100.0, 100.0);
+                ed.finish_shape(220.0, 180.0);
+                for (what, element) in [
+                    ("drawn", ed.elements().last().cloned()),
+                    ("picture", ed.shape_preview(choice, 0)),
+                ] {
+                    let Some(Element::Shape(shape)) = element else {
+                        panic!("{what}: a shape");
+                    };
+                    assert_eq!(
+                        kritzl_core::sketch::Sketch::of(&shape).is_some(),
+                        hand_drawn,
+                        "{what}: look {look}, circuit mode {schematic}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

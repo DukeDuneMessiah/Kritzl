@@ -244,24 +244,15 @@ impl Editor {
         } else {
             like.tpl.as_str()
         };
-        let spacing = if pdf {
-            0.0
-        } else {
-            like.extra.get("sp").and_then(|v| v.as_f64()).unwrap_or(0.0)
-        };
-        let paper = if pdf {
-            None
-        } else {
-            like.extra
-                .get("paper")
-                .and_then(|v| v.as_u64())
-                .and_then(|c| u32::try_from(c).ok())
-        };
         self.next_id += 1;
         let id = format!("k{}-{}", now_ms(), self.next_id);
-        let page = match kritzl_core::page_template::paper_page(&id, w, h, template, spacing, paper)
-        {
-            Ok(page) => page,
+        let page = match kritzl_core::page_template::paper_page(&id, w, h, template, 0.0, None) {
+            Ok(mut page) => {
+                if !pdf {
+                    kritzl_core::paper_look::copy_keys(&like.extra, &mut page.extra);
+                }
+                page
+            }
             Err(error) => {
                 self.pending_toast = Some(error);
                 return;

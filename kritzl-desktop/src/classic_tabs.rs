@@ -178,7 +178,7 @@ impl App {
     /// browser do not show the tabs yet (tablet layout still to be adapted, docs/PLATFORM_DIFFERENCES.md).
     pub(super) fn classic_tab_row(&self, ctx: &egui::Context) -> bool {
         cfg!(any(windows, target_os = "linux"))
-            && !self.cfg.settings.one_note_layout
+            && self.open_tabs()
             && !crate::title_bar::custom_frame(&self.cfg.settings)
             && !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
     }
@@ -225,7 +225,7 @@ impl App {
                 (None, Some(editor)) => editor.changed_since_open(),
                 (None, None) => true,
             };
-            !self.cfg.settings.one_note_layout
+            self.open_tabs()
                 && self.open_path() == Some(fresh.as_path())
                 && !self.is_classic_tab_pinned(fresh)
                 && !changed
