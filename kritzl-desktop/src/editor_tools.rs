@@ -8,6 +8,9 @@ use kritzl_core::{model::Element, shapes::shape_from_drag};
 /// Android's ShapeChoice order and menu labels (EditorToolbar.kt).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ShapeChoice {
+    /// Draw any shape by hand: lifting the pen turns the stroke into the shape it looks like (GitHub #5: changing
+    /// only the look must not force the shape chosen last).
+    Free,
     Line,
     Arrow,
     DoubleArrow,
@@ -29,6 +32,7 @@ pub(super) enum ShapeChoice {
 impl ShapeChoice {
     fn kind(self) -> &'static str {
         match self {
+            Self::Free => "",
             Self::Line => "LINE",
             Self::Arrow => "ARROW",
             Self::DoubleArrow => "DOUBLE_ARROW",
@@ -102,6 +106,7 @@ impl ShapeChoice {
     /// German name of a shape (labels of [`Self::ALL`]).
     pub(super) fn name(label: &str) -> &'static str {
         match label {
+            "Free" => "Von Hand",
             "Line" => "Linie",
             "Arrow" => "Pfeil",
             "Double_arrow" => "Doppelpfeil",
@@ -144,7 +149,8 @@ impl ShapeChoice {
         .element(String::new())
     }
 
-    pub(super) const ALL: [(Self, &'static str); 11] = [
+    pub(super) const ALL: [(Self, &'static str); 12] = [
+        (Self::Free, "Free"),
         (Self::Line, "Line"),
         (Self::Arrow, "Arrow"),
         (Self::DoubleArrow, "Double_arrow"),
@@ -177,7 +183,32 @@ pub(super) struct ShapeDraft {
 }
 
 impl ShapeDraft {
+    /// Picture of the freehand choice in menus: a round loop as the hand draws it, its end past its start.
+    fn hand_drawn(&self, id: String) -> Option<Element> {
+        let ((x1, y1), (x2, y2)) = (self.start, self.end);
+        let (cx, cy) = ((x1 + x2) / 2.0, (y1 + y2) / 2.0);
+        let points: Vec<f64> = (0..=40)
+            .flat_map(|i| {
+                let t = i as f64 / 40.0;
+                let a = -2.0 + t * 6.9;
+                let r = 0.5 - 0.09 * t + 0.03 * (3.0 * a).sin();
+                [
+                    cx + (x2 - x1) * r * a.cos(),
+                    cy + (y2 - y1) * r * a.sin(),
+                    0.5,
+                ]
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "t": "s", "id": id, "pen": self.pen, "c": self.color, "w": self.width, "p": points
+        }))
+        .ok()
+    }
+
     pub(super) fn element(&self, id: String) -> Option<Element> {
+        if self.choice == ShapeChoice::Free {
+            return self.hand_drawn(id);
+        }
         if self.choice == ShapeChoice::FreeArrow {
             // Without a drawn path (menu preview): a gentle S from start to end.
             let path = if self.path.len() >= 2 {
@@ -957,7 +988,15 @@ impl Editor {
         }
     }
 
+    /// The shape tool draws by hand and recognizes the shape on lifting the pen.
+    pub(super) fn free_shape(&self) -> bool {
+        self.tool == Tool::Shape && self.shape_choice == ShapeChoice::Free
+    }
+
     pub(super) fn select_tool(&mut self, tool: Tool) {
+        if tool == Tool::Shape && self.tool != Tool::Shape {
+            self.shape_picked = false;
+        }
         self.cancel_object_touch();
         self.finish_pending_dot();
         self.finish_erase();
@@ -970,6 +1009,13 @@ impl Editor {
         if self.tool != tool && !(matches!(self.tool, Tool::Pen(_)) && matches!(tool, Tool::Pen(_)))
         {
             self.previous_tool = self.tool;
+        }
+        for used in [self.tool, tool] {
+            if let Tool::Pen(pen) = used
+                && pen != "HIGHLIGHTER"
+            {
+                self.writing_pen = pen;
+            }
         }
         self.tool = tool;
         self.alignment = None;
@@ -988,6 +1034,15 @@ impl Editor {
         self.sel.clear();
         self.pinch_selection.clear();
         self.sel_bar = None;
+    }
+
+    /// A tool that puts ink on the sheet or takes it off: a finger tap then only touches the sheet and shows no
+    /// blinking insertion caret between the handwriting.
+    pub(super) fn inking_tool(&self) -> bool {
+        matches!(
+            self.tool,
+            Tool::Pen(_) | Tool::Shape | Tool::Eraser | Tool::Laser | Tool::Bucket
+        )
     }
 
     /// Toggles a non-pen tool (such as Laser or Shape): tapping it while active returns to the previous tool/pen.
@@ -1062,7 +1117,8 @@ impl Editor {
         self.snap_enabled && self.snap_grid != 0.0
     }
 
-    fn paper_lattice(&self) -> Option<(f64, [f64; 2])> {
+    /// Squares of the page (size, one crossing), whatever the magnet says; `None` on paper without squares.
+    pub(super) fn paper_lattice(&self) -> Option<(f64, [f64; 2])> {
         let page = self.page_ref();
         if self.is_endless_page() {
             // The cached background of the endless canvas (loaded when it is painted); it has no spacing.
@@ -1189,6 +1245,7 @@ impl Editor {
         let Some(mut element) = draft.element(String::new()) else {
             return;
         };
+        self.shape_picked = true;
         self.next_id += 1;
         let id = format!("f{}-{}", super::now_ms(), self.next_id);
         element.set_id(id.clone());
@@ -1416,12 +1473,18 @@ impl Editor {
         if look != self.shape_sketch {
             self.shape_sketch = look;
             self.shape_sketch_changed = true;
+            // Coming from a pen only to change the look: what is drawn next decides the shape, not the one chosen some
+            // time ago (GitHub #5: a circle drawn by hand became a rectangle).
+            if !self.shape_picked {
+                self.shape_choice = ShapeChoice::Free;
+            }
         }
         if return_to_pen {
             self.toggle_tool(Tool::Shape);
         } else if let Some(choice) = chosen {
             self.cycle_sine_again(choice);
             self.shape_choice = choice;
+            self.shape_picked = true;
         }
     }
 }
@@ -2224,6 +2287,7 @@ mod tests {
         ed.pen_color = 0xFFE5384D;
         ed.pen_w = 3.0;
         ed.select_tool(Tool::Shape);
+        ed.shape_choice = ShapeChoice::Rect;
         ed.begin_shape(80.0, 100.0);
         ed.update_shape(20.0, 40.0);
         assert!(ed.shape_draft.is_some());
@@ -2294,6 +2358,7 @@ mod tests {
     fn tiny_or_nonfinite_shape_gestures_leave_history_untouched() {
         let mut ed = editor();
         ed.select_tool(Tool::Shape);
+        ed.shape_choice = ShapeChoice::Rect;
         for (x, y) in [(11.0, 11.0), (f64::NAN, 90.0), (f64::INFINITY, 90.0)] {
             ed.begin_shape(10.0, 10.0);
             ed.finish_shape(x, y);
@@ -2770,9 +2835,9 @@ Rechtecke, Dreiecke, Ellipsen, Rauten und Sterne rasten beim Aufziehen und an ih
                         .filter(|&count| count != 0)
                         .collect();
                     meshes.sort_unstable();
-                    // 11 basic shapes (7 single-part + 3 two-part arrows + 1 three-part double arrow)
+                    // 12 basic shapes (8 single-part + 3 two-part arrows + 1 three-part double arrow)
                     // plus the 16 mesh-based math/symbol tiles (the remaining pure-fill tiles are checked as Path).
-                    let mut expected = vec![1; 7 + 16];
+                    let mut expected = vec![1; 8 + 16];
                     expected.extend([2, 2, 2, 3]);
                     assert_eq!(meshes, expected);
                 }
@@ -3115,6 +3180,7 @@ Rechtecke, Dreiecke, Ellipsen, Rauten und Sterne rasten beim Aufziehen und an ih
         ed.finish_text();
         assert_eq!(ed.text_size, 16.0);
         ed.select_tool(Tool::Shape);
+        ed.shape_choice = ShapeChoice::Rect;
         ed.begin_shape(50.0, 50.0);
         ed.finish_shape(100.0, 150.0);
         let Element::Shape(shape) = &ed.elements()[1] else {

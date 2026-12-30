@@ -1646,7 +1646,7 @@ fn choose_ui(
     step(ui, th, 1, "Was importieren?");
     ui.add_space(4.0);
     let busy = choice.picking.is_some();
-    let folders_allowed = !cfg!(any(target_arch = "wasm32", target_os = "android"));
+    let folders_allowed = !cfg!(target_arch = "wasm32");
     let labels = kind.pick_labels();
     let buttons: &[&str] = if folders_allowed {
         &labels
@@ -1713,8 +1713,8 @@ fn choose_ui(
     // 2. Target
     step(ui, th, 2, "Wohin?");
     ui.add_space(4.0);
-    // Files into a folder only exist on the PC (browser without file paths, tablet without a folder picker).
-    let files_allowed = !cfg!(any(target_arch = "wasm32", target_os = "android"));
+    // Files into a folder exist everywhere but in the browser, which has no file paths.
+    let files_allowed = !cfg!(target_arch = "wasm32");
     card(ui, th, |ui| {
         egui::Grid::new("onenote_target")
             .num_columns(2)

@@ -55,7 +55,7 @@ would duplicate the existing editor.
 |---|---|---|
 | Archive compatibility | core `archive`, `model`, `storage`, `sidecar` | v1 ZIP, unknown fields/elements/files, attachments, backup fallback, complete replacement on save |
 | Writing and prediction | UI `pen`, `ink`, `editor_input`, `render`; core `ink_geometry`, `ink_input`, `predict` | Pressure, stroke ends, cancellation, palm separation, one predictor, no saved prediction tail |
-| Tools and presets | core `pen_presets`, `pen_sets`, `pen_shortcuts`, `tool_bar`; UI `editor_presets`, `editor_pen_actions`, `editor_pen_wheel` | Per-pen widths/styles/colors, hold restoration, favorites, learned bindings |
+| Tools and presets | core `pen_presets`, `pen_sets`, `pen_shortcuts`, `key_shortcuts`, `tool_bar`; UI `editor_presets`, `editor_pen_actions`, `editor_pen_wheel`, `editor_edge_pen`, `settings_keys` | Per-pen widths/styles/colors, hold restoration, favorites, learned bindings |
 | Views and navigation | `notebook_tabs`, `classic_tabs`, `notebook_navigation`, `editor_ribbon`, `editor_tool_row` | Both Ribbon and classic access, tabs/groups, page/section navigation, remembered view |
 | Page modes and history | core `endless`, `scroll_view`, `history`; UI `editor_page_history`, `editor_view`, `editor_scroll`, `editor_zoom` | Paper/scroll/endless/OneNote modes, undo across pages, per-document view state |
 | Selection and geometry | core `selection`, `shapes`, `shape_hold`, `snap`, `ruler`, `scribble_erase`; UI `editor_sel_bar`, `editor_tools` | Lasso rules, shape handles, draw-and-hold, eraser filters, snapping, undo |

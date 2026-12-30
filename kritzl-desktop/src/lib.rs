@@ -220,6 +220,14 @@ impl Config {
             .unwrap_or_default();
         #[allow(unused_mut)]
         let mut config = Self::from_json(v);
+        // Android starts in the app's own folder; another one is chosen in the settings.
+        #[cfg(target_os = "android")]
+        if config.root.is_none()
+            && let Some(root) = crate::dialoge::ANDROID_ROOT.get()
+        {
+            let _ = std::fs::create_dir_all(root.join("_data"));
+            config.root = Some(root.clone());
+        }
         // Android: the Lenovo pen's buttons are preassigned once as in the legacy Android app (button 601 holds the
         // eraser, the copy and paste buttons cut and paste). Missing entries are added; whatever the user
         // changes or deletes afterwards stays (marker file `penkeys.v1`).
@@ -554,6 +562,8 @@ struct App {
     palette_export: Option<(std::sync::mpsc::Receiver<Option<PathBuf>>, String)>,
     learn_pen: bool,
     last_pen_signal: Option<String>,
+    /// Keys that are down as a shortcut, with their signal: the release belongs to it whatever the modifiers are then.
+    shortcut_keys: Vec<(egui::Key, String)>,
     /// Last press of a pen button (signal, time in ms) and the gap between the last two presses of the same button
     /// (for trying out the double click time in the settings).
     last_pen_press: Option<(String, u64)>,
@@ -882,6 +892,7 @@ impl App {
             palette_export: None,
             learn_pen: false,
             last_pen_signal: None,
+            shortcut_keys: vec![],
             last_pen_press: None,
             pen_press_gap: None,
             #[cfg(windows)]
@@ -906,6 +917,18 @@ impl App {
             winit::platform::windows::enable_wheel_log();
         }
         app.refresh_library_location();
+        // File access for a folder outside the app's own can be taken away in Android's settings.
+        #[cfg(target_os = "android")]
+        if app
+            .cfg
+            .root
+            .as_ref()
+            .is_some_and(|root| std::fs::read_dir(root.join("_data")).is_err())
+        {
+            app.toast(
+                "Kein Zugriff auf den Kritzl-Ordner. Unter Einstellungen › Ablage neu wählen.",
+            );
+        }
         app.prune_classic_tabs();
         if let Some(f) = open_file {
             app.open(&f);
@@ -1865,7 +1888,13 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
         };
         self.root_dialog = None;
-        let Some(p) = picked else { return };
+        if let Some(picked) = picked {
+            self.use_root(picked);
+        }
+    }
+
+    /// Makes `p` (the Kritzl folder or its `_data`) the folder of the notebooks.
+    fn use_root(&mut self, p: PathBuf) {
         let root = if p.file_name().is_some_and(|n| n == "_data") {
             p.parent().map(Path::to_path_buf).unwrap_or(p)
         } else {
@@ -2066,37 +2095,7 @@ impl eframe::App for App {
         if self.note.is_some() && !self.settings_open {
             return;
         }
-        let bindings = kritzl_core::pen_shortcuts::SignalRouter::bindings(&self.cfg.settings);
-        let mut suppress_text = false;
-        raw.events.retain(|event| {
-            if let egui::Event::Key {
-                key,
-                pressed,
-                repeat,
-                ..
-            } = event
-            {
-                if *key == egui::Key::Escape {
-                    return true;
-                }
-                let signal = format!("KEY:DESKTOP:{key:?}");
-                if self.settings_open && self.learn_pen
-                    || bindings
-                        .iter()
-                        .any(|b| b.signal.split('>').any(|s| s == signal))
-                {
-                    if !repeat {
-                        self.pen.signals.push((signal, *pressed));
-                    }
-                    suppress_text |= *pressed;
-                    return false;
-                }
-            }
-            true
-        });
-        if suppress_text {
-            raw.events.retain(|e| !matches!(e, egui::Event::Text(_)));
-        }
+        self.take_shortcut_keys(ctx, raw);
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         #[cfg(target_os = "ios")]
@@ -2606,6 +2605,7 @@ impl eframe::App for App {
             ed.snap_radius = self.cfg.settings.snap_radius;
             ed.snap_grid = self.cfg.settings.snap_grid;
             ed.snap_line_grid = self.cfg.settings.snap_line_grid;
+            ed.paste_screenshots = self.cfg.settings.paste_screenshots;
             ed.snap_angle = self.cfg.settings.snap_angle;
             ed.snap_objects = self.cfg.settings.snap_objects;
             ed.snap_resize = self.cfg.settings.snap_resize;
@@ -2613,6 +2613,8 @@ impl eframe::App for App {
             ed.hold_delay = self.cfg.settings.hold_delay;
             ed.pen_wheel = self.cfg.settings.pen_wheel;
             ed.pen_wheel_delay = self.cfg.settings.pen_wheel_delay;
+            ed.pen_hold_lasso = self.cfg.settings.pen_hold_lasso;
+            ed.edge_pen = self.cfg.settings.edge_pen;
             ed.double_tip = self.cfg.settings.double_tip_toggle;
             ed.hover_marker = self.cfg.settings.hover_marker;
             ed.hover_dot = self.cfg.settings.hover_dot;
@@ -3657,7 +3659,7 @@ impl eframe::App for App {
                 return None;
             }
             cursor_editor.map_or(Some(th.ink), |editor| {
-                editor.pen_cursor_color(pos, tip_eraser, th.ink)
+                editor.pen_cursor_color(&ctx, pos, tip_eraser, th.ink)
             })
         });
         // Apply resize cursor AFTER `pen.paint_cursor` so stylus hover on a window edge shows the resize arrow.
@@ -4208,7 +4210,7 @@ pub fn run_native() -> eframe::Result {
     result
 }
 
-/// Entry point for Android ("Kritzl Neu", crate `kritzl-android`). The same UI as on the desktop;
+/// Entry point for Android (crate `kritzl-android`). The same UI as on the desktop;
 /// the desktop's window selection, pen paths and file dialogs are left out. Phase 0 of the Android plan:
 /// pen via egui pointer events; file picker (SAF) and `MotionEvent` history follow in phase 1/2.
 #[cfg(target_os = "android")]
@@ -4242,7 +4244,7 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "Kritzl Neu",
+        "Kritzl",
         options,
         Box::new(move |cc| Ok(Box::new(App::new(cc, None)))),
     );

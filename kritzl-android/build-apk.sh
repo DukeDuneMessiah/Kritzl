@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the APK "Kritzl Neu" (ch.kritzel.rust) without Gradle: cargo-ndk + aapt2 + apksigner.
+# Builds the APK "Kritzl" (ch.kritzel.rust) without Gradle: cargo-ndk + aapt2 + apksigner.
 # Requirements: NDK 27.2.12479018, build tools 35, platform 35 (and 37.0/36 if available), cargo-ndk, JDK.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -54,12 +54,17 @@ else
   sed 's/|assetsPaths//g' "$MANIFEST" > "$OUT/AndroidManifest.xml"
   MANIFEST="$OUT/AndroidManifest.xml"
 fi
-# KRITZL_APP_ID=ch.kritzel.rust.test: install next to the real app (other applicationId, own data, label "Kritzl Test").
+# KRITZL_APP_ID=ch.kritzel.rust.dev: install next to the real app (other applicationId, own data). An id ending in
+# ".dev" is called "Kritzl (dev)", any other one "Kritzl Test".
 # The Java classes keep their package; only the manifest's `package` attribute (the application id) changes.
 if [ -n "${KRITZL_APP_ID:-}" ]; then
+  case "$KRITZL_APP_ID" in
+    *.dev) APP_LABEL="Kritzl (dev)" ;;
+    *) APP_LABEL="Kritzl Test" ;;
+  esac
   sed -e "s/package=\"ch.kritzel.rust\"/package=\"$KRITZL_APP_ID\"/" \
       -e "s/android:authorities=\"ch.kritzel.rust.clip\"/android:authorities=\"$KRITZL_APP_ID.clip\"/" \
-      -e 's/android:label="Kritzl Neu"/android:label="Kritzl Test"/' "$MANIFEST" > "$OUT/AndroidManifest.appid.xml"
+      -e "s/android:label=\"Kritzl\"/android:label=\"$APP_LABEL\"/" "$MANIFEST" > "$OUT/AndroidManifest.appid.xml"
   MANIFEST="$OUT/AndroidManifest.appid.xml"
 fi
 "$BT/aapt2" link -o "$OUT/base.apk" "$OUT/res.zip" -I "$LINK_JAR" \

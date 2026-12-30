@@ -9,6 +9,15 @@ pub fn normalize_json(json: &str) -> Result<String, String> {
     settings.pen_bindings = Some(settings.effective_bindings());
     serde_json::to_string(&settings).map_err(|e| e.to_string())
 }
+/// Side of the pen button at the edge of the sheet (`edgePen`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EdgePen {
+    #[default]
+    Off,
+    Left,
+    Right,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PenBinding {
     #[serde(rename = "s")]
@@ -329,6 +338,9 @@ pub struct Settings {
     /// A line end attaching to another line also keeps to the grid (user request, 2026-11-26).
     #[serde(rename = "snapLineGrid")]
     pub snap_line_grid: bool,
+    /// Tablet: pasting takes the newest screenshot when it is newer than the clipboard (needs the photo permission).
+    #[serde(rename = "pasteScreenshots")]
+    pub paste_screenshots: bool,
     /// Part of the magnet: lines lock to 0°/45°/90°, held lines to 45°, the ruler to 15° steps.
     #[serde(rename = "snapAngle")]
     pub snap_angle: bool,
@@ -353,6 +365,12 @@ pub struct Settings {
     /// Dwell time in ms before the pen wheel opens (500 to 1500, default 800).
     #[serde(rename = "penWheelDelay")]
     pub pen_wheel_delay: u64,
+    /// Holding the writing pen still starts the lasso instead of the pen wheel (GitHub #6); same dwell time.
+    #[serde(rename = "penHoldLasso")]
+    pub pen_hold_lasso: bool,
+    /// Button at the edge of the sheet that brings the pen back (GitHub #5).
+    #[serde(rename = "edgePen")]
+    pub edge_pen: EdgePen,
     /// Classic header bar: tools that only sit in the expanded part (keys from [`crate::toolbar::TOOLS`]).
     /// Everything else always sits in the bar as far as space allows. Extra field of the shared UI.
     #[serde(rename = "toolbarMore", skip_serializing_if = "Vec::is_empty")]
@@ -713,6 +731,7 @@ impl Default for Settings {
             snap_radius: 16.0,
             snap_grid: 0.0,
             snap_line_grid: true,
+            paste_screenshots: false,
             snap_angle: true,
             snap_objects: true,
             snap_resize: true,
@@ -720,6 +739,8 @@ impl Default for Settings {
             hold_delay: crate::shape_hold::DEFAULT_HOLD_MS,
             pen_wheel: false,
             pen_wheel_delay: 800,
+            pen_hold_lasso: false,
+            edge_pen: EdgePen::Off,
             toolbar_more: vec![],
             toolbar_order: vec![],
             custom_header_bar: None,

@@ -647,7 +647,6 @@ Seite als Bild in der Zwischenablage.	Page as image on the clipboard.
  · Spitze auf Cursor-Ebene, Stichtag {}{}	 · tip on the cursor plane, cut-off {}{}
  · Eingabeabbrüche {}	 · input cancels {}
 „{}“ wird geladen …	Loading “{}” …
-Kritzl Neu	Kritzl Neu
 {} Im Browser geht die Bild-Ausgabe noch nicht; „PDF-Hintergründe“ ausschalten oder am Desktop exportieren.	{} Image output does not work in the browser yet; switch off “PDF backgrounds” or export on the desktop.
 Schnelle Notizen	Quick notes
 abruf:{}	fetch:{}
@@ -2375,8 +2374,6 @@ gleich	merge
 Überlappende Marker werden dunkler	Overlapping markers get darker
 Sinus: Wiederholungen ändern	Sine: change repetitions
 Stiftrad	Pen wheel
-Stiftrad beim Halten	Pen wheel on hold
-Den Stift auf einer Stelle ruhig halten: Ein Ring mit den Stiften des aktiven Favoriten-Sets öffnet sich. Zu einem Stift gleiten und abheben wählt ihn, in der Mitte abheben schließt den Ring.	Hold the pen still on one spot: a ring with the pens of the active favorites set opens. Slide to a pen and lift to choose it; lifting in the middle closes the ring.
 Immer etwas länger als bei „Form beim Halten“. Lang hilft, wenn der Ring versehentlich aufgeht.	Always a little longer than for "Shape on hold". Long helps if the ring opens by accident.
 Aus: Stift ruhig halten tut nichts, ein Punkt entsteht	Off: resting the pen does nothing, a dot is drawn
 Stift ruhig halten …	Hold the pen still …
@@ -3836,6 +3833,9 @@ Jede PDF im Fachordner und seinen Unterordnern wird einmal ein Heft, auch die sc
 {} in „{}“ übernommen.	{} in “{}” taken over.
 PDF nicht übernommen: {}	PDF not taken over: {}
 Die PDF ist beschädigt.	The PDF is damaged.
+Neuesten Screenshot einfügen	Paste the newest screenshot
+Einfügen nimmt den letzten Screenshot, wenn er neuer ist als die Zwischenablage und höchstens zehn Minuten alt. Braucht den Zugriff auf alle Fotos.	Paste takes the last screenshot if it is newer than the clipboard and at most ten minutes old. Needs access to all photos.
+Screenshots	Screenshots
 Vereinfachte Oberfläche	Simplified interface
 Notizbücher	Notebooks
 Notizbuch wechseln	Switch notebook
@@ -3847,3 +3847,55 @@ VORLAGEN UND NAVIGATION	TEMPLATES AND NAVIGATION
 ANSICHT	VIEW
 Papier des letzten Hefts übernehmen	Use the paper of the last notebook
 Neue Hefte haben Format, Vorlage und Papierfarbe des zuletzt benutzten Hefts im selben Ordner.	New notebooks get the size, template and paper color of the most recently used notebook in the same folder.
+Konflikt lösen	Resolve conflict
+„{}“ wurde an zwei Orten geändert. Welche Fassung soll bleiben?	“{}” was changed in two places. Which version should stay?
+Übernimmt alles aus beiden Fassungen in ein Heft.	Puts everything from both versions into one notebook.
+Zeigt die Unterschiede auf den Seiten, du wählst einzeln.	Shows the differences on the pages, you choose one by one.
+Die Konfliktkopie kommt in den Papierkorb.	The conflict copy goes to the trash.
+Die Konfliktkopie ersetzt das Original, das in den Papierkorb kommt.	The conflict copy replaces the original, which goes to the trash.
+Die Konfliktkopie tritt an die Stelle des fehlenden Originals.	The conflict copy takes the place of the missing original.
+Als eigenes Heft behalten	Keep as its own notebook
+Entfernt nur die Markierung.	Only removes the mark.
+Original	Original
+Von Hand	By hand
+Erlaube Kritzl den Zugriff auf Dateien und wähle danach den Ordner.	Allow Kritzl to access files, then choose the folder.
+Ohne Zugriff auf Dateien kann Kritzl keinen anderen Ordner verwenden.	Without access to files Kritzl cannot use another folder.
+Dieser Ordner lässt sich nicht verwenden. Wähle einen Ordner auf dem Gerät oder der Speicherkarte.	This folder cannot be used. Choose a folder on the device or the memory card.
+Kein Zugriff auf den Kritzl-Ordner. Unter Einstellungen › Ablage neu wählen.	No access to the Kritzl folder. Choose it again under Settings › Storage.
+App-Ordner	App folder
+Zurück zum eigenen Ordner der App; die Hefte bleiben, wo sie sind.	Back to the app's own folder; the notebooks stay where they are.
+Anderer Ordner	Another folder
+Braucht den Zugriff auf alle Dateien; Android fragt danach. Bisherige Hefte bleiben im alten Ordner: vorher als Datei speichern und danach öffnen.	Needs access to all files; Android asks for it. Notebooks so far stay in the old folder: save them as files first and open them afterwards.
+Strg	Ctrl
+Umschalt	Shift
+Leertaste	Space
+Bild auf	Page Up
+Bild ab	Page Down
+Tastenkürzel	Keyboard shortcuts
+Werkzeuge mit der Tastatur	Tools with the keyboard
+Umschalten: Die Taste holt das Werkzeug, noch einmal drücken bringt das vorherige zurück. Halten: nur solange die Taste gedrückt ist. Wechseln: bleibt beim Werkzeug. Beim Schreiben von Text gelten die Kürzel nicht.	Toggle: the key takes the tool, pressing it again brings back the one before. Hold: only while the key is down. Switch: stays with the tool. Shortcuts do not apply while typing text.
+Umschalten	Toggle
+Wechseln	Switch
+Taste drücken …	Press a key …
+Andere Taste wählen	Choose another key
+Esc bricht ab	Esc cancels
+Kürzel hinzufügen	Add shortcut
+Kürzel entfernen	Remove shortcut
+Vorschläge einfügen	Add suggestions
+Leertaste verschiebt, Z zoomt, P Stift, H Textmarker, E Radierer, L Lasso, S Formen, T Text. Eigene Kürzel bleiben.	Space pans, Z zooms, P pen, H highlighter, E eraser, L lasso, S shapes, T text. Your own shortcuts stay.
+{} hat schon eine feste Aufgabe.	{} already has a fixed job.
+{} gehörte bisher zu {}.	{} used to belong to {}.
+Zoomen	Zoom
+Zurück zum zuletzt benutzten Stift, vom Textmarker zum normalen Stift.	Back to the pen used last, from the highlighter to the ordinary pen.
+Wechselt zum Textmarker und zurück.	Switches to the highlighter and back.
+Verschiebt die Seite; mit „halten“ nur solange die Taste gedrückt ist.	Moves the page; with “hold” only while the button is down.
+Ziehen vergrössert und verkleinert: nach oben oder rechts grösser. Ein Tipp vergrössert.	Dragging zooms in and out: up or right is larger. A tap zooms in.
+Wechselt zum Farbeimer und zurück.	Switches to the paint bucket and back.
+Wechselt zum Laserpointer und zurück.	Switches to the laser pointer and back.
+Stift ruhig halten	Hold the pen still
+Nichts	Nothing
+Stiftrad: Ein Ring mit den Stiften des aktiven Favoriten-Sets öffnet sich. Zu einem Stift gleiten und abheben wählt ihn, in der Mitte abheben schliesst den Ring. Lasso: Der Stift wird zum Lasso und kommt zurück, sobald nichts mehr ausgewählt ist.	Pen wheel: a ring with the pens of the active favorite set opens. Glide to a pen and lift to choose it, lift in the middle to close the ring. Lasso: the pen becomes the lasso and comes back once nothing is selected any more.
+Stift-Knopf am Rand	Pen button at the edge
+Knopf neben dem Blatt	Button beside the sheet
+Ein Tipp holt den Stift zurück, egal welches Werkzeug gerade aktiv ist. Mit dem Stift in der Hand öffnet er die Lieblingsstifte, Radierer, Lasso und Rückgängig, ohne dass die Hand über den Bildschirm greifen muss.	One tap brings the pen back, whatever tool is active. With the pen in hand it opens the favorite pens, eraser, lasso and undo, so the hand does not have to reach across the screen.
+Stifte und Werkzeuge	Pens and tools

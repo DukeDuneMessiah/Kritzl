@@ -21,5 +21,5 @@ src/lib.rs	3
 src/library.rs	31
 src/markdown.rs	3
 src/pen.rs	2
-src/settings_ui.rs	17
+src/settings_ui.rs	16
 src/theme.rs	7

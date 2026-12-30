@@ -431,6 +431,10 @@ pub struct PenInput {
     /// The pen's eraser end is active.
     pub eraser: bool,
     tablet_near: bool,
+    /// Whether a hovering pen moves egui's pointer. Not on Android: there the hover arrives apart from the pointer
+    /// (`kritzl_pen_hover`) and `tablet_pos` is never set; egui would see a pointer at (0, 0) after every stroke, and
+    /// the button in the top left corner would light up (GitHub #5).
+    hover_moves_pointer: bool,
     /// Where egui last saw the pen. `None`: the mouse or a finger drives the pointer.
     widget_pointer: Option<Pos2>,
     /// Last pass that requested a frame.
@@ -550,6 +554,7 @@ impl PenInput {
             tilt: None,
             eraser: false,
             tablet_near: false,
+            hover_moves_pointer: !cfg!(target_os = "android"),
             widget_pointer: None,
             #[cfg(not(target_arch = "wasm32"))]
             last_image: None,
@@ -1200,6 +1205,7 @@ impl PenInput {
             // Every event makes egui request the next pass immediately. Without real motion
             // the UI would otherwise spin idly while the pen is nearby.
             if self.tablet_near
+                && self.hover_moves_pointer
                 && tablet.samples.is_empty()
                 && self
                     .widget_pointer
@@ -2129,6 +2135,17 @@ mod routing_tests {
         assert_eq!(moves(&mut input), 0);
         input.tablet_near = true;
         assert_eq!(moves(&mut input), 1);
+    }
+
+    /// GitHub #5: on Android the "Kritzel" button in the top left corner flickered after every stroke.
+    #[test]
+    fn a_hover_without_a_pointer_position_does_not_move_the_pointer_to_the_corner() {
+        let mut input = PenInput::empty();
+        input.hover_moves_pointer = false;
+        input.tablet_near = true;
+        let mut raw = egui::RawInput::default();
+        input.tablet_widgets(&mut raw, &PenFrame::default());
+        assert!(raw.events.is_empty(), "{:?}", raw.events);
     }
 
     #[test]

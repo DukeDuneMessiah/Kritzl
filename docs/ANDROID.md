@@ -6,12 +6,12 @@ dialogs. All features, rules and drawing come from the same Rust code as on the 
 
 | | |
 |---|---|
-| Display name | **Kritzl Neu** (beta) |
+| Display name | **Kritzl** (beta; "Kritzl Neu" up to v0.8.2) |
 | `applicationId` | `ch.kritzel.rust` |
 | Version | 2.0.0-beta.N |
 | Release tag | `android-rust-v2.0.0-beta.N` |
 
-Settings › About shows "Kritzl Neu (Rust) 2.0.0-beta.N", the git revision and the core version. Behavior that intentionally
+Settings › About shows the version, the git revision and the core version. Behavior that intentionally
 differs on the tablet from the PC is listed in [PLATFORM_DIFFERENCES.md](PLATFORM_DIFFERENCES.md).
 
 ## Building
@@ -19,6 +19,7 @@ differs on the tablet from the PC is listed in [PLATFORM_DIFFERENCES.md](PLATFOR
 ```bash
 bash kritzl-android/build-apk.sh          # release build (measurements, beta packages)
 FAST=1 bash kritzl-android/build-apk.sh   # profile android-dev, without LTO, incremental about 30 s
+KRITZL_APP_ID=ch.kritzel.rust.dev bash kritzl-android/build-apk.sh   # "Kritzl (dev)", next to the released app
 ```
 
 The APK is built without Gradle (Android SDK/NDK required; javac → d8 → `classes.dex` for the Java helper). The first build
@@ -53,8 +54,8 @@ process. winit cannot run a second event loop in the same process.
   `kritzl-desktop/vendor/winit` (copy of 0.30.13) puts the `MotionEvent` tool type into the upper bits of the touch ID
   (`KRITZL_PATCH`); `pen.rs` evaluates it. Pen buttons, pressure, pen prediction via the shared UI, finger gestures,
   full-screen page overview, page flipping and "new page".
-- **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`), exchange via archive or
-  sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
+- **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`) unless another one is
+  chosen in the settings ("Choose folder …", asks for access to all files), exchange via archive or sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
   `pick_file` and `save_file` (via a cache file plus `commit_save` in `host::write_linked`). "Open PDF …" also accepts
   `.kritzel` archives; the notebook's own ID is kept, an identical ID creates a copy (`import_archive_notebook`). Export via
   the card menu or selection bar "Save as file (.kritzel)" (`start_archive_export`).

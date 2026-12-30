@@ -212,6 +212,8 @@ mod quick_clip;
 #[path = "editor_read_only.rs"]
 mod read_only;
 pub use changes::{ChangeMarks, ChangeStep};
+#[path = "editor_edge_pen.rs"]
+mod edge_pen;
 #[path = "editor_ribbon.rs"]
 mod ribbon;
 #[path = "editor_task_picker.rs"]
@@ -352,6 +354,8 @@ enum Tool {
     Laser,
     /// Paint bucket: a tap fills the closed area around it with the pen color (`editor_bucket.rs`).
     Bucket,
+    /// Zoom by dragging, only through a key or pen button (`editor_pen_actions.rs`).
+    Zoom,
 }
 
 struct Cached {
@@ -711,10 +715,10 @@ pub struct Editor {
     /// The running lasso was started by a finger.
     lasso_touch: bool,
     shortcut_eraser: bool,
-    /// Tool before a held lasso or shape tool (pen button "only while pressed").
+    /// Tool before a held one (pen button or key "only while pressed").
     held_tool: Option<Tool>,
-    /// After release with an open selection: this tool comes back as soon as the selection is gone.
-    held_tool_return: Option<Tool>,
+    /// After release with an open selection or a running stroke: the held tool and the one that comes back after it.
+    held_tool_return: Option<(Tool, Tool)>,
     previous_tool: Tool,
     pub file: KritzlFile,
     pub path: Option<PathBuf>,
@@ -739,6 +743,18 @@ pub struct Editor {
     text_edit: Option<TextEdit>,
     text_tap: Option<TextTap>,
     shape_choice: ShapeChoice,
+    /// Last pen that is no highlighter, for the way back from one.
+    writing_pen: &'static str,
+    /// Drag of the zoom tool: the point that stays in place and the last position; `None` for the latter after the
+    /// tool was let go before the pen.
+    zoom_drag: Option<(Pos2, Pos2, bool)>,
+    /// Holding the writing pen still starts the lasso (setting `penHoldLasso`).
+    pub pen_hold_lasso: bool,
+    /// Pen button at the edge of the sheet (setting `edgePen`) and whether its panel is open.
+    pub edge_pen: kritzl_core::settings::EdgePen,
+    edge_pen_open: bool,
+    /// The shape was chosen or drawn since the shape tool was taken; before that a new look draws by hand.
+    shape_picked: bool,
     /// Repetitions of the next sine shape (1 to `shapes::SINE_MAX_PERIODS`).
     sine_periods: u32,
     shape_pen: &'static str,
@@ -809,6 +825,8 @@ pub struct Editor {
     pub snap_radius: f64,
     pub snap_grid: f64,
     pub snap_line_grid: bool,
+    /// Tablet: pasting takes a screenshot that is newer than the clipboard (setting `pasteScreenshots`).
+    pub paste_screenshots: bool,
     /// Parts of the magnet (settings `snapAngle`, `snapObjects`); both only count while `snap_enabled`.
     pub snap_angle: bool,
     pub snap_objects: bool,
@@ -1177,6 +1195,8 @@ pub struct Editor {
     /// seconds after that (flip view only).
     scroll_hint_since: Option<Instant>,
     canvas_rect: Option<Rect>,
+    /// egui layer the sheet was last drawn on; anything on another layer at the pen covers it.
+    canvas_layer: Option<egui::LayerId>,
     /// Setting "Seiten im Heft: Scrollen" (pages in notebook: scroll) (`editor_scroll.rs`); the app sets it from the
     /// settings.
     pub scroll_pages: bool,
@@ -1440,7 +1460,13 @@ impl Editor {
             text_font: None,
             text_edit: None,
             text_tap: None,
-            shape_choice: ShapeChoice::Rect,
+            shape_choice: ShapeChoice::Free,
+            writing_pen: "FOUNTAIN",
+            zoom_drag: None,
+            pen_hold_lasso: false,
+            edge_pen: Default::default(),
+            edge_pen_open: false,
+            shape_picked: false,
             sine_periods: kritzl_core::shapes::SINE_PERIODS,
             shape_pen: "BALLPOINT",
             shape_menu: false,
@@ -1482,6 +1508,7 @@ impl Editor {
             snap_radius: 16.0,
             snap_grid: 0.0,
             snap_line_grid: true,
+            paste_screenshots: false,
             snap_angle: true,
             snap_objects: true,
             snap_resize: true,
@@ -1695,6 +1722,7 @@ impl Editor {
             pending_action: None,
             scroll_hint_since: None,
             canvas_rect: None,
+            canvas_layer: None,
             text_icons: Icons::default(),
             symbol_art: Default::default(),
             diagram: Default::default(),
@@ -1815,39 +1843,47 @@ impl Editor {
             self.pen_color
         }
     }
+    /// The editor whose sheet lies openly under `pos`: this one, the one beside it or the open comment's sheet.
+    /// Not where a menu, dialog or floating bar covers the sheet: there the pen points at that (GitHub #7).
+    fn sheet_under(&self, ctx: &egui::Context, pos: Pos2) -> Option<&Editor> {
+        let top = ctx.layer_id_at(pos);
+        [
+            self.comment.as_ref().map(|draft| &*draft.ink),
+            self.split.editor.as_deref(),
+            Some(self),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|editor| {
+            editor.canvas_rect.is_some_and(|rect| rect.contains(pos))
+                && top.is_none_or(|layer| editor.canvas_layer == Some(layer))
+                && !editor.float_rects.iter().any(|r| r.contains(pos))
+        })
+    }
+
     pub(super) fn pen_cursor_color(
         &self,
+        ctx: &egui::Context,
         pos: Pos2,
         tip_eraser: bool,
         fallback: Color32,
     ) -> Option<Color32> {
-        let over_canvas =
-            (self.canvas_rect.is_some_and(|rect| rect.contains(pos))
-                || self.split.editor.as_ref().is_some_and(|editor| {
-                    editor.canvas_rect.is_some_and(|rect| rect.contains(pos))
-                }))
-                && !self.float_rects.iter().any(|r| r.contains(pos));
-        if over_canvas && (tip_eraser || self.shortcut_eraser || self.tool == Tool::Eraser) {
+        let Some(sheet) = self
+            .sheet_under(ctx, pos)
+            .filter(|_| !self.float_rects.iter().any(|r| r.contains(pos)))
+        else {
+            return Some(fallback);
+        };
+        if tip_eraser || self.shortcut_eraser || sheet.shortcut_eraser || sheet.tool == Tool::Eraser
+        {
             return None;
         }
         // Over the sheet the dot belongs to the "ink dot under the pen" setting (`hoverDot`): switched off it is
         // not drawn, and where the hover ring already marks the tip a second dot would only cover it.
-        if over_canvas
-            && (!self.hover_dot
-                || self.hover_ring_shown
-                || self
-                    .split
-                    .editor
-                    .as_ref()
-                    .is_some_and(|editor| editor.hover_ring_shown))
-        {
+        if !self.hover_dot || sheet.hover_ring_shown {
             return None;
         }
-        Some(if over_canvas {
-            argb(self.color())
-        } else {
-            fallback
-        })
+        Some(argb(sheet.color()))
     }
     fn width(&self) -> f64 {
         if self.tool == Tool::Text {
@@ -2624,6 +2660,14 @@ impl Editor {
                 right.float_rects.push(pill);
             }
         }
+        let edge_pen = self.edge_pen_rects(self.notebook_span(canvas));
+        for r in edge_pen
+            .into_iter()
+            .flat_map(|(b, p)| [Some(b), p])
+            .flatten()
+        {
+            self.float_rects.push(r);
+        }
         let mut split = std::mem::take(&mut self.split);
         split.full_bar = full_bar;
         split.top_bar = simplified_pill;
@@ -2633,6 +2677,9 @@ impl Editor {
             Err(error) => act = Some(EdAction::Toast(error)),
         }
         self.split = split;
+        if let Some(rects) = edge_pen {
+            self.edge_pen_ui(ui, rects, th, icons);
+        }
         // Preview of the output frames: panel over the canvas.
         if self.frame_edit.is_some()
             && let Some(a) = self.frame_panel_ui(ui, canvas, th)
@@ -4412,6 +4459,13 @@ impl Editor {
         }
     }
 
+    /// Whether `pos` shows this layer, not a menu, dialog or bar on top of it.
+    pub(super) fn exposed(ui: &Ui, pos: Pos2) -> bool {
+        ui.ctx()
+            .layer_id_at(pos)
+            .is_none_or(|layer| layer == ui.layer_id())
+    }
+
     /// Hovering pen (user request, 2026-11-11): small, semi-transparent icon of the tool next to the
     /// pen tip, only while the pen hovers (tablet and PC stylus; a mouse keeps its own pointer).
     pub(super) fn paint_hover_marker(
@@ -6167,6 +6221,7 @@ impl Editor {
         let rect = self.chart_keypad_row(ui, th, ui.max_rect(), allow_start);
         ui.set_clip_rect(ui.clip_rect().intersect(rect));
         self.canvas_rect = Some(rect);
+        self.canvas_layer = Some(ui.layer_id());
         // Idle for background work like the sharp PDF clip: pen near or writing, finger or mouse pressed.
         let input_busy = pen.near
             || !pen.samples.is_empty()
@@ -6237,6 +6292,8 @@ impl Editor {
                     rect.contains(*pos) && !self.float_rects.iter().any(|r| r.contains(*pos))
                 })
         });
+        // Under an open menu or dialog the sheet shows no tip marker; the pen points at the menu (GitHub #7).
+        self.hover_tip = self.hover_tip.filter(|pos| Self::exposed(ui, *pos));
         let stylus_active = Self::stylus_touch_active(ui, pen);
         if self.pen_hover.is_some() || stylus_active {
             self.note_pen_sample(ui);
@@ -7720,5 +7777,63 @@ mod last_page_tests {
             Some(0)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// GitHub #7: the pen's own pointer vanished over the pen menu and the paper colors, because the sheet underneath
+/// decided about it. Over a menu it is the interface's dot.
+#[cfg(test)]
+mod pen_pointer_tests {
+    use super::*;
+
+    #[test]
+    fn the_pen_keeps_a_pointer_over_menus_that_cover_the_sheet() {
+        let mut ed = test_util::editor_pages(1, Tool::Pen("BALLPOINT"));
+        let ctx = egui::Context::default();
+        let (sheet, menu) = (pos2(200.0, 200.0), pos2(500.0, 300.0));
+        let frame = |ed: &mut Editor, open: bool| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                    ..Default::default()
+                },
+                |ui| {
+                    ed.canvas(
+                        ui,
+                        &Theme::LIGHT,
+                        &PenFrame {
+                            samples: vec![],
+                            near: false,
+                        },
+                        false,
+                        true,
+                    );
+                    if open {
+                        egui::Area::new(egui::Id::unique("menu"))
+                            .order(egui::Order::Foreground)
+                            .fixed_pos(menu - vec2(50.0, 50.0))
+                            .show(ui.ctx(), |ui| {
+                                ui.allocate_exact_size(vec2(100.0, 100.0), Sense::click());
+                            });
+                    }
+                },
+            );
+            output.textures_delta.clear();
+        };
+        let dot = Color32::from_rgb(1, 2, 3);
+        for hover_dot in [true, false] {
+            for tool in [Tool::Pen("BALLPOINT"), Tool::Eraser] {
+                ed.tool = tool;
+                ed.hover_dot = hover_dot;
+                frame(&mut ed, true);
+                frame(&mut ed, true);
+                let at = |ed: &Editor, pos| ed.pen_cursor_color(&ctx, pos, false, dot);
+                assert_eq!(at(&ed, menu), Some(dot), "over the menu");
+                assert_ne!(at(&ed, sheet), Some(dot), "over the sheet");
+                frame(&mut ed, false);
+                frame(&mut ed, false);
+                assert_ne!(at(&ed, menu), Some(dot), "the menu is closed again");
+            }
+        }
     }
 }

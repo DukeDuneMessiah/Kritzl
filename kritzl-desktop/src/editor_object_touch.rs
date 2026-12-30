@@ -697,7 +697,9 @@ impl Editor {
             // Locked object or empty space: selection gone, insertion caret at this position.
             self.sel.clear();
             self.sel_bar = None;
-            self.set_caret(x as f64, y as f64);
+            if !self.inking_tool() {
+                self.set_caret(x as f64, y as f64);
+            }
         }
         true
     }

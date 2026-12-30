@@ -28,6 +28,8 @@ becomes that signal with exact, snapped values, which can then be dragged direct
   −1 … 2, axes through the origin, ticks and numbers, no grid, transparent background, selected right away so its
   handles show. Look follows the shape look setting (Glatt / Handgezeichnet / Skizze). The insert entry is called
   "Koordinatensystem" everywhere; "Diagramm aus Tabelle" stays for data charts.
+- On squared paper (squares, dots, graph paper) the new chart lies on the squares: axes on the lines, one axis step a
+  whole number of squares, same scale on both axes (`diagram::lattice_size`, `lattice_place`). Independent of the magnet.
 - Digits are a built-in single-stroke handwriting; digits recorded earlier ("Eigene Ziffern") are still used.
 - A selected free wave (sine shape, held wave) gets **In Koordinatensystem**: a coordinate system is built around it
   and the wave becomes a sine signal with round values (period 2, amplitude 1).

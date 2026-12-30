@@ -26,6 +26,11 @@ const CROSS_SHARE: f32 = 0.25;
 const CROSS_MIN: f32 = 2.0;
 /// A flat stroke beside a fraction bar and at most this far from its height is an operator (=, -), not its writing.
 const BESIDE_AXIS: f32 = 10.0;
+/// An upright stroke of at least this height (page points) and at most this width relative to it closes a fraction.
+const WALL_MIN: f32 = 12.0;
+const WALL_SLIM: f32 = 0.4;
+/// Distance the bar keeps from it.
+const WALL_GAP: f32 = 1.5;
 /// Share of the height of a root that writing must start above its baseline to belong under it.
 const ROOT_LINE: f32 = 0.2;
 /// Largest extent (page points) of an i/j dot.
@@ -451,9 +456,18 @@ fn fit_bar(
         return None;
     }
     let gap = 60f32.min(22f32.max(0.6 * len));
+    // An evaluation line "|" or a bracket beside the fraction closes it: what stands behind belongs to that sign.
+    let (from, to) = walls(bar, ink, self_id);
+    let inside = |c: &Ink| c.cx() > from && c.cx() < to;
+    if must.id != self_id && !inside(must) {
+        return None;
+    }
     // Writing that lies completely beside the stroke does not lengthen it: a label, a term or the next fraction on
     // the same line are no numerator. A bar grows only with what is written over or under it afterwards (`must`).
     let keep = |c: &Ink| {
+        if !inside(c) {
+            return false;
+        }
         let under = c.r >= bar[0] && c.l <= bar[1];
         let operator = c.b - c.t <= 3.5 && (c.cy() - y).abs() <= BESIDE_AXIS;
         if operator || (c.t < y - CROSS_MIN && c.b > y + CROSS_MIN) {
@@ -503,7 +517,67 @@ fn fit_bar(
         return None;
     }
     let pad = (0.12 * (x2 - x1)).clamp(3.0, 8.0);
-    Some([x1 - pad, y, x2 + pad])
+    let (x1, x2) = (
+        (x1 - pad).max(from + WALL_GAP),
+        (x2 + pad).min(to - WALL_GAP),
+    );
+    (x2 - x1 >= MIN_BAR).then_some([x1, y, x2])
+}
+
+/// Where upright strokes (evaluation line, bracket) beside the bar or on its outer quarter pass its height: the
+/// nearest left and right of it. Infinite without one.
+fn walls(bar: &[f32], ink: &[Ink], self_id: &str) -> (f32, f32) {
+    let (x1, x2, y) = (bar[0], bar[1], bar[2]);
+    let quarter = 0.25 * (x2 - x1);
+    let (mut from, mut to) = (f32::NEG_INFINITY, f32::INFINITY);
+    for c in ink {
+        let h = c.b - c.t;
+        let reach = CROSS_MIN.max(CROSS_SHARE * h);
+        if c.id == self_id
+            || h < WALL_MIN
+            || c.r - c.l > WALL_SLIM * h
+            || c.t > y - reach
+            || c.b < y + reach
+        {
+            continue;
+        }
+        let Some(x) = c.pts.as_chunks::<3>().0.windows(2).find_map(|w| {
+            let (a, b) = (w[0], w[1]);
+            ((a[1] - y) * (b[1] - y) <= 0.0 && a[1] != b[1])
+                .then(|| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+        }) else {
+            continue;
+        };
+        if x <= x1 + quarter {
+            from = from.max(x);
+        } else if x >= x2 - quarter {
+            to = to.min(x);
+        }
+    }
+    (from, to)
+}
+
+/// A straight upright line or a bracket made by holding, as writing for [`process`]: it closes a fraction just like
+/// a handwritten one.
+pub fn upright_shape(shape: &crate::model::Shape) -> Option<Ink> {
+    let lines = match shape.k.as_str() {
+        "LINE" if shape.p.len() >= 4 => {
+            vec![vec![[shape.p[0], shape.p[1]], [shape.p[2], shape.p[3]]]]
+        }
+        k if k.starts_with("PAREN_") || k.starts_with("BRACKET_") => {
+            crate::geom::math_paths(k, &shape.p)?
+        }
+        _ => return None,
+    };
+    let pts = lines
+        .iter()
+        .max_by_key(|line| line.len())?
+        .iter()
+        .flat_map(|q| [q[0] as f32, q[1] as f32, 0.5])
+        .collect();
+    let ink = Ink::new(&shape.id, pts);
+    let h = ink.b - ink.t;
+    (h >= WALL_MIN && ink.r - ink.l <= WALL_SLIM * h).then_some(ink)
 }
 
 /// Does another stroke cut through the horizontal stroke `bar` (x left, x right, y)? Only a real cut counts: the other
@@ -1527,6 +1601,9 @@ const EQ_MAX_GAP: f32 = 16.0;
 /// the two strokes are rarely parallel.
 const EQ_MAX_TILT: f64 = 22.0;
 const EQ_MAX_DIFF: f64 = 18.0;
+/// The peak of the ">" of a double arrow lies at least this share of its height away from its upper and lower
+/// end. A "7" or a leaning "1" has its corner at the very top (0 to about 0.2).
+const ARROW_PEAK_MIN: f32 = 0.3;
 
 /// Like [`straight_bar`], but also for slanted strokes (up to about 22°): x left, x right, average height.
 fn loose_bar(p: &[f32]) -> Option<[f32; 3]> {
@@ -1807,10 +1884,15 @@ fn compare_sign(s: &Ink, ink: &[Ink], known: &HashSet<&str>) -> Option<Plan> {
     None
 }
 
-/// ">" (also written like a "7") directly right of two strokes one below the other: double arrow ⇒. The two
-/// strokes then reach up to the peak of the angle.
+/// ">" directly right of two strokes one below the other: double arrow ⇒. The two strokes then reach up to the
+/// peak of the angle. A digit after an equals sign ("= 7", "= 1") is far more common than an arrow, so here,
+/// unlike for ≥, a ">" written like a "7" does not count.
 fn implies_sign(s: &Ink, ink: &[Ink]) -> Option<Plan> {
     let chev = chevron(&s.pts).filter(|c| c.right)?;
+    let peak = (chev.apex[1] - chev.a[1].min(chev.b[1])) / chev.height();
+    if !(ARROW_PEAK_MIN..=1.0 - ARROW_PEAK_MIN).contains(&peak) {
+        return None;
+    }
     let lines: Vec<(&Ink, [f32; 3])> = ink
         .iter()
         .filter(|c| c.id != s.id)
@@ -2326,6 +2408,65 @@ mod tests {
         }
     }
 
+    /// User report 2026-12-29: ∂z/∂x with an evaluation line "|" and "0,−1" at its foot; the bar grew through the line.
+    #[test]
+    fn a_fraction_bar_never_grows_past_an_upright_line_or_a_bracket() {
+        let num = segment("num", (104.0, 82.0), (116.0, 97.0));
+        let den = segment("den", (104.0, 104.0), (116.0, 118.0));
+        let line = segment("bar", (97.0, 100.0), (123.0, 100.0));
+        let paren = Ink::new(
+            "paren",
+            (0..=10)
+                .flat_map(|i| {
+                    let t = i as f32 / 10.0;
+                    [121.0 + 24.0 * t * (1.0 - t), 78.0 + 48.0 * t, 0.5]
+                })
+                .collect(),
+        );
+        // Beside the bar, on its padded end, slightly slanted, and a closing bracket.
+        for wall in [
+            segment("wall", (126.0, 72.0), (126.0, 130.0)),
+            segment("wall", (120.0, 72.0), (120.0, 130.0)),
+            segment("wall", (128.0, 72.0), (124.0, 130.0)),
+            paren,
+        ] {
+            let bars = [BarRef {
+                id: "bar".into(),
+                x1: 97.0,
+                x2: 123.0,
+                y: 100.0,
+            }];
+            let mut ink = vec![num.clone(), den.clone(), line.clone(), wall.clone()];
+            for s in [
+                segment("zero", (130.0, 106.0), (137.0, 119.0)),
+                segment("comma", (139.0, 116.0), (138.0, 121.0)),
+                segment("minus", (141.0, 113.0), (147.0, 113.0)),
+                segment("one", (150.0, 105.0), (150.0, 119.0)),
+            ] {
+                ink.push(s.clone());
+                let (plan, _) = process(&s, &ink, &bars, &[], &none());
+                let outs = plan.map(|p| p.outs).unwrap_or_default();
+                assert!(
+                    outs.iter().all(|o| o.pts[2] <= 126.0),
+                    "{} after {:?}: {outs:?}",
+                    s.id,
+                    wall.pts[0]
+                );
+            }
+        }
+        // Without the line the denominator still grows.
+        let s = segment("more", (121.0, 104.0), (129.0, 118.0));
+        let ink = [num, den, line, s.clone()];
+        let bars = [BarRef {
+            id: "bar".into(),
+            x1: 97.0,
+            x2: 123.0,
+            y: 100.0,
+        }];
+        let (plan, _) = process(&s, &ink, &bars, &[], &none());
+        assert!(plan.expect("grows").outs[0].pts[2] > 129.0);
+    }
+
     #[test]
     fn a_root_does_not_take_in_the_next_line() {
         // Sign from x = 100 with its top at 100 and baseline at 130; "tan" of the next line starts just above it.
@@ -2536,14 +2677,8 @@ mod tests {
         // As written by hand: short first leg, peak close to the start, long leg back to the left.
         let hook = poly("h", &[(130., 90.), (141., 92.), (129., 113.)]);
         assert!(chevron(&hook.pts).is_some_and(|c| c.right));
-        // ⇒: equals sign (locked) and the "7" next to it, whose foot reaches back below the strokes.
-        let l1 = poly("l1", &[(100., 98.), (126., 98.)]);
-        let l2 = poly("l2", &[(100., 106.), (126., 106.)]);
-        let locked: HashSet<String> = ["l1".to_string(), "l2".to_string()].into();
-        let all = vec![l1, l2, hook.clone()];
-        let (plan, _) = process(&hook, &all, &[], &[], &locked);
-        assert_eq!(plan.expect("⇒").sign, CompareSign::Implies);
-        // ≥: the same "7" with a bar below it.
+        // ≥: the "7" with a bar below it. After an equals sign it stays a digit, see
+        // `a_seven_or_one_after_an_equals_sign_stays_a_digit`.
         let bar = poly("b", &[(126., 118.), (142., 118.5)]);
         let all = vec![hook.clone(), bar.clone()];
         for last in [&bar, &hook] {
@@ -2553,7 +2688,7 @@ mod tests {
     }
 
     #[test]
-    fn long_underlines_and_steep_sevens_still_make_compare_and_implies_signs() {
+    fn long_underlines_and_large_angles_still_make_compare_and_implies_signs() {
         // "≤": round angle with a clearly longer bar below it.
         let chev = poly(
             "c",
@@ -2572,13 +2707,13 @@ mod tests {
             plan.expect("≤ mit langem Strich").sign,
             CompareSign::Compare
         );
-        // "=7": the peak lies almost at the start, the long leg falls steeply to the left.
-        let seven = poly("s", &[(532., 340.), (556., 345.), (527., 381.)]);
+        // Large, uneven ">": the lower leg is longer and ends further left.
+        let angle = poly("s", &[(532., 333.), (556., 350.), (527., 381.)]);
         let l1 = poly("l1", &[(484., 345.), (524., 346.)]);
         let l2 = poly("l2", &[(486., 355.), (526., 354.)]);
-        let all = vec![l1, l2, seven.clone()];
-        let (plan, _) = process(&seven, &all, &[], &[], &none());
-        let plan = plan.expect("⇒ mit steiler 7");
+        let all = vec![l1, l2, angle.clone()];
+        let (plan, _) = process(&angle, &all, &[], &[], &none());
+        let plan = plan.expect("⇒ mit grossem Winkel");
         assert_eq!(plan.sign, CompareSign::Implies);
         // The arrowhead is even: both legs equally long and centered between the strokes.
         let head = &plan.outs[2].pts;
@@ -2637,9 +2772,9 @@ mod tests {
             assert!(plan.is_none_or(|p| p.sign != CompareSign::Implies));
         }
         // The arrow leaves a small gap between the strokes and the head.
-        let seven = poly("s", &[(130., 90.), (141., 92.), (129., 113.)]);
+        let angle = poly("s", &[(130., 91.), (141., 101.), (129., 113.)]);
         let locked: HashSet<String> = ["l1".to_string(), "l2".to_string()].into();
-        let (plan, _) = process(&seven, &[l1, l2, seven.clone()], &[], &[], &locked);
+        let (plan, _) = process(&angle, &[l1, l2, angle.clone()], &[], &[], &locked);
         let plan = plan.expect("⇒");
         let line_end = plan.outs[0]
             .pts
@@ -2656,6 +2791,48 @@ mod tests {
             "Abstand {}",
             head_start - line_end
         );
+    }
+
+    #[test]
+    fn a_seven_or_one_after_an_equals_sign_stays_a_digit() {
+        let l1 = poly("l1", &[(100., 98.), (126., 98.)]);
+        let l2 = poly("l2", &[(100., 106.), (126., 106.)]);
+        let digits: [&[(f32, f32)]; 7] = [
+            // "7": flat top, foot between its ends, below its start and left of it
+            &[(130., 92.), (142., 92.), (134., 113.)],
+            &[(130., 90.), (141., 92.), (129., 113.)],
+            &[(131., 91.), (143., 94.), (128., 114.)],
+            // "7" with a hook at the start and with a rounded corner
+            &[(130., 94.), (131., 91.), (142., 92.), (133., 113.)],
+            &[
+                (130., 91.),
+                (139., 91.5),
+                (141., 95.),
+                (138., 101.),
+                (131., 113.),
+            ],
+            // "1" leaning so far that its foot ends left of the peak
+            &[(130., 97.), (137., 90.), (132., 112.)],
+            &[(131., 95.), (138., 90.), (130., 112.)],
+        ];
+        for (i, pts) in digits.iter().enumerate() {
+            let d = poly("d", pts);
+            for locked in [none(), ["l1".to_string(), "l2".to_string()].into()] {
+                let all = vec![l1.clone(), l2.clone(), d.clone()];
+                let (plan, _) = process(&d, &all, &[], &[], &locked);
+                assert!(
+                    plan.is_none_or(|p| p.sign != CompareSign::Implies),
+                    "digit {i} became an arrow"
+                );
+            }
+        }
+        // A real ">" still makes the arrow, also with a peak clearly above or below the middle.
+        for peak in [99., 102., 105.] {
+            let c = poly("c", &[(129., 92.), (141., peak), (129., 112.)]);
+            let all = vec![l1.clone(), l2.clone(), c.clone()];
+            let (plan, _) = process(&c, &all, &[], &[], &none());
+            assert_eq!(plan.expect("⇒").sign, CompareSign::Implies);
+        }
     }
 
     #[test]

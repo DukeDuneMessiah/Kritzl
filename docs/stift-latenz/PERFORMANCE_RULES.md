@@ -215,3 +215,14 @@ Measured with `app_write_bench` (UI thread, app frame):
 Not changed: present thread, Wayland reader, raw path and predictor; unchanged since 2026-11-08. Still to be checked on the
 device: F12 while writing in a window, tiled and in fullscreen, on Windows and Linux; Mailbox against the black frames in
 Windows fullscreen.
+
+## 2026-12-30: hovering pen on Android, tool keys, pen button at the edge
+
+`pen.rs` no longer sends egui a pointer position for a hovering pen on Android (`hover_moves_pointer`). The position was
+never set there, so every stroke ended with a pointer at (0, 0) and a redraw of the top left button. On Windows and Linux the
+path is the same as before. Tool keys are looked up only when a key event arrives, the pen button at the edge is off by
+default and draws nothing then.
+
+`app_write_bench` on Linux (RTX 5060 Ti), two alternating runs per layout, writing p50 before / after: Ribbon
+0.216 / 0.215–0.222 ms, classic 0.251–0.252 / 0.253 ms, simplified 0.204–0.206 / 0.202–0.203 ms, tool row at the top
+0.281–0.284 / 0.282–0.285 ms. Not measured on an Android device.

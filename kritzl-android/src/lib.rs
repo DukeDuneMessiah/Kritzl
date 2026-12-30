@@ -1,4 +1,4 @@
-//! **Kritzl Neu** (Rust, the new Android app), not to be confused with the legacy Kotlin app `Kritzel/` (`ch.kritzel.app`).
+//! **Kritzl** for Android (Rust; called "Kritzl Neu" up to v0.8.2), not to be confused with the legacy Kotlin app `Kritzel/` (`ch.kritzel.app`).
 //! Thin Android host: `android_main` starts the shared egui UI from `kritzl-desktop`.
 //! See docs/ANDROID.md.
 #![cfg(target_os = "android")]

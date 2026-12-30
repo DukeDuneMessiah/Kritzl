@@ -4167,6 +4167,11 @@ impl Editor {
         let w = 380.0;
         let h = diagram::natural_height(&spec, w);
         let limits = (!self.is_endless_page()).then_some((pw, ph));
+        // On squared paper the axes and ticks lie on its lines.
+        let lattice = self.paper_lattice();
+        let (w, h) = lattice
+            .and_then(|(cell, _)| diagram::lattice_size(&spec, (w, h), cell, limits))
+            .unwrap_or((w, h));
         let (x, y) = at.unwrap_or_else(|| {
             let (cx, cy) = self.canvas_rect.map_or((pw / 2.0, ph / 3.0), |rect| {
                 let (x, y) = self.view(rect).to_page(rect.center());
@@ -4202,6 +4207,9 @@ impl Editor {
         } else {
             (x, y)
         };
+        let (x, y) = lattice.map_or((x, y), |lattice| {
+            diagram::lattice_place(&spec, (x, y, w, h), lattice, limits, &others)
+        });
         let mut s = serde_json::Map::new();
         spec.write_into(&mut s);
         self.next_id += 1;
@@ -11027,6 +11035,35 @@ mod tests {
             d.x,
             d.y
         );
+    }
+
+    /// User wish 2026-12-29: on squared paper a new coordinate system lies on the squares, wherever it is inserted.
+    #[test]
+    fn a_new_coordinate_system_lies_on_the_squares_of_the_page() {
+        for at in [Some((63.0, 87.0)), Some((0.0, 0.0)), None] {
+            let mut ed = editor_pages(1, Tool::Pen("BALLPOINT"));
+            ed.file.meta.pages[0].tpl = "GRID".into();
+            let (cell, origin) = ed.paper_lattice().expect("squares");
+            ed.insert_coordinate_system(at);
+            let Some(Element::Diagram(d)) = ed.elements().last() else {
+                panic!("a chart")
+            };
+            let geo = diagram::Geo::from_element(d);
+            let plot = diagram::frame_of(&geo).unwrap();
+            let unit = plot.pw / (geo.spec.x.max - geo.spec.x.min);
+            let zero = (
+                plot.px - geo.spec.x.min * unit,
+                plot.py + geo.spec.y.max * unit,
+            );
+            for v in [
+                (zero.0 - origin[0]) / cell,
+                (zero.1 - origin[1]) / cell,
+                unit / cell,
+            ] {
+                assert!((v - v.round()).abs() < 1e-6, "{at:?}: {v} squares");
+            }
+            assert!(d.x >= 0.0 && d.y >= 0.0 && d.x + d.w <= 600.0);
+        }
     }
 
     /// A complex plane keeps one scale on both axes when a number is typed over: both axes are relabeled, and the

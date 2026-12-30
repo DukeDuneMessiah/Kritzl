@@ -174,6 +174,17 @@ impl Editor {
                     && f64::from(i.t) <= pad_b
             })
             .collect();
+        // Evaluation lines and brackets made by holding close a fraction too.
+        let window = |i: &Ink| {
+            f64::from(i.r) >= pad_l
+                && f64::from(i.l) <= pad_r
+                && f64::from(i.b) >= pad_t
+                && f64::from(i.t) <= pad_b
+        };
+        ink.extend(self.elements().iter().filter_map(|e| match e {
+            Element::Shape(sh) => math::upright_shape(sh).filter(window),
+            _ => None,
+        }));
         ink.push(new.clone());
         let session = math::session_of(self.elements());
         let (plan, note) = math::process_with(
@@ -436,6 +447,30 @@ mod tests {
             })
             .collect();
         stroke(id, &pts)
+    }
+
+    /// The evaluation line may also have been made straight by holding: then it is a shape, not ink.
+    #[test]
+    fn a_held_evaluation_line_closes_the_fraction() {
+        for held in [true, false] {
+            let mut ed = editor();
+            ed.append_element(digit("z", 100.0, 100.0, 118.0, 130.0));
+            ed.append_element(digit("n", 100.0, 160.0, 118.0, 190.0));
+            assert!(ed.try_math(&bar("b", 95.0, 125.0, 145.0)));
+            if held {
+                ed.append_element(
+                    serde_json::from_value(serde_json::json!({
+                        "t":"f","id":"wall","k":"LINE","pen":"BALLPOINT","c":-16777216,"w":1.0,
+                        "p":[128.0, 90.0, 128.0, 205.0]
+                    }))
+                    .unwrap(),
+                );
+            }
+            let foot = digit("foot", 131.0, 165.0, 143.0, 190.0);
+            ed.append_element(foot.clone());
+            let grew = ed.try_math(&foot);
+            assert_eq!(grew, !held, "held {held}: {:?}", ed.math.note);
+        }
     }
 
     #[test]
@@ -962,7 +997,7 @@ mod tests {
                 (350.0, "Kleiner gleich: < mit einem Strich darunter"),
                 (
                     470.0,
-                    "Gleichpfeil: ein > (auch wie eine 7 geschrieben) direkt hinter dem Gleichheitszeichen",
+                    "Gleichpfeil: ein > direkt hinter dem Gleichheitszeichen",
                 ),
             ];
             for (i, (y, text)) in notes.iter().enumerate() {
@@ -998,7 +1033,7 @@ mod tests {
                 segments(&format!("{page}-p2"), &[(100.0, 520.0), (126.0, 520.5)]),
                 segments(
                     &format!("{page}-p3"),
-                    &[(130.0, 504.0), (141.0, 506.0), (129.0, 527.0)],
+                    &[(130.0, 505.0), (141.0, 515.0), (129.0, 527.0)],
                 ),
             ];
             for st in strokes {

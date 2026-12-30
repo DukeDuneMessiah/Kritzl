@@ -192,7 +192,7 @@ impl Editor {
             Tool::Text => Some(Row::Text),
             Tool::Laser => Some(Row::Laser),
             Tool::Bucket => Some(Row::Bucket),
-            Tool::Hand => None,
+            Tool::Hand | Tool::Zoom => None,
         }
     }
 
@@ -292,7 +292,8 @@ impl Editor {
                 Row::Marker => mode + sep + 3.0 * slot + sep + palette,
                 Row::Eraser => 156.0 + BTN + sep + 3.0 * slot,
                 Row::Shape if fold >= 1 => COMPACT_W + BTN + sep + 78.0,
-                Row::Shape => 11.0 * BTN + 2.0 * sep + sep + 78.0,
+                // The shapes with a line between them, the math signs, the look.
+                Row::Shape => (ShapeChoice::ALL.len() + 1) as f32 * BTN + 2.0 * sep + 78.0,
                 Row::Lasso => 128.0 + BTN + sep + 144.0,
                 // Exactly the buttons: the ends then follow the panel's round ends (`tile_corners`).
                 Row::Text => 240.0,
@@ -1286,7 +1287,7 @@ impl Editor {
     ) -> f32 {
         let ink = i32::from_be_bytes([th.ink.a(), th.ink.r(), th.ink.g(), th.ink.b()]) as i64;
         for (index, (choice, label)) in ShapeChoice::ALL.into_iter().enumerate() {
-            if index == 5 {
+            if index == 6 {
                 x = row_separator(p, th, x, cy);
             }
             let r = Rect::from_center_size(pos2(x + BTN / 2.0, cy), vec2(BTN, BTN));

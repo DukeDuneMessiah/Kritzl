@@ -32,7 +32,7 @@ build-options:
     CARGO_HOME: /run/build/kritzl/cargo
     CARGO_NET_OFFLINE: 'true'
     # Shown in the settings and the crash log. Same value as the tag below.
-    KRITZL_VERSION: v0.8.2
+    KRITZL_VERSION: v0.8.3
 
 modules:
   # The runtime has no git, and "Git as a storage location" calls it.
@@ -66,7 +66,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/DukeDuneMessiah/Kritzl.git
-        tag: v0.8.2
+        tag: v0.8.3
         commit: be6878a9198197936a2a3bb091ec24dd2138eaa3
       # Generated from Cargo.lock, see packaging/README.md.
       - cargo-sources.json

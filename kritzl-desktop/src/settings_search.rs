@@ -265,6 +265,7 @@ mod tests {
         let settings = Settings::default();
         let before = settings.clone();
         let info = Info {
+            other_root: false,
             backend: String::new(),
             last_signal: String::new(),
             press_gap: None,
@@ -373,6 +374,7 @@ mod tests {
         let mut state = PageState::default();
         let mut icons = Icons::default();
         let info = Info {
+            other_root: false,
             backend: String::new(),
             last_signal: String::new(),
             press_gap: None,

@@ -663,9 +663,7 @@ impl Editor {
             if self.lock_sideways {
                 a.x = rect.width() * 0.5;
             }
-            let nz = (self.zoom * zd).clamp(0.1, 8.0);
-            self.offset = a - (a - self.offset) * (nz / self.zoom);
-            self.zoom = nz;
+            let nz = self.zoom_about(a, zd);
             if let Some(touch) = multi {
                 self.offset.y += touch.translation_delta.y;
                 if !self.lock_sideways {
@@ -1025,6 +1023,64 @@ pub(super) fn paper_swatch(ui: &mut Ui, color: u32, on: bool) -> egui::Response 
     }
     response
 }
+
+impl Editor {
+    /// Zooms by `factor`; the point `at` (relative to the canvas) stays in place. Returns the new zoom.
+    fn zoom_about(&mut self, at: Vec2, factor: f32) -> f32 {
+        let zoom = (self.zoom * factor).clamp(0.1, 8.0);
+        self.offset = at - (at - self.offset) * (zoom / self.zoom);
+        self.zoom = zoom;
+        zoom
+    }
+
+    /// Zoom tool: dragging up or right enlarges, down or left shrinks, around the point of the press; a tap enlarges.
+    /// Returns true if the sample belongs to it.
+    pub(super) fn zoom_sample(&mut self, s: &crate::pen::Sample, cx: &CanvasFrame) -> bool {
+        use crate::pen::Phase;
+        if self.tool == Tool::Zoom
+            && s.phase == Phase::Down
+            && !(s.src == Source::Touch && self.stylus_only)
+            && cx.allow_start
+            && self.may_start_at(s.pos, cx)
+        {
+            self.zoom_drag = Some((s.pos, s.pos, false));
+            self.fling = None;
+            return true;
+        }
+        let Some((anchor, last, moved)) = self.zoom_drag else {
+            return false;
+        };
+        let end = matches!(s.phase, Phase::Up | Phase::Cancel);
+        let moved = moved || anchor.distance(s.pos) > ZOOM_TAP_SLOP;
+        // The key was let go before the pen: the rest of this contact does nothing.
+        if self.tool == Tool::Zoom && !self.lock_zoom {
+            let factor = if moved {
+                let way = (last.y - s.pos.y) + (s.pos.x - last.x);
+                (way * ZOOM_PER_POINT).exp()
+            } else if s.phase == Phase::Up {
+                ZOOM_TAP
+            } else {
+                1.0
+            };
+            if factor != 1.0 {
+                self.zoom_about(anchor - cx.rect.min, factor);
+                if !self.scroll_mode() && self.page_ref().endless != Some(true) {
+                    self.keep_page_in_view(cx.rect);
+                }
+            }
+        }
+        let last = if moved { s.pos } else { last };
+        self.zoom_drag = (!end).then_some((anchor, last, moved));
+        true
+    }
+}
+
+/// Zoom tool: 140 points of way double the size.
+const ZOOM_PER_POINT: f32 = 0.005;
+/// Zoom tool: what a tap enlarges by.
+const ZOOM_TAP: f32 = 1.5;
+/// Below this way a press is a tap.
+const ZOOM_TAP_SLOP: f32 = 4.0;
 
 #[cfg(test)]
 mod tests {

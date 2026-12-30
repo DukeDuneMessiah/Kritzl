@@ -1143,6 +1143,7 @@ impl Split {
             ed.hold_delay = primary.hold_delay;
             ed.pen_wheel = primary.pen_wheel;
             ed.pen_wheel_delay = primary.pen_wheel_delay;
+            ed.pen_hold_lasso = primary.pen_hold_lasso;
             ed.double_tip = primary.double_tip;
             ed.hover_marker = primary.hover_marker;
             ed.hover_dot = primary.hover_dot;
