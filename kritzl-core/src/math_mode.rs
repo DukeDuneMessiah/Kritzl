@@ -1601,6 +1601,9 @@ const EQ_MAX_GAP: f32 = 16.0;
 /// the two strokes are rarely parallel.
 const EQ_MAX_TILT: f64 = 22.0;
 const EQ_MAX_DIFF: f64 = 18.0;
+/// The peak of the ">" of a double arrow lies at least this share of its height away from its upper and lower
+/// end. A "7" or a leaning "1" has its corner at the very top (0 to about 0.2).
+const ARROW_PEAK_MIN: f32 = 0.3;
 
 /// Like [`straight_bar`], but also for slanted strokes (up to about 22°): x left, x right, average height.
 fn loose_bar(p: &[f32]) -> Option<[f32; 3]> {
@@ -1881,10 +1884,15 @@ fn compare_sign(s: &Ink, ink: &[Ink], known: &HashSet<&str>) -> Option<Plan> {
     None
 }
 
-/// ">" (also written like a "7") directly right of two strokes one below the other: double arrow ⇒. The two
-/// strokes then reach up to the peak of the angle.
+/// ">" directly right of two strokes one below the other: double arrow ⇒. The two strokes then reach up to the
+/// peak of the angle. A digit after an equals sign ("= 7", "= 1") is far more common than an arrow, so here,
+/// unlike for ≥, a ">" written like a "7" does not count.
 fn implies_sign(s: &Ink, ink: &[Ink]) -> Option<Plan> {
     let chev = chevron(&s.pts).filter(|c| c.right)?;
+    let peak = (chev.apex[1] - chev.a[1].min(chev.b[1])) / chev.height();
+    if !(ARROW_PEAK_MIN..=1.0 - ARROW_PEAK_MIN).contains(&peak) {
+        return None;
+    }
     let lines: Vec<(&Ink, [f32; 3])> = ink
         .iter()
         .filter(|c| c.id != s.id)
@@ -2669,14 +2677,8 @@ mod tests {
         // As written by hand: short first leg, peak close to the start, long leg back to the left.
         let hook = poly("h", &[(130., 90.), (141., 92.), (129., 113.)]);
         assert!(chevron(&hook.pts).is_some_and(|c| c.right));
-        // ⇒: equals sign (locked) and the "7" next to it, whose foot reaches back below the strokes.
-        let l1 = poly("l1", &[(100., 98.), (126., 98.)]);
-        let l2 = poly("l2", &[(100., 106.), (126., 106.)]);
-        let locked: HashSet<String> = ["l1".to_string(), "l2".to_string()].into();
-        let all = vec![l1, l2, hook.clone()];
-        let (plan, _) = process(&hook, &all, &[], &[], &locked);
-        assert_eq!(plan.expect("⇒").sign, CompareSign::Implies);
-        // ≥: the same "7" with a bar below it.
+        // ≥: the "7" with a bar below it. After an equals sign it stays a digit, see
+        // `a_seven_or_one_after_an_equals_sign_stays_a_digit`.
         let bar = poly("b", &[(126., 118.), (142., 118.5)]);
         let all = vec![hook.clone(), bar.clone()];
         for last in [&bar, &hook] {
@@ -2686,7 +2688,7 @@ mod tests {
     }
 
     #[test]
-    fn long_underlines_and_steep_sevens_still_make_compare_and_implies_signs() {
+    fn long_underlines_and_large_angles_still_make_compare_and_implies_signs() {
         // "≤": round angle with a clearly longer bar below it.
         let chev = poly(
             "c",
@@ -2705,13 +2707,13 @@ mod tests {
             plan.expect("≤ mit langem Strich").sign,
             CompareSign::Compare
         );
-        // "=7": the peak lies almost at the start, the long leg falls steeply to the left.
-        let seven = poly("s", &[(532., 340.), (556., 345.), (527., 381.)]);
+        // Large, uneven ">": the lower leg is longer and ends further left.
+        let angle = poly("s", &[(532., 333.), (556., 350.), (527., 381.)]);
         let l1 = poly("l1", &[(484., 345.), (524., 346.)]);
         let l2 = poly("l2", &[(486., 355.), (526., 354.)]);
-        let all = vec![l1, l2, seven.clone()];
-        let (plan, _) = process(&seven, &all, &[], &[], &none());
-        let plan = plan.expect("⇒ mit steiler 7");
+        let all = vec![l1, l2, angle.clone()];
+        let (plan, _) = process(&angle, &all, &[], &[], &none());
+        let plan = plan.expect("⇒ mit grossem Winkel");
         assert_eq!(plan.sign, CompareSign::Implies);
         // The arrowhead is even: both legs equally long and centered between the strokes.
         let head = &plan.outs[2].pts;
@@ -2770,9 +2772,9 @@ mod tests {
             assert!(plan.is_none_or(|p| p.sign != CompareSign::Implies));
         }
         // The arrow leaves a small gap between the strokes and the head.
-        let seven = poly("s", &[(130., 90.), (141., 92.), (129., 113.)]);
+        let angle = poly("s", &[(130., 91.), (141., 101.), (129., 113.)]);
         let locked: HashSet<String> = ["l1".to_string(), "l2".to_string()].into();
-        let (plan, _) = process(&seven, &[l1, l2, seven.clone()], &[], &[], &locked);
+        let (plan, _) = process(&angle, &[l1, l2, angle.clone()], &[], &[], &locked);
         let plan = plan.expect("⇒");
         let line_end = plan.outs[0]
             .pts
@@ -2789,6 +2791,48 @@ mod tests {
             "Abstand {}",
             head_start - line_end
         );
+    }
+
+    #[test]
+    fn a_seven_or_one_after_an_equals_sign_stays_a_digit() {
+        let l1 = poly("l1", &[(100., 98.), (126., 98.)]);
+        let l2 = poly("l2", &[(100., 106.), (126., 106.)]);
+        let digits: [&[(f32, f32)]; 7] = [
+            // "7": flat top, foot between its ends, below its start and left of it
+            &[(130., 92.), (142., 92.), (134., 113.)],
+            &[(130., 90.), (141., 92.), (129., 113.)],
+            &[(131., 91.), (143., 94.), (128., 114.)],
+            // "7" with a hook at the start and with a rounded corner
+            &[(130., 94.), (131., 91.), (142., 92.), (133., 113.)],
+            &[
+                (130., 91.),
+                (139., 91.5),
+                (141., 95.),
+                (138., 101.),
+                (131., 113.),
+            ],
+            // "1" leaning so far that its foot ends left of the peak
+            &[(130., 97.), (137., 90.), (132., 112.)],
+            &[(131., 95.), (138., 90.), (130., 112.)],
+        ];
+        for (i, pts) in digits.iter().enumerate() {
+            let d = poly("d", pts);
+            for locked in [none(), ["l1".to_string(), "l2".to_string()].into()] {
+                let all = vec![l1.clone(), l2.clone(), d.clone()];
+                let (plan, _) = process(&d, &all, &[], &[], &locked);
+                assert!(
+                    plan.is_none_or(|p| p.sign != CompareSign::Implies),
+                    "digit {i} became an arrow"
+                );
+            }
+        }
+        // A real ">" still makes the arrow, also with a peak clearly above or below the middle.
+        for peak in [99., 102., 105.] {
+            let c = poly("c", &[(129., 92.), (141., peak), (129., 112.)]);
+            let all = vec![l1.clone(), l2.clone(), c.clone()];
+            let (plan, _) = process(&c, &all, &[], &[], &none());
+            assert_eq!(plan.expect("⇒").sign, CompareSign::Implies);
+        }
     }
 
     #[test]

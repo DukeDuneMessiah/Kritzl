@@ -997,7 +997,7 @@ mod tests {
                 (350.0, "Kleiner gleich: < mit einem Strich darunter"),
                 (
                     470.0,
-                    "Gleichpfeil: ein > (auch wie eine 7 geschrieben) direkt hinter dem Gleichheitszeichen",
+                    "Gleichpfeil: ein > direkt hinter dem Gleichheitszeichen",
                 ),
             ];
             for (i, (y, text)) in notes.iter().enumerate() {
@@ -1033,7 +1033,7 @@ mod tests {
                 segments(&format!("{page}-p2"), &[(100.0, 520.0), (126.0, 520.5)]),
                 segments(
                     &format!("{page}-p3"),
-                    &[(130.0, 504.0), (141.0, 506.0), (129.0, 527.0)],
+                    &[(130.0, 505.0), (141.0, 515.0), (129.0, 527.0)],
                 ),
             ];
             for st in strokes {

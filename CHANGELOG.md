@@ -20,6 +20,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 - **Evaluation lines in math mode:** a fraction bar no longer grows through an upright line or a bracket beside the
   fraction, for example when you write the point at the foot of "∂z/∂x |".
+- **"= 7" and "= 1" in math mode:** a 7 or a slanted 1 after an equals sign stays a digit and no longer turns into the
+  arrow ⇒. For the arrow, write a clear ">" with its tip in the middle.
 
 ## v0.8.2
 
