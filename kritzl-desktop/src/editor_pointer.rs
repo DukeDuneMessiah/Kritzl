@@ -2958,4 +2958,38 @@ mod tests {
         }
         qa_render::save(&ctx, output.unwrap(), 640.0, 480.0, "bild-gedreht");
     }
+
+    /// GitHub #5: while handwriting a finger tap leaves no blinking caret between the lines; other tools keep it.
+    #[test]
+    fn a_finger_tap_sets_the_insertion_caret_only_beside_handwriting() {
+        use super::super::test_util::{editor_pages, frame_at, touch};
+        use crate::pen::Phase;
+        for (tool, caret) in [
+            (Tool::Pen("FOUNTAIN"), false),
+            (Tool::Eraser, false),
+            (Tool::Lasso, true),
+        ] {
+            let mut ed = editor_pages(1, tool);
+            ed.stylus_only = true;
+            let ctx = egui::Context::default();
+            let at = pos2(400.0, 300.0);
+            frame_at(&mut ed, &ctx, Some(0), vec![], vec![]);
+            frame_at(
+                &mut ed,
+                &ctx,
+                Some(10),
+                vec![],
+                vec![touch(Phase::Down, at, 10.0)],
+            );
+            frame_at(
+                &mut ed,
+                &ctx,
+                Some(60),
+                vec![],
+                vec![touch(Phase::Up, at, 60.0)],
+            );
+            frame_at(&mut ed, &ctx, Some(1200), vec![], vec![]);
+            assert_eq!(ed.caret_point().is_some(), caret);
+        }
+    }
 }

@@ -1298,3 +1298,17 @@ Open:
 - **Names of icons while the pen hovers (tablet):** the tablet shows no tooltips because they stayed open after a tap and
   covered the tools (PLATFORM_DIFFERENCES.md, "Tooltips"). A name that appears only while the pen rests in the air, and never
   after a tap, needs trying out on a tablet.
+
+## 2026-12-30: Feedback on v0.8.2 (GitHub #5, #6, #7, #9)
+
+Done:
+- **Choose the notebook folder on Android (#9):** system folder picker with access to all files, asked for only then.
+- **Pen pointer over menus (#7):** the drawn pointer also shows above pop-ups.
+- **Keyboard shortcuts per tool with hold, switch and toggle (#6)**, and the lasso by holding the pen still, with a delay and
+  automatic return.
+- **Shapes by hand as the default of the shape tool, a pen button at the edge, no flicker and no caret while handwriting,
+  blueprint only on its own tile (#5).**
+
+Open:
+- **Latency on Android (PR #3, comment of 2026-12-30):** the contributor still sees lag on a Redmi Pad 2 and works on a branch
+  (present mode, motion history, per-pen stabilizer and prediction). Measure before and after on a tablet before taking it.

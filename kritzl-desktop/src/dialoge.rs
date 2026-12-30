@@ -15,17 +15,129 @@ pub fn pick_folder(title: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).pick_folder()
 }
 
-/// Android (phase 0): placeholder for the Storage Access Framework. "Choose folder" returns the
-/// app's own folder in external storage (`Android/data/ch.kritzel.rust/files/Kritzel`), which can be
-/// filled via `adb push`. Replaced by SAF in phase 1.
+/// Android: the app's own folder in external storage (`Android/data/ch.kritzel.rust/files/Kritzel`), where notebooks
+/// live until the user chooses another folder.
 #[cfg(target_os = "android")]
 pub static ANDROID_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 #[cfg(target_os = "android")]
+/// Android: the system's folder picker (GitHub #9: "Choose folder" did nothing). Notebooks are ordinary files, so the
+/// chosen folder must have a real path; the Java helper first asks for file access, only when it is missing.
+/// Blocks the calling background thread. Why nothing was chosen is said in a system message.
 pub fn pick_folder(_title: &str) -> Option<PathBuf> {
-    let dir = ANDROID_ROOT.get()?.clone();
-    let _ = std::fs::create_dir_all(dir.join("_data"));
-    Some(dir)
+    use jni::objects::JValue;
+    let hint =
+        crate::i18n::t("Erlaube Kritzl den Zugriff auf Dateien und wähle danach den Ordner.");
+    let picked = {
+        let helper = JAVA_HELPER.get()?;
+        let mut env = helper.vm.attach_current_thread().ok()?;
+        let hint = env.new_string(hint).ok()?;
+        let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+        let value = env
+            .call_static_method(
+                &class,
+                "pickFolder",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&hint)],
+            )
+            .ok()?
+            .l()
+            .ok()?;
+        if value.is_null() {
+            let _ = env.exception_clear();
+            return None;
+        }
+        let picked: String = env
+            .get_string(&jni::objects::JString::from(value))
+            .ok()?
+            .into();
+        picked
+    };
+    if picked == "!" {
+        show_note("Ohne Zugriff auf Dateien kann Kritzl keinen anderen Ordner verwenden.");
+        return None;
+    }
+    let mut lines = picked.lines();
+    let folder = lines
+        .next()
+        .zip(lines.next())
+        .zip(lines.next())
+        .and_then(|((provider, id), storage)| tree_path(provider, id, storage))
+        .filter(|dir| writable(dir));
+    if folder.is_none() {
+        show_note(
+            "Dieser Ordner lässt sich nicht verwenden. Wähle einen Ordner auf dem Gerät oder der Speicherkarte.",
+        );
+    }
+    folder
+}
+
+/// Android: a short system message in the app's language (also above the system's own pages).
+#[cfg(target_os = "android")]
+fn show_note(text: &str) {
+    let Some(helper) = JAVA_HELPER.get() else {
+        return;
+    };
+    let Ok(mut env) = helper.vm.attach_current_thread() else {
+        return;
+    };
+    let result = (|| -> Result<(), jni::errors::Error> {
+        let text = env.new_string(crate::i18n::tx(text))?;
+        let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+        env.call_static_method(
+            &class,
+            "showNote",
+            "(Ljava/lang/String;)V",
+            &[jni::objects::JValue::Object(&text)],
+        )?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+}
+
+/// Whether files can really be created in `dir` (a file is written and removed again).
+#[cfg(target_os = "android")]
+fn writable(dir: &std::path::Path) -> bool {
+    let probe = dir.join(format!(".kritzl-{}.tmp", std::process::id()));
+    let ok = std::fs::write(&probe, b"kritzl").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
+/// Path of a folder chosen in Android's picker: `provider` and folder `id` of the tree address (`primary:Notes`,
+/// `1A2B-3C4D:Notes` on a memory card, `raw:/storage/…` from Downloads), `storage` is the shared storage
+/// (`/storage/emulated/0`). `None` for folders without a path on the device (cloud apps).
+#[cfg(any(target_os = "android", test))]
+fn tree_path(provider: &str, id: &str, storage: &str) -> Option<PathBuf> {
+    let storage = std::path::Path::new(storage);
+    let path = match provider {
+        "com.android.externalstorage.documents" => {
+            let (volume, rest) = id.split_once(':')?;
+            let base = match volume {
+                "primary" => storage.to_path_buf(),
+                "home" => storage.join("Documents"),
+                "" => return None,
+                card => std::path::Path::new("/storage").join(card),
+            };
+            if rest.is_empty() {
+                base
+            } else {
+                base.join(rest)
+            }
+        }
+        "com.android.providers.downloads.documents" => match id {
+            "downloads" => storage.join("Download"),
+            _ => PathBuf::from(id.strip_prefix("raw:")?),
+        },
+        _ => return None,
+    };
+    let plain = path.is_absolute()
+        && !path
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir));
+    plain.then_some(path)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1103,7 +1215,41 @@ pub fn save_file(
 
 #[cfg(test)]
 mod tests {
-    use super::mime_types;
+    use super::{mime_types, tree_path};
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_folder_from_the_android_picker_becomes_a_path() {
+        let docs = "com.android.externalstorage.documents";
+        let downloads = "com.android.providers.downloads.documents";
+        let at = |provider, id| tree_path(provider, id, "/storage/emulated/0");
+        let path = |p: &str| Some(PathBuf::from(p));
+        assert_eq!(at(docs, "primary:"), path("/storage/emulated/0"));
+        assert_eq!(
+            at(docs, "primary:Documents/Uni: Mathe"),
+            path("/storage/emulated/0/Documents/Uni: Mathe")
+        );
+        assert_eq!(
+            at(docs, "1A2B-3C4D:Notes"),
+            path("/storage/1A2B-3C4D/Notes")
+        );
+        assert_eq!(
+            at(docs, "home:Notes"),
+            path("/storage/emulated/0/Documents/Notes")
+        );
+        assert_eq!(
+            at(downloads, "raw:/storage/emulated/0/Download/Kritzl"),
+            path("/storage/emulated/0/Download/Kritzl")
+        );
+        assert_eq!(
+            at(downloads, "downloads"),
+            path("/storage/emulated/0/Download")
+        );
+        // Cloud apps and media ids have no path; nothing leads out of the chosen storage.
+        assert_eq!(at("com.google.android.apps.docs.storage", "acc=1"), None);
+        assert_eq!(at(downloads, "msd:42"), None);
+        assert_eq!(at(docs, "primary:../../data"), None);
+    }
 
     #[test]
     fn mime_types_for_known_and_unknown_extensions() {

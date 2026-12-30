@@ -153,10 +153,9 @@ impl Editor {
 
     /// Pen down with a writing pen: start waiting, if the wheel is switched on and there is something to show.
     pub(super) fn arm_pen_wheel(&mut self, ui: &Ui, screen: Pos2) {
-        if self.pen_wheel
+        if (self.pen_hold_lasso || (self.pen_wheel && !self.presets.is_empty()))
             && !self.read_only
             && matches!(self.tool, Tool::Pen(_))
-            && !self.presets.is_empty()
         {
             let since = ui.input(|i| i.time);
             self.pointer.wheel_arm = Some(WheelArm { screen, since });
@@ -180,7 +179,10 @@ impl Editor {
         let Some(arm) = &self.pointer.wheel_arm else {
             return;
         };
-        if !self.pen_wheel || !matches!(self.tool, Tool::Pen(_)) || !self.pen_hold_allowed() {
+        if !(self.pen_wheel || self.pen_hold_lasso)
+            || !matches!(self.tool, Tool::Pen(_))
+            || !self.pen_hold_allowed()
+        {
             self.pointer.wheel_arm = None;
             return;
         }
@@ -207,6 +209,11 @@ impl Editor {
         let center = arm.screen;
         // The started dot was not drawing: discard it, then show the ring.
         self.cancel_canvas_input();
+        if self.pen_hold_lasso {
+            self.begin_held_lasso(center);
+            ui.ctx().request_repaint();
+            return;
+        }
         self.pointer.wheel = Some(PenWheel {
             center,
             items: self.presets.iter().take(MAX_ITEMS).cloned().collect(),
@@ -214,6 +221,20 @@ impl Editor {
             bar_hover: None,
         });
         ui.ctx().request_repaint();
+    }
+
+    /// The resting pen becomes the lasso (GitHub #6): this contact draws the outline, and the pen comes back once
+    /// nothing is selected any more (`settle_held_tool`).
+    fn begin_held_lasso(&mut self, at: Pos2) {
+        let Some(rect) = self.canvas_rect else {
+            return;
+        };
+        let (x, y) = self.view(rect).to_page(at);
+        let pen = self.tool;
+        self.select_tool(Tool::Lasso);
+        self.lasso = Some(vec![f64::from(x), f64::from(y)]);
+        self.lasso_touch = false;
+        self.held_tool_return = Some((Tool::Lasso, pen));
     }
 
     /// While the wheel is open the pen belongs to it: moving highlights, lifting selects. Returns true if the sample
@@ -696,5 +717,53 @@ mod tests {
     fn the_middle_selects_nothing() {
         assert_eq!(segment_at(vec2(3.0, 4.0), 6, 20.0), None);
         assert_eq!(segment_at(vec2(30.0, 0.0), 0, 20.0), None);
+    }
+
+    /// GitHub #6: the resting pen becomes the lasso, and the pen comes back once the selection is gone.
+    #[test]
+    fn a_resting_pen_becomes_the_lasso_and_comes_back() {
+        let (mut ed, ctx) = (editor(), context());
+        ed.pen_wheel = false;
+        ed.pen_hold_lasso = true;
+        ed.presets.clear();
+        // A short line to select.
+        let at = pos2(700., 430.);
+        frame(&mut ed, &ctx, 0.1, vec![sample(Phase::Down, at)]);
+        frame(
+            &mut ed,
+            &ctx,
+            0.12,
+            vec![sample(Phase::Move, at + vec2(30., 0.))],
+        );
+        frame(
+            &mut ed,
+            &ctx,
+            0.14,
+            vec![sample(Phase::Up, at + vec2(60., 0.))],
+        );
+        assert_eq!(ed.elements().len(), 1);
+        let ring = [
+            (-40., -40.),
+            (100., -40.),
+            (100., 40.),
+            (-40., 40.),
+            (-40., -38.),
+        ];
+        let corner = |i: usize| at + vec2(ring[i].0, ring[i].1);
+        frame(&mut ed, &ctx, 1.0, vec![sample(Phase::Down, corner(0))]);
+        frame(&mut ed, &ctx, 2.5, vec![]);
+        assert!(ed.tool == Tool::Lasso && ed.lasso.is_some());
+        for i in 1..5 {
+            let time = 2.5 + i as f64 * 0.05;
+            frame(&mut ed, &ctx, time, vec![sample(Phase::Move, corner(i))]);
+        }
+        frame(&mut ed, &ctx, 2.8, vec![sample(Phase::Up, corner(4))]);
+        assert_eq!(ed.sel.len(), 1, "the line is selected");
+        frame(&mut ed, &ctx, 2.9, vec![]);
+        assert!(ed.tool == Tool::Lasso, "the selection can be used");
+        ed.sel.clear();
+        frame(&mut ed, &ctx, 3.0, vec![]);
+        assert!(ed.tool == Tool::Pen("BALLPOINT"));
+        assert_eq!(ed.elements().len(), 1, "the resting dot left nothing");
     }
 }

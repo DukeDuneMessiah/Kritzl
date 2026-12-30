@@ -78,6 +78,11 @@ impl Editor {
                 newest = Some(Instant::now());
                 continue;
             }
+            if self.zoom_sample(s, &cx) {
+                newest = Some(Instant::now());
+                cx.view = self.view(cx.rect);
+                continue;
+            }
             if self
                 .signal_owner()
                 .is_some_and(|owner| owner != s.src || s.phase == Phase::Down)
@@ -222,7 +227,7 @@ impl Editor {
     }
 
     /// Pen down only in the canvas, not on the selection bar and not on the navigation at the bottom right.
-    fn may_start_at(&self, pos: Pos2, cx: &CanvasFrame) -> bool {
+    pub(super) fn may_start_at(&self, pos: Pos2, cx: &CanvasFrame) -> bool {
         let rect = cx.rect;
         (cx.allow_start || self.comment_anchor_handle_at(pos, cx))
             && rect.contains(pos)
@@ -544,6 +549,10 @@ impl Editor {
                 y,
                 s.time_ms.unwrap_or_else(|| ui.input(|i| i.time) * 1000.),
             );
+        } else if self.free_shape() {
+            if cx.on_page(x, y) {
+                self.begin_live_stroke(ui, s, x, y, zoom);
+            }
         } else if self.tool == Tool::Text || self.tool == Tool::Shape {
             // A text box that runs over the page edge is opened there too.
             if cx.on_page(x, y) || (self.tool == Tool::Text && self.text_box_at(x as f64, y as f64))
@@ -726,7 +735,7 @@ impl Editor {
         } else if self.live.is_some() {
             if self.held_shapes.is_empty() {
                 self.extend_live_stroke(s, x, y);
-                if self.shape_recognition && self.ruler_edge.is_none() {
+                if self.holds_shapes() && self.ruler_edge.is_none() {
                     let now = (ui.input(|i| i.time) * 1000.0) as u64;
                     self.hold_point = Some((x as f64, y as f64));
                     self.shape_hold.set_delay_ms(self.hold_delay);
@@ -861,6 +870,7 @@ impl Editor {
         }
         self.predict_origin = None;
         self.predict_time_ms = None;
+        self.recognize_free_shape();
         self.shape_hold.cancel();
         // A pen tap on a number of the selected coordinate system makes it a field (no pop-up).
         if self.live.is_some()
@@ -972,8 +982,9 @@ impl Editor {
                     self.sel_bar = None;
                 }
                 // A finger tap marks where pasted content lands, but not while reading a PDF (GitHub issue 2: "the
-                // text cursor blinks after a tap"); there the menu of a long press pastes at the finger.
-                if s.src == Source::Touch && !self.has_pdf_background() {
+                // text cursor blinks after a tap"), nor between handwriting (GitHub #5); there the menu of a long
+                // press pastes and types at the finger.
+                if s.src == Source::Touch && !self.has_pdf_background() && !self.inking_tool() {
                     self.set_caret(x as f64, y as f64);
                 }
                 self.link_tap = Some((x, y));

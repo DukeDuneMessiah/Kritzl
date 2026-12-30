@@ -58,8 +58,31 @@ impl Editor {
         self.hold_ring = None;
     }
 
+    /// Whether resting the pen turns the stroke into a shape: the setting, and always in the freehand shape tool.
+    pub(super) fn holds_shapes(&self) -> bool {
+        self.shape_recognition || self.free_shape()
+    }
+
+    /// Freehand shape tool: the finished stroke becomes the shape it looks like, without holding. What looks like none
+    /// stays ink; "Strich behalten" brings the ink back.
+    pub(super) fn recognize_free_shape(&mut self) {
+        if !self.free_shape() || !self.held_shapes.is_empty() || self.ruler_edge.is_some() {
+            return;
+        }
+        let Some(points) = self.live.as_deref() else {
+            return;
+        };
+        self.shape_hold.set_templates(self.templates.clone());
+        self.shape_hold.set_math(None);
+        if let Some(result) = self.shape_hold.recognize_now(points, self.zoom as f64) {
+            self.hold_recognized(&result);
+            // The pen is already up: nothing follows it any more.
+            self.hold_adjustment = None;
+        }
+    }
+
     pub(super) fn tick_shape_hold(&mut self, ctx: &egui::Context, now: u64) {
-        if !self.shape_recognition || self.live.is_none() {
+        if !self.holds_shapes() || self.live.is_none() {
             self.cancel_shape_hold();
             return;
         }
@@ -70,110 +93,18 @@ impl Editor {
         self.shape_hold.set_templates(self.templates.clone());
         // Math mode protects the signs of a calculation (otherwise a fraction bar would become a line and a "0" an
         // ellipse); large shapes still come from holding.
-        self.shape_hold.set_math(
-            self.math_mode
-                .then_some(kritzl_core::shape_hold::MathRules {
+        self.shape_hold
+            .set_math((self.math_mode && !self.free_shape()).then_some(
+                kritzl_core::shape_hold::MathRules {
                     no_brackets: self.math.no_brackets,
-                }),
-        );
+                },
+            ));
         if let Some(result) = self.shape_hold.tick_at_zoom(
             now,
             self.live.as_deref().unwrap_or_default(),
             self.zoom as f64,
         ) {
-            let scene = (self.snap_enabled
-                // Arrows and curves keep their drawn geometry: snapping single control points would bend them.
-                && matches!(&result, Recognition::Shape(shape)
-                    if shape.kind != "ARROW" && !kritzl_core::curve_shapes::is_curve(shape.kind)))
-            .then(|| self.with_snap_grid(kritzl_core::snap::Scene::new(self.elements())));
-            // Width like the stroke just drawn (`finish_live_stroke`), without page scale: otherwise the shape gets
-            // several times thicker than the chosen pen on wide pages (PDF slides) (user report, 2026-11-16).
-            let pen = self.pen_name();
-            let mut width = self.width();
-            if self.pen_dash != 0 && !self.hl() {
-                // The shape stores its geometric width, while patterned ink uses the pen's medium-pressure width.
-                width = f64::from(ink::patterned_width(pen, width as f32));
-            }
-            // One seed per held shape, fixed for the whole hold so the hand-drawn wobble does not flicker.
-            let seed_base = self.next_id;
-            self.held_shapes = result
-                .shapes()
-                .iter()
-                .enumerate()
-                .map(|(index, shape)| {
-                    let ctrl = scene
-                        .as_ref()
-                        .and_then(|scene| {
-                            scene
-                                .refine(
-                                    shape.kind,
-                                    &shape.points,
-                                    self.snap_radius_at(16.0),
-                                    None,
-                                    1,
-                                    true,
-                                )
-                                .ok()
-                        })
-                        .unwrap_or_else(|| shape.points.clone());
-                    // A color of its own for recognized shapes (GitHub #2), unless off or a highlighter.
-                    let color = self.shape_colors.color_for(
-                        shape.kind,
-                        self.color() as i32 as i64,
-                        self.hl(),
-                    );
-                    let mut element = shape.as_element(ctrl, pen, color, width);
-                    if !self.schematic_mode
-                        && let Element::Shape(angle) = &mut element
-                        && angle.k == angle_shape::KIND
-                    {
-                        angle_shape::set_label(angle, false);
-                        angle_shape::set_dashed_mark(angle);
-                        Mark::None.store(angle);
-                    }
-                    // The held shape keeps the line style of the pen (dashed, dotted, dash-dot).
-                    self.apply_pen_dash(&mut element);
-                    self.apply_shape_look(
-                        &mut element,
-                        kritzl_core::sketch::seed(now_ms(), seed_base + index as u64),
-                    );
-                    element
-                })
-                .collect();
-            // In circuits every straight piece is a wire: a held angle stays two lines there.
-            if self.schematic_mode {
-                self.held_shapes = std::mem::take(&mut self.held_shapes)
-                    .into_iter()
-                    .flat_map(angle_as_lines)
-                    .collect();
-            }
-            // Straight lines, also with corners, connect to components and wires; ordinary drawings attract them
-            // no more than before.
-            self.hold_scene = ((self.snap_enabled || self.schematic_mode)
-                && result.shapes().iter().all(|shape| shape.kind == "LINE"))
-            .then(|| {
-                let circuit = kritzl_core::schematic::circuit(self.elements());
-                self.with_snap_grid(kritzl_core::snap::Scene::new(&circuit))
-            });
-            self.connect_held_lines();
-            self.hold_adjustment = self
-                .hold_point
-                .and_then(|point| {
-                    kritzl_core::shape_hold::Adjustment::new(
-                        &self.held_shapes,
-                        point,
-                        self.zoom as f64,
-                    )
-                })
-                .map(|adjustment| {
-                    (
-                        adjustment.with_magnet(self.snap_angle_on()),
-                        self.held_shapes.clone(),
-                    )
-                });
-            self.wet_mesh.clear();
-            self.wet_layer.reset();
-            self.marker_layer.reset();
+            self.hold_recognized(&result);
         }
         if let Some(deadline) = self.shape_hold.deadline() {
             let mut wait = deadline.saturating_sub(now);
@@ -200,6 +131,97 @@ impl Editor {
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(wait));
         }
+    }
+
+    /// Shows the recognized shapes in place of the live stroke, with pen, color, look and magnet applied.
+    fn hold_recognized(&mut self, result: &Recognition) {
+        let scene = (self.snap_enabled
+                // Arrows and curves keep their drawn geometry: snapping single control points would bend them.
+                && matches!(result, Recognition::Shape(shape)
+                    if shape.kind != "ARROW" && !kritzl_core::curve_shapes::is_curve(shape.kind)))
+        .then(|| self.with_snap_grid(kritzl_core::snap::Scene::new(self.elements())));
+        // Width like the stroke just drawn (`finish_live_stroke`), without page scale: otherwise the shape gets
+        // several times thicker than the chosen pen on wide pages (PDF slides) (user report, 2026-11-16).
+        let pen = self.pen_name();
+        let mut width = self.width();
+        if self.pen_dash != 0 && !self.hl() {
+            // The shape stores its geometric width, while patterned ink uses the pen's medium-pressure width.
+            width = f64::from(ink::patterned_width(pen, width as f32));
+        }
+        // One seed per held shape, fixed for the whole hold so the hand-drawn wobble does not flicker.
+        let seed_base = self.next_id;
+        self.held_shapes = result
+            .shapes()
+            .iter()
+            .enumerate()
+            .map(|(index, shape)| {
+                let ctrl = scene
+                    .as_ref()
+                    .and_then(|scene| {
+                        scene
+                            .refine(
+                                shape.kind,
+                                &shape.points,
+                                self.snap_radius_at(16.0),
+                                None,
+                                1,
+                                true,
+                            )
+                            .ok()
+                    })
+                    .unwrap_or_else(|| shape.points.clone());
+                // A color of its own for recognized shapes (GitHub #2), unless off or a highlighter.
+                let color =
+                    self.shape_colors
+                        .color_for(shape.kind, self.color() as i32 as i64, self.hl());
+                let mut element = shape.as_element(ctrl, pen, color, width);
+                if !self.schematic_mode
+                    && let Element::Shape(angle) = &mut element
+                    && angle.k == angle_shape::KIND
+                {
+                    angle_shape::set_label(angle, false);
+                    angle_shape::set_dashed_mark(angle);
+                    Mark::None.store(angle);
+                }
+                // The held shape keeps the line style of the pen (dashed, dotted, dash-dot).
+                self.apply_pen_dash(&mut element);
+                self.apply_shape_look(
+                    &mut element,
+                    kritzl_core::sketch::seed(now_ms(), seed_base + index as u64),
+                );
+                element
+            })
+            .collect();
+        // In circuits every straight piece is a wire: a held angle stays two lines there.
+        if self.schematic_mode {
+            self.held_shapes = std::mem::take(&mut self.held_shapes)
+                .into_iter()
+                .flat_map(angle_as_lines)
+                .collect();
+        }
+        // Straight lines, also with corners, connect to components and wires; ordinary drawings attract them
+        // no more than before.
+        self.hold_scene = ((self.snap_enabled || self.schematic_mode)
+            && result.shapes().iter().all(|shape| shape.kind == "LINE"))
+        .then(|| {
+            let circuit = kritzl_core::schematic::circuit(self.elements());
+            self.with_snap_grid(kritzl_core::snap::Scene::new(&circuit))
+        });
+        self.connect_held_lines();
+        self.hold_adjustment = self
+            .hold_point
+            .and_then(|point| {
+                kritzl_core::shape_hold::Adjustment::new(&self.held_shapes, point, self.zoom as f64)
+            })
+            .map(|adjustment| {
+                (
+                    adjustment.with_magnet(self.snap_angle_on()),
+                    self.held_shapes.clone(),
+                )
+            });
+        self.wet_mesh.clear();
+        self.wet_layer.reset();
+        self.marker_layer.reset();
     }
 
     /// Thin ring around the pen tip that fills while a resting stroke is about to become a shape.
@@ -1691,5 +1713,59 @@ Sehr duenne Marker (1.5 bis 4) eignen sich zum Unterstreichen. Im PDF-Export lie
         ed.elements_mut().extend(elements);
         ed.dirty = true;
         ed.save().unwrap();
+    }
+
+    /// GitHub #5: the shape tool starts with "Von Hand": a drawn circle becomes one on lifting, writing stays ink.
+    #[test]
+    fn a_shape_drawn_by_hand_is_recognized_on_lifting() {
+        let mut ed = editor_pages(1, Tool::Pen("BALLPOINT"));
+        ed.shape_recognition = false;
+        let ctx = egui::Context::default();
+        frame(&mut ed, &ctx, 0, vec![]);
+        ed.select_tool(Tool::Shape);
+        assert!(ed.shape_choice == ShapeChoice::Free);
+        let at = |i: usize| {
+            let t = i as f32 / 40.0 * std::f32::consts::TAU;
+            (320.0 + 70.0 * t.cos(), 260.0 + 70.0 * t.sin())
+        };
+        let (x, y) = at(0);
+        frame(&mut ed, &ctx, 10, vec![sample(Phase::Down, x, y)]);
+        for i in 1..=40 {
+            let (x, y) = at(i);
+            frame(
+                &mut ed,
+                &ctx,
+                10 + i as u64 * 10,
+                vec![sample(Phase::Move, x, y)],
+            );
+        }
+        let (x, y) = at(40);
+        frame(&mut ed, &ctx, 420, vec![sample(Phase::Up, x, y)]);
+        assert_eq!(ed.elements().len(), 1);
+        let Element::Shape(shape) = &ed.elements()[0] else {
+            panic!("a circle, not {:?}", ed.elements()[0])
+        };
+        assert_eq!(shape.k, "ELLIPSE");
+        // A wild zigzag is no shape: it stays as drawn.
+        frame(&mut ed, &ctx, 600, vec![sample(Phase::Down, 200.0, 420.0)]);
+        let zigzag = [
+            (230., 380.),
+            (225., 450.),
+            (260., 400.),
+            (240., 470.),
+            (300., 430.),
+            (250., 415.),
+        ];
+        for (i, (x, y)) in zigzag.into_iter().enumerate() {
+            frame(
+                &mut ed,
+                &ctx,
+                610 + i as u64 * 10,
+                vec![sample(Phase::Move, x, y)],
+            );
+        }
+        frame(&mut ed, &ctx, 700, vec![sample(Phase::Up, 250.0, 415.0)]);
+        assert_eq!(ed.elements().len(), 2);
+        assert!(matches!(ed.elements()[1], Element::Stroke(_)));
     }
 }

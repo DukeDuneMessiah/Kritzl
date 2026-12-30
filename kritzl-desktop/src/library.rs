@@ -5952,8 +5952,8 @@ impl OtherImport {
     /// menu.
     pub fn all() -> Vec<Self> {
         let mut list = vec![Self::OneNote];
-        // Folders need the folder picker of the PC; single PDFs go through "PDF öffnen" everywhere.
-        if !cfg!(any(target_arch = "wasm32", target_os = "android")) {
+        // Folders need a folder picker, which the browser lacks; single PDFs go through "PDF öffnen" everywhere.
+        if !cfg!(target_arch = "wasm32") {
             list.push(Self::PdfFolder);
         }
         list.extend(

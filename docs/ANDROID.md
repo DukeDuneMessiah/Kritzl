@@ -54,8 +54,8 @@ process. winit cannot run a second event loop in the same process.
   `kritzl-desktop/vendor/winit` (copy of 0.30.13) puts the `MotionEvent` tool type into the upper bits of the touch ID
   (`KRITZL_PATCH`); `pen.rs` evaluates it. Pen buttons, pressure, pen prediction via the shared UI, finger gestures,
   full-screen page overview, page flipping and "new page".
-- **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`), exchange via archive or
-  sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
+- **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`) unless another one is
+  chosen in the settings ("Choose folder …", asks for access to all files), exchange via archive or sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
   `pick_file` and `save_file` (via a cache file plus `commit_save` in `host::write_linked`). "Open PDF …" also accepts
   `.kritzel` archives; the notebook's own ID is kept, an identical ID creates a copy (`import_archive_notebook`). Export via
   the card menu or selection bar "Save as file (.kritzel)" (`start_archive_export`).

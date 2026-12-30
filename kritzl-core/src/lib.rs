@@ -58,6 +58,7 @@ pub mod ink_style;
 pub mod ink_text;
 pub mod integrand;
 pub mod interchange;
+pub mod key_shortcuts;
 pub mod library;
 pub mod library_sort;
 pub mod link_guard;

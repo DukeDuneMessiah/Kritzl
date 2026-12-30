@@ -12,11 +12,17 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("PRESET_PREV", "Vorheriger Stift"),
     ("UNDO", "Rückgängig"),
     ("REDO", "Wiederholen"),
+    ("PEN", "Stift"),
+    ("HIGHLIGHTER", "Textmarker"),
+    ("HAND", "Hand"),
+    ("ZOOM", "Zoomen"),
     ("LASSO", "Lasso"),
     ("CLIP", "Ausschnitt"),
     ("SCREEN_CLIP", "Bildschirmausschnitt"),
     ("TEXT", "Text"),
     ("SHAPE", "Formen"),
+    ("BUCKET", "Farbeimer"),
+    ("LASER", "Laserpointer"),
     ("RULER", "Lineal"),
     ("COPY", "Kopieren"),
     ("PASTE", "Einfügen"),
@@ -38,6 +44,12 @@ pub fn action_help(id: &str) -> &'static str {
         "LAST_TOOL" => "Zurück zum Werkzeug davor.",
         "PRESET_NEXT" => "Der nächste gespeicherte Stift aus der Leiste.",
         "PRESET_PREV" => "Der vorherige gespeicherte Stift aus der Leiste.",
+        "PEN" => "Zurück zum zuletzt benutzten Stift, vom Textmarker zum normalen Stift.",
+        "HIGHLIGHTER" => "Wechselt zum Textmarker und zurück.",
+        "HAND" => "Verschiebt die Seite; mit „halten“ nur solange die Taste gedrückt ist.",
+        "ZOOM" => "Ziehen vergrössert und verkleinert: nach oben oder rechts grösser. Ein Tipp vergrössert.",
+        "BUCKET" => "Wechselt zum Farbeimer und zurück.",
+        "LASER" => "Wechselt zum Laserpointer und zurück.",
         "LASSO" => "Wechselt zum Lasso; mit „halten“ nur solange die Taste gedrückt ist.",
         "SHAPE" => "Wechselt zu den Formen; mit „halten“ nur solange die Taste gedrückt ist.",
         "CLIP" => "Rahmen ziehen: der Inhalt darin wird kopiert.",
@@ -52,9 +64,21 @@ pub fn action_help(id: &str) -> &'static str {
     }
 }
 /// Tool switches that can also apply "only while pressed". The legacy Android app has this for the eraser,
-/// Kritzl additionally for lasso and shapes.
+/// Kritzl for every tool that acts by dragging or tapping (not text, which is typed after the press).
 pub fn holdable(action: &str) -> bool {
-    matches!(action, "ERASER" | "LASSO" | "SHAPE" | "CLIP")
+    matches!(
+        action,
+        "ERASER"
+            | "LASSO"
+            | "SHAPE"
+            | "CLIP"
+            | "PEN"
+            | "HIGHLIGHTER"
+            | "HAND"
+            | "ZOOM"
+            | "BUCKET"
+            | "LASER"
+    )
 }
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Action {
@@ -62,6 +86,9 @@ pub struct Action {
     /// Holding for tool switches (`holdable`): Some(true) on press, Some(false) on release.
     /// None means a one-time action.
     pub held: Option<bool>,
+    /// One-time action that only switches to the tool and stays there ([`crate::key_shortcuts::KeyMode::Switch`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stay: bool,
 }
 #[derive(Default)]
 pub struct SignalRouter {
@@ -142,6 +169,7 @@ impl SignalRouter {
             .map(|(_, id)| Action {
                 id,
                 held: Some(false),
+                stay: false,
             })
             .collect()
     }
@@ -152,6 +180,7 @@ impl SignalRouter {
                 out.push(Action {
                     id: b.action.clone(),
                     held: Some(true),
+                    stay: false,
                 });
             }
             if self.pressed.contains(signal) {
@@ -160,12 +189,14 @@ impl SignalRouter {
                 out.push(Action {
                     id: b.action.clone(),
                     held: Some(false),
+                    stay: false,
                 });
             }
         } else {
             out.push(Action {
                 id: b.action.clone(),
                 held: None,
+                stay: b.mode() == crate::key_shortcuts::KeyMode::Switch,
             });
         }
     }
@@ -201,6 +232,7 @@ impl SignalRouter {
                     out.push(Action {
                         id,
                         held: Some(false),
+                        stay: false,
                     });
                 }
             }
@@ -295,7 +327,8 @@ mod tests {
             r.emit("BTN:SECONDARY", true, 0),
             vec![Action {
                 id: "LASSO".into(),
-                held: Some(true)
+                held: Some(true),
+                stay: false,
             }]
         );
         assert!(r.emit("BTN:SECONDARY", true, 5).is_empty(), "Wiederholung");
@@ -303,7 +336,8 @@ mod tests {
             r.emit("BTN:SECONDARY", false, 900),
             vec![Action {
                 id: "LASSO".into(),
-                held: Some(false)
+                held: Some(false),
+                stay: false,
             }]
         );
         // Undo stays a one-time action even if holding is stored.
@@ -325,7 +359,8 @@ mod tests {
             r.emit("BTN:PRIMARY", true, 3),
             vec![Action {
                 id: "UNDO".into(),
-                held: None
+                held: None,
+                stay: false,
             }]
         );
     }
@@ -479,7 +514,8 @@ mod double_click_tests {
             out,
             vec![Action {
                 id: "SCREEN_CLIP".into(),
-                held: None
+                held: None,
+                stay: false,
             }]
         );
     }
@@ -497,7 +533,8 @@ mod double_click_tests {
             r.emit("BTN:PRIMARY", true, 0),
             vec![Action {
                 id: "ERASER".into(),
-                held: Some(true)
+                held: Some(true),
+                stay: false,
             }]
         );
         assert_eq!(r.emit("BTN:PRIMARY", false, 80)[0].held, Some(false));
@@ -506,7 +543,8 @@ mod double_click_tests {
             out,
             vec![Action {
                 id: "CLIP".into(),
-                held: None
+                held: None,
+                stay: false,
             }]
         );
         assert!(r.emit("BTN:PRIMARY", false, 260).is_empty());

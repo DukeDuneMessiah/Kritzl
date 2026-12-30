@@ -9,7 +9,7 @@ pub(super) struct CommentDraft {
     marker: Comment,
     text: String,
     color: Color32,
-    ink: Box<Editor>,
+    pub(super) ink: Box<Editor>,
     /// Zoom of the writing sheet (user wish 2026-12-12): 1 = the whole sheet fills its box (100 %), up to
     /// [`SHEET_MAX_ZOOM`]. Pinch or Ctrl + wheel on the sheet zoom it, the badge at the bottom right goes back.
     zoom: f32,

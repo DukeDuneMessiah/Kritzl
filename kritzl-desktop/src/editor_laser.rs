@@ -99,7 +99,7 @@ impl Editor {
             && let Some(pos) = ui.input(|i| i.pointer.hover_pos())
             && painter.clip_rect().contains(pos)
             // Over a menu or a bar the normal cursor comes back.
-            && ui.ctx().layer_id_at(pos).is_none_or(|layer| layer == ui.layer_id())
+            && Self::exposed(ui, pos)
             && !self.float_rects.iter().any(|r| r.contains(pos))
         {
             laser_dot(painter, pos, 1.0, red);

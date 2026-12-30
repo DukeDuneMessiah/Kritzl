@@ -4,6 +4,8 @@ use crate::icons::Icons;
 use kritzl_core::endless::CanvasMode;
 use kritzl_core::settings::{PenBinding, Settings};
 
+#[path = "settings_keys.rs"]
+pub(crate) mod keys;
 #[path = "settings_search.rs"]
 mod search;
 
@@ -63,6 +65,8 @@ struct Info {
     /// Gap between the last two presses of the same pen button (signal, ms).
     press_gap: Option<(String, u64)>,
     root: String,
+    /// Android with another folder chosen: offer the way back to the app's own.
+    other_root: bool,
     error: Option<String>,
     crash_log: Option<String>,
     browser: bool,
@@ -78,6 +82,8 @@ struct PageResult {
     quick_setup: bool,
     close: bool,
     pick_root: bool,
+    /// Android: back to the app's own folder, which the system's picker does not show.
+    app_root: bool,
     export: bool,
     note_canvas_mode: Option<Option<CanvasMode>>,
     convert_canvas: Option<CanvasMode>,
@@ -162,6 +168,10 @@ impl App {
                 || "Keine erreichbare Ablage gewählt.".into(),
                 |p| p.display().to_string(),
             ),
+            #[cfg(target_os = "android")]
+            other_root: self.cfg.root.as_ref() != crate::dialoge::ANDROID_ROOT.get(),
+            #[cfg(not(target_os = "android"))]
+            other_root: false,
             error: self.pen.tablet_error.clone(),
             crash_log: if cfg!(target_arch = "wasm32") {
                 None
@@ -288,6 +298,12 @@ impl App {
         }
         if actions.pick_root {
             self.pick_root(ctx);
+        }
+        #[cfg(target_os = "android")]
+        if actions.app_root
+            && let Some(root) = crate::dialoge::ANDROID_ROOT.get()
+        {
+            self.use_root(root.clone());
         }
         #[cfg(not(target_arch = "wasm32"))]
         if actions.open_locations {
@@ -1500,6 +1516,10 @@ fn pen_groups(bindings: &[PenBinding]) -> Vec<PenGroup> {
     ];
     let mut combos = group("", "Kombinationen".into());
     for (index, b) in bindings.iter().enumerate() {
+        // Keyboard shortcuts have their own card (`settings_keys.rs`).
+        if b.is_key() {
+            continue;
+        }
         let key = match double_click_of(&b.signal) {
             Some(button) => button,
             None if b.signal.contains('>') => {
@@ -1630,14 +1650,17 @@ fn pen_group_ui(
                 } else {
                     "Einmal drücken"
                 };
-                ui.allocate_ui_with_layout(
-                    vec2(112., 26.),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.set_min_width(112.);
-                        ui.label(egui::RichText::new(crate::i18n::t(label)).size(13.));
-                    },
-                );
+                // On a phone the sign in front says it alone: with the words the trash lay over "halten".
+                if ui.available_width() >= 460. {
+                    ui.allocate_ui_with_layout(
+                        vec2(112., 26.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(112.);
+                            ui.label(egui::RichText::new(crate::i18n::t(label)).size(13.));
+                        },
+                    );
+                }
                 action_picker(ui, ("binding_action", index), &mut b.action, true);
                 if !double && !combo && holdable(&b.action) {
                     let mut hold = b.hold;
@@ -2184,6 +2207,9 @@ fn render_section(
                 );
                 s.pen_action = action;
             });
+            card(ui, "Tastenkürzel", th, result, |c| {
+                keys::card(c, s, th, icons)
+            });
             // Screen clip from other programs (`screen_clip.rs`), only on the PC.
             #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             card(ui, "Bildschirmausschnitt", th, result, |c| {
@@ -2503,17 +2529,26 @@ fn render_section(
                 });
             });
             card(ui, "Stiftrad", th, result, |c| {
-                c.switch(
-                    &mut s.pen_wheel,
-                    "Stiftrad beim Halten",
+                // Wheel or lasso (GitHub #6): one resting pen, one answer.
+                let mut rest = match (s.pen_hold_lasso, s.pen_wheel) {
+                    (true, _) => 2,
+                    (false, true) => 1,
+                    (false, false) => 0,
+                };
+                c.choice(
+                    &mut rest,
+                    &[(0, "Nichts"), (1, "Stiftrad"), (2, "Lasso")],
+                    "Stift ruhig halten",
                     Some(
-                        "Den Stift auf einer Stelle ruhig halten: Ein Ring mit den Stiften des aktiven Favoriten-Sets öffnet sich. Zu einem Stift gleiten und abheben wählt ihn, in der Mitte abheben schließt den Ring.",
+                        "Stiftrad: Ein Ring mit den Stiften des aktiven Favoriten-Sets öffnet sich. Zu einem Stift gleiten und abheben wählt ihn, in der Mitte abheben schliesst den Ring. Lasso: Der Stift wird zum Lasso und kommt zurück, sobald nichts mehr ausgewählt ist.",
                     ),
                 );
+                s.pen_wheel = rest == 1;
+                s.pen_hold_lasso = rest == 2;
                 // The animation on the left, the hold time on the right (user wish 2026-12-11).
                 c.preview_beside(
                     Anim::PenWheel(s.pen_wheel),
-                    s.pen_wheel,
+                    rest != 0,
                     "Haltezeit",
                     Some("Immer etwas länger als bei „Form beim Halten“. Lang hilft, wenn der Ring versehentlich aufgeht."),
                     |ui| {
@@ -2524,6 +2559,19 @@ fn render_section(
                             &[(600, "Kurz"), (800, "Normal"), (1100, "Lang")],
                         );
                     },
+                );
+            });
+            card(ui, "Stift-Knopf am Rand", th, result, |c| {
+                use kritzl_core::settings::EdgePen;
+                c.choice(
+                    &mut s.edge_pen,
+                    &[
+                        (EdgePen::Off, "Aus"),
+                        (EdgePen::Left, "Links"),
+                        (EdgePen::Right, "Rechts"),
+                    ],
+                    "Knopf neben dem Blatt",
+                    Some("Ein Tipp holt den Stift zurück, egal welches Werkzeug gerade aktiv ist. Mit dem Stift in der Hand öffnet er die Lieblingsstifte, Radierer, Lasso und Rückgängig, ohne dass die Hand über den Bildschirm greifen muss."),
                 );
             });
             // The modes of the first bar's "Modi" button together (user wish 2026-12-01).
@@ -2993,11 +3041,44 @@ fn render_section(
                 result.export = export;
             } else {
                 let mut pick = false;
+                let mut app_root = false;
                 let mut locations = false;
                 card(ui, "Ablage", th, result, |c| {
                     c.row("Kritzl-Ordner", Some(&info.root), |ui| {
-                        pick = ui.button(crate::i18n::t("Ordner wählen …")).clicked();
+                        let kind = crate::widgets::Kind::Secondary;
+                        if info.other_root {
+                            app_root = crate::widgets::button(
+                                ui,
+                                th,
+                                icons,
+                                kind,
+                                None,
+                                "App-Ordner",
+                                true,
+                            )
+                            .on_hover_text(crate::i18n::t(
+                                "Zurück zum eigenen Ordner der App; die Hefte bleiben, wo sie sind.",
+                            ))
+                            .clicked();
+                        }
+                        pick = crate::widgets::button(
+                            ui,
+                            th,
+                            icons,
+                            kind,
+                            None,
+                            "Ordner wählen …",
+                            true,
+                        )
+                        .clicked();
                     });
+                    if cfg!(target_os = "android") {
+                        c.row(
+                            "Anderer Ordner",
+                            Some("Braucht den Zugriff auf alle Dateien; Android fragt danach. Bisherige Hefte bleiben im alten Ordner: vorher als Datei speichern und danach öffnen."),
+                            |_| {},
+                        );
+                    }
                     c.row(
                         "Fächer und Ablagen",
                         Some("Jedes Fach verweist auf einen eigenen Ordner mit Unterordner für Hefte."),
@@ -3136,6 +3217,7 @@ fn render_section(
                     );
                 });
                 result.pick_root = pick;
+                result.app_root = app_root;
                 result.open_locations = locations;
                 result.open_cloud = open_cloud;
                 result.git_sync = git_sync;
@@ -4313,6 +4395,7 @@ mod tests {
             last_signal: String::new(),
             press_gap: None,
             root: String::new(),
+            other_root: false,
             error: None,
             crash_log: None,
             browser: false,
@@ -4361,6 +4444,7 @@ mod tests {
                 last_signal: String::new(),
                 press_gap: None,
                 root: String::new(),
+                other_root: false,
                 error: None,
                 crash_log: None,
                 browser: false,
@@ -4446,6 +4530,7 @@ mod tests {
                     last_signal: "BTN:SECONDARY".into(),
                     press_gap: Some(("BTN:PRIMARY".into(), 280)),
                     root: "/home/nutzer/Kritzel/_data".into(),
+                    other_root: false,
                     error: None,
                     crash_log: Some("/home/nutzer/.config/kritzel-desktop/crash.log".into()),
                     browser: false,
@@ -4509,6 +4594,8 @@ mod tests {
                 scribble_erase: true,
                 double_tip_toggle: magnet,
                 tap_action: "CLIP".into(),
+                pen_bindings: Some(kritzl_core::key_shortcuts::suggested()),
+                pen_hold_lasso: !magnet,
                 ..Default::default()
             };
             let mut state = PageState {
@@ -4521,6 +4608,7 @@ mod tests {
                 last_signal: String::new(),
                 press_gap: None,
                 root: String::new(),
+                other_root: false,
                 error: None,
                 crash_log: None,
                 browser: false,
@@ -4602,6 +4690,7 @@ mod tests {
                 last_signal: String::new(),
                 press_gap: None,
                 root: String::new(),
+                other_root: false,
                 error: None,
                 crash_log: None,
                 browser: false,
@@ -4716,6 +4805,7 @@ mod tests {
             last_signal: String::new(),
             press_gap: None,
             root: String::new(),
+            other_root: false,
             error: None,
             crash_log: None,
             browser: false,
@@ -4940,6 +5030,7 @@ mod tests {
                     palette: Default::default(),
                 };
                 let info = Info {
+                    other_root: false,
                     backend: "Windows Pointer".into(),
                     last_signal: "BTN:PRIMARY".into(),
                     press_gap: None,
@@ -5016,6 +5107,7 @@ mod tests {
                 ..Default::default()
             };
             let info = Info {
+                other_root: false,
                 backend: String::new(),
                 last_signal: String::new(),
                 press_gap: None,

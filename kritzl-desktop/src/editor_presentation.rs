@@ -34,6 +34,13 @@ pub(super) struct Presentation {
     jump: bool,
 }
 
+impl Presentation {
+    /// It shows output frames as slides, which keys turn.
+    pub(super) fn has_slides(&self) -> bool {
+        !self.slides.is_empty()
+    }
+}
+
 impl Editor {
     pub(super) fn start_presentation(&mut self) {
         self.finish_text();

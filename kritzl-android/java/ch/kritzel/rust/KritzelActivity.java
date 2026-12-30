@@ -255,6 +255,123 @@ public class KritzelActivity extends NativeActivity {
         }
     }
 
+    private static final int REQ_FOLDER = 4714;
+    private static final int REQ_ACCESS = 4715;
+
+    /**
+     * Kritzl reads and writes its folder as ordinary files, so a folder outside the app's own needs access to the
+     * device storage: "All files access" from Android 11, the storage permission before.
+     */
+    private static boolean folderAccess(KritzelActivity activity) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            return android.os.Environment.isExternalStorageManager();
+        }
+        return activity.checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE")
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static void askFolderAccess(KritzelActivity activity) {
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            activity.requestPermissions(new String[] {"android.permission.READ_EXTERNAL_STORAGE",
+                    "android.permission.WRITE_EXTERNAL_STORAGE"}, REQ_ACCESS);
+            return;
+        }
+        try {
+            activity.startActivityForResult(
+                    new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+                            Uri.parse("package:" + activity.getPackageName())), REQ_ACCESS);
+        } catch (android.content.ActivityNotFoundException e) {
+            // Some devices only have the list of all apps.
+            activity.startActivityForResult(
+                    new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION"), REQ_ACCESS);
+        }
+    }
+
+    private static void openFolderPicker(KritzelActivity activity) {
+        try {
+            activity.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER);
+        } catch (Exception e) {
+            finish(null);
+        }
+    }
+
+    /** After the question for access: on to the picker, or "!" for "not allowed". */
+    private static void afterAccess(KritzelActivity activity) {
+        if (folderAccess(activity)) {
+            openFolderPicker(activity);
+        } else {
+            finish("!");
+        }
+    }
+
+    /** A short system message; also visible above the system's own pages. */
+    private static void note(KritzelActivity activity, String text) {
+        android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    /** Called from a Rust background thread. */
+    public static void showNote(final String text) {
+        final KritzelActivity activity = instance;
+        if (activity == null) {
+            return;
+        }
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                note(activity, text);
+            }
+        });
+    }
+
+    /**
+     * Opens the system folder picker, before it (once) the system page for file access with {@code hint} as the
+     * explanation. Returns three lines (provider, folder id, path of the shared storage; Rust turns them into a
+     * path, see dialoge.rs), "!" when access was refused, or null on cancel.
+     */
+    public static String pickFolder(final String hint) {
+        final KritzelActivity activity = instance;
+        if (activity == null) {
+            return null;
+        }
+        synchronized (LOCK) {
+            done = false;
+            result = null;
+        }
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (folderAccess(activity)) {
+                        openFolderPicker(activity);
+                    } else {
+                        note(activity, hint);
+                        askFolderAccess(activity);
+                    }
+                } catch (Exception e) {
+                    finish(null);
+                }
+            }
+        });
+        synchronized (LOCK) {
+            while (!done) {
+                try {
+                    LOCK.wait();
+                } catch (InterruptedException e) {
+                    return null;
+                }
+            }
+            return result;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQ_ACCESS) {
+            afterAccess(this);
+        }
+    }
+
     /** Destinations the user chose via "Save as": cache path -> content:// URI. */
     private static final Map<String, Uri> SAVE_TARGETS = new HashMap<String, Uri>();
     private static String saveCachePath;
@@ -366,6 +483,25 @@ public class KritzelActivity extends NativeActivity {
                     finish(null);
                 }
             }
+            return;
+        }
+        if (requestCode == REQ_ACCESS) {
+            // The settings page reports no result of its own; what counts is the access now.
+            afterAccess(this);
+            return;
+        }
+        if (requestCode == REQ_FOLDER) {
+            Uri tree = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            String folder = null;
+            if (tree != null) {
+                try {
+                    folder = tree.getAuthority() + "\n"
+                            + android.provider.DocumentsContract.getTreeDocumentId(tree) + "\n"
+                            + android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            finish(folder);
             return;
         }
         if (requestCode != REQ_OPEN) {

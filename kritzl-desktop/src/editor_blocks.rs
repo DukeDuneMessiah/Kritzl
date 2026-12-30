@@ -1810,6 +1810,7 @@ mod tests {
         ));
         fs::create_dir(&dir).unwrap();
         let mut editor = super::super::test_util::editor_pages(1, Tool::Shape);
+        editor.shape_choice = ShapeChoice::Rect;
         editor.begin_shape(20.0, 20.0);
         editor.finish_shape(100.0, 80.0);
         editor.sel = vec![editor.elements()[0].id().unwrap().to_owned()];

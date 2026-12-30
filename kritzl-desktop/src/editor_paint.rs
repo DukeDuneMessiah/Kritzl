@@ -1586,7 +1586,7 @@ impl Editor {
         if let Some(pos) = ui
             .input(|i| i.pointer.hover_pos())
             .or(self.pen_hover)
-            .filter(|pos| cx.rect.contains(*pos))
+            .filter(|pos| cx.rect.contains(*pos) && Self::exposed(ui, *pos))
         {
             let radius = self.eraser_dynamics.radius(
                 self.eraser_radius,

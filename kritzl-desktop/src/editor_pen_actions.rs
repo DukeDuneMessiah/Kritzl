@@ -11,20 +11,74 @@ impl Editor {
 
     /// After a held lasso: as soon as the selection is gone, the previous tool comes back.
     pub(super) fn settle_held_tool(&mut self) {
-        let Some(previous) = self.held_tool_return else {
+        let Some((held, previous)) = self.held_tool_return else {
             return;
         };
-        if !matches!(self.tool, Tool::Lasso | Tool::Shape) {
+        if self.tool != held {
             self.held_tool_return = None;
-        } else if self.lasso.is_none()
-            && self.sel.is_empty()
-            && self.drag_sel.is_none()
-            && self.shape_draft.is_none()
-        {
+        } else if self.sel.is_empty() && !self.tool_busy() {
             self.select_tool(previous);
             self.held_tool_return = None;
         }
     }
+
+    /// The pen is on the sheet with the current tool: another one now would throw away what it is drawing.
+    fn tool_busy(&self) -> bool {
+        self.live.is_some()
+            || self.erasing
+            || self.lasso.is_some()
+            || self.drag_sel.is_some()
+            || self.shape_draft.is_some()
+    }
+
+    /// A text box, table cell or card is being written: keys are letters there.
+    pub(crate) fn takes_typing(&self) -> bool {
+        let ed = self.active();
+        ed.text_edit.is_some() || ed.inline_table.is_some() || ed.cards.writing()
+    }
+
+    /// A presentation with slides: some keys turn them.
+    pub(crate) fn presents_slides(&self) -> bool {
+        self.presentation.as_ref().is_some_and(|p| p.has_slides())
+    }
+
+    /// The tool an action takes; `None` for commands. The pen is the one used last; from a highlighter it is the last
+    /// ordinary pen.
+    fn tool_for(&self, id: &str) -> Option<Tool> {
+        Some(match id {
+            "PEN" if self.hl() || matches!(self.tool, Tool::Pen(_)) => Tool::Pen(self.writing_pen),
+            "PEN" => Tool::Pen(self.shape_pen),
+            "HIGHLIGHTER" => Tool::Pen("HIGHLIGHTER"),
+            "ERASER" => Tool::Eraser,
+            "LASSO" => Tool::Lasso,
+            "TEXT" => Tool::Text,
+            "SHAPE" => Tool::Shape,
+            "HAND" => Tool::Hand,
+            "ZOOM" => Tool::Zoom,
+            "BUCKET" => Tool::Bucket,
+            "LASER" => Tool::Laser,
+            _ => return None,
+        })
+    }
+
+    /// Where pressing the key of the current tool again leads: the tool before, or the pen.
+    fn tool_before(&self, tool: Tool) -> Tool {
+        match (tool, self.previous_tool) {
+            (Tool::Pen("HIGHLIGHTER"), _) => Tool::Pen(self.writing_pen),
+            (Tool::Eraser, Tool::Lasso) => Tool::Pen(self.shape_pen),
+            (_, previous) if previous == tool => Tool::Pen(self.shape_pen),
+            (_, previous) => previous,
+        }
+    }
+
+    /// Key or button that only switches to a tool and stays there; commands act as usual.
+    pub fn pen_choice(&mut self, id: &str) -> Result<(), String> {
+        match self.tool_for(id) {
+            Some(tool) if self.tool == tool => Ok(()),
+            _ => self.pen_action(id, None),
+        }
+    }
+
     pub fn pen_action(&mut self, id: &str, held: Option<bool>) -> Result<(), String> {
         if let Some(result) = self.comment_pen_action(id, held) {
             return result;
@@ -42,29 +96,34 @@ impl Editor {
             self.set_clip_mode(mode);
             return Ok(());
         }
+        // What the pen is drawing is finished first.
+        if held != Some(false) && self.tool_for(id).is_some() {
+            self.finish_pending_dot();
+            if self.tool_busy() {
+                return Ok(());
+            }
+        }
         if let Some(down) = held
-            && matches!(id, "LASSO" | "SHAPE")
+            && id != "ERASER"
+            && let Some(tool) = self.tool_for(id)
         {
-            let tool = if id == "LASSO" {
-                Tool::Lasso
-            } else {
-                Tool::Shape
-            };
             if down {
                 if self.tool != tool {
-                    let previous = self.tool;
-                    self.finish_pending_dot();
+                    // A tool that is still to go back (its selection stands) is not where this one returns to.
+                    let previous = self
+                        .held_tool_return
+                        .take()
+                        .filter(|(held, _)| *held == self.tool)
+                        .map_or(self.tool, |(_, back)| back);
                     self.select_tool(tool);
-                    self.held_tool = Some(previous);
+                    // Two keys at once: the tool before the first one comes back.
+                    self.held_tool.get_or_insert(previous);
                 }
             } else if let Some(previous) = self.held_tool.take() {
-                // A freshly drawn selection stays until it is cleared; only then switch back.
-                if self.lasso.is_some()
-                    || !self.sel.is_empty()
-                    || self.drag_sel.is_some()
-                    || self.shape_draft.is_some()
-                {
-                    self.held_tool_return = Some(previous);
+                // A stroke is finished with the tool it began with, and a freshly drawn selection stays until it is
+                // cleared; only then switch back.
+                if self.tool_busy() || !self.sel.is_empty() {
+                    self.held_tool_return = Some((self.tool, previous));
                 } else {
                     self.select_tool(previous);
                 }
@@ -83,32 +142,20 @@ impl Editor {
             }
             return Ok(());
         }
-        match id {
-            "ERASER" => self.select_tool(if self.tool == Tool::Eraser {
-                if matches!(self.previous_tool, Tool::Eraser | Tool::Lasso) {
-                    Tool::Pen(self.shape_pen)
-                } else {
-                    self.previous_tool
+        if let Some(tool) = self.tool_for(id) {
+            if self.tool == tool {
+                // "Zurück zum Stift" with the pen in hand has nothing to do.
+                if id != "PEN" {
+                    let back = self.tool_before(tool);
+                    self.select_tool(back);
                 }
             } else {
-                Tool::Eraser
-            }),
+                self.select_tool(tool);
+            }
+            return Ok(());
+        }
+        match id {
             "LAST_TOOL" => self.select_tool(self.previous_tool),
-            "LASSO" => self.select_tool(if self.tool == Tool::Lasso {
-                self.previous_tool
-            } else {
-                Tool::Lasso
-            }),
-            "TEXT" => self.select_tool(if self.tool == Tool::Text {
-                self.previous_tool
-            } else {
-                Tool::Text
-            }),
-            "SHAPE" => self.select_tool(if self.tool == Tool::Shape {
-                self.previous_tool
-            } else {
-                Tool::Shape
-            }),
             "UNDO" => self.active_mut().do_undo(),
             "REDO" => self.active_mut().do_redo(),
             "RULER" => self.active_mut().toggle_ruler(),
@@ -223,5 +270,113 @@ mod tests {
         ed.pen_action("PRESET_PREV", None).unwrap();
         assert!(ed.tool == Tool::Pen("FOUNTAIN"));
         assert_eq!(ed.pen_w, 1.);
+    }
+
+    use super::super::test_util::{editor_pages, frame_with, pen};
+    use crate::pen::Phase;
+
+    /// GitHub #6: every tool by key in its three ways; the pen button's "back to the pen" (GitHub #5) never leaves it.
+    #[test]
+    fn a_tool_key_toggles_holds_or_stays() {
+        for (id, tool) in [
+            ("HIGHLIGHTER", Tool::Pen("HIGHLIGHTER")),
+            ("HAND", Tool::Hand),
+            ("ZOOM", Tool::Zoom),
+            ("LASSO", Tool::Lasso),
+            ("SHAPE", Tool::Shape),
+            ("BUCKET", Tool::Bucket),
+            ("LASER", Tool::Laser),
+        ] {
+            let mut ed = editor();
+            ed.select_tool(Tool::Pen("PENCIL"));
+            ed.pen_action(id, None).unwrap();
+            assert!(ed.tool == tool, "{id}: toggle on");
+            ed.pen_action(id, None).unwrap();
+            assert!(ed.tool == Tool::Pen("PENCIL"), "{id}: toggle off");
+            ed.pen_action(id, Some(true)).unwrap();
+            assert!(ed.tool == tool, "{id}: held");
+            ed.pen_action(id, Some(false)).unwrap();
+            assert!(ed.tool == Tool::Pen("PENCIL"), "{id}: released");
+            ed.pen_choice(id).unwrap();
+            ed.pen_choice(id).unwrap();
+            assert!(ed.tool == tool, "{id}: stays");
+            ed.pen_action("PEN", None).unwrap();
+            assert!(ed.tool == Tool::Pen("PENCIL"), "{id}: back to the pen");
+            ed.pen_action("PEN", None).unwrap();
+            assert!(ed.tool == Tool::Pen("PENCIL"), "{id}: stays with the pen");
+        }
+    }
+
+    #[test]
+    fn a_key_released_while_drawing_waits_for_the_end_of_the_stroke() {
+        let mut ed = editor_pages(1, Tool::Pen("BALLPOINT"));
+        let ctx = egui::Context::default();
+        frame_with(&mut ed, &ctx, vec![], vec![]);
+        ed.pen_action("HIGHLIGHTER", Some(true)).unwrap();
+        frame_with(
+            &mut ed,
+            &ctx,
+            vec![],
+            vec![pen(Phase::Down, pos2(300.0, 300.0))],
+        );
+        frame_with(
+            &mut ed,
+            &ctx,
+            vec![],
+            vec![pen(Phase::Move, pos2(360.0, 300.0))],
+        );
+        // Another key now would throw the stroke away.
+        ed.pen_action("LASSO", None).unwrap();
+        assert!(ed.tool == Tool::Pen("HIGHLIGHTER"));
+        ed.pen_action("HIGHLIGHTER", Some(false)).unwrap();
+        ed.settle_held_tool();
+        assert!(ed.live.is_some(), "the stroke goes on");
+        frame_with(
+            &mut ed,
+            &ctx,
+            vec![],
+            vec![
+                pen(Phase::Move, pos2(420.0, 300.0)),
+                pen(Phase::Up, pos2(420.0, 300.0)),
+            ],
+        );
+        ed.settle_held_tool();
+        assert!(ed.tool == Tool::Pen("BALLPOINT"));
+        let Some(Element::Stroke(stroke)) = ed.elements().first() else {
+            panic!("the stroke is kept")
+        };
+        assert_eq!(stroke.pen, "HIGHLIGHTER");
+    }
+
+    #[test]
+    fn dragging_with_the_zoom_tool_zooms_about_the_press_and_a_tap_steps_in() {
+        let mut ed = editor_pages(1, Tool::Pen("BALLPOINT"));
+        let ctx = egui::Context::default();
+        frame_with(&mut ed, &ctx, vec![], vec![]);
+        ed.pen_action("ZOOM", Some(true)).unwrap();
+        let rect = ed.canvas_rect.unwrap();
+        let at = rect.center();
+        let (zoom, point) = (ed.zoom, ed.view(rect).to_page(at));
+        for (phase, dy) in [
+            (Phase::Down, 0.0),
+            (Phase::Move, -70.0),
+            (Phase::Up, -140.0),
+        ] {
+            frame_with(&mut ed, &ctx, vec![], vec![pen(phase, at + vec2(0.0, dy))]);
+        }
+        assert!((ed.zoom / zoom - 2.0).abs() < 0.05, "{}", ed.zoom / zoom);
+        let now = ed.view(rect).to_page(at);
+        assert!((now.0 - point.0).abs() < 0.5 && (now.1 - point.1).abs() < 0.5);
+        let zoom = ed.zoom;
+        frame_with(
+            &mut ed,
+            &ctx,
+            vec![],
+            vec![pen(Phase::Down, at), pen(Phase::Up, at)],
+        );
+        assert!((ed.zoom / zoom - 1.5).abs() < 0.01);
+        ed.pen_action("ZOOM", Some(false)).unwrap();
+        assert!(ed.tool == Tool::Pen("BALLPOINT"));
+        assert!(ed.elements().is_empty(), "nothing was drawn");
     }
 }

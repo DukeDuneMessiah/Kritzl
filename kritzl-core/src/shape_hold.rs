@@ -385,6 +385,11 @@ impl ShapeHold {
         recognized
     }
 
+    /// The shape of a finished stroke without waiting for the pen to rest (the shape tool's "freehand" choice).
+    pub fn recognize_now(&self, points: &[f64], zoom: f64) -> Option<Recognition> {
+        self.recognize_at_zoom(points, zoom)
+    }
+
     fn recognize_at_zoom(&self, points: &[f64], zoom: f64) -> Option<Recognition> {
         let scale = if zoom.is_finite() && zoom > 0.0 {
             zoom.clamp(0.05, 200.0)
