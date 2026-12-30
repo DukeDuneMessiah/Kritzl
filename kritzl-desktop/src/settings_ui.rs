@@ -348,6 +348,9 @@ impl App {
     }
 }
 
+/// Below "Leistenstil" in the settings and in the guide.
+pub(super) const BAR_STYLE_NOTE: &str = "Empfohlen: Flach. Kacheln (durchscheinende runde Leisten mit grösseren Knöpfen) ist noch nicht fertig ausgearbeitet.";
+
 fn settings_title_bar(ui: &mut egui::Ui, width: f32, th: &Theme, icons: &mut Icons) -> bool {
     crate::title_bar::begin_frame();
     let (bar, _) = ui.allocate_exact_size(
@@ -1809,21 +1812,17 @@ fn render_section(
                 );
                 // One look for all bars in every layout; it used to be offered only with the top tool row although the
                 // others followed it, too (user report 2026-12-30).
-                c.stacked(
-                    "Leistenstil",
-                    Some("Flach: schlichte helle Leisten. Kacheln: durchscheinende runde Leisten mit grösseren Knöpfen. Gilt in jeder Anordnung für die Werkzeugzeile, Abdecken und Lernmodus."),
-                    |ui| {
-                        tiles(
-                            ui,
-                            th,
-                            &mut s.tool_row_modern,
-                            &[
-                                (false, "Flach", Mock::Bars(false)),
-                                (true, "Kacheln", Mock::Bars(true)),
-                            ],
-                        );
-                    },
-                );
+                c.stacked("Leistenstil", Some(BAR_STYLE_NOTE), |ui| {
+                    tiles(
+                        ui,
+                        th,
+                        &mut s.tool_row_modern,
+                        &[
+                            (false, "Flach", Mock::Bars(false)),
+                            (true, "Kacheln", Mock::Bars(true)),
+                        ],
+                    );
+                });
                 // Android and the browser have no window frame.
                 if cfg!(any(windows, target_os = "linux")) {
                     let system_bar = if cfg!(windows) {

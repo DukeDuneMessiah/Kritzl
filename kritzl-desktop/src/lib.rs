@@ -1247,6 +1247,25 @@ impl App {
     }
 
     /// Writes the open notebook and all notes and waits for it.
+    /// "Systemrahmen verwenden" (use system frame) applies immediately.
+    fn sync_window_frame(&mut self, ctx: &egui::Context) {
+        let decorated = !title_bar::custom_frame(&self.cfg.settings);
+        if cfg!(any(windows, target_os = "linux")) && self.frame_decorated != decorated {
+            self.frame_decorated = decorated;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(decorated));
+        }
+    }
+
+    /// Saves everything when the window is about to close; if that fails, the window stays open.
+    fn save_before_close(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return Ok(());
+        }
+        self.save_documents().inspect_err(|_| {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        })
+    }
+
     fn save_documents(&mut self) -> Result<(), String> {
         if let Some(ed) = &mut self.editor {
             ed.save()?;
@@ -2150,7 +2169,30 @@ impl eframe::App for App {
             }
             #[cfg(not(target_arch = "wasm32"))]
             self.autosave(&ctx, false);
+            // The window keeps its frame: move, resize, minimize and close work while the guide asks.
+            let framed = title_bar::shown(&ctx, &self.cfg.settings);
+            if framed {
+                title_bar::begin_resize_edges(&ctx, false);
+            } else {
+                title_bar::clear_resize_edges();
+            }
+            title_bar::begin_frame();
             self.setup_ui(&ctx, &th);
+            if framed {
+                title_bar::bar_over_dialog(&ctx, &th);
+            }
+            title_bar::commit_caption_rects(framed);
+            self.sync_window_frame(&ctx);
+            if let Err(error) = self.save_before_close(&ctx)
+                && let Some(setup) = &mut self.setup
+            {
+                setup.error = Some(error);
+            }
+            let hover_dot = self.cfg.settings.hover_dot;
+            self.pen.paint_cursor(&ctx, |_| hover_dot.then_some(th.ink));
+            if framed {
+                title_bar::paint_resize_cursor(&ctx, false);
+            }
             #[cfg(target_arch = "wasm32")]
             crate::web::end_frame(self);
             return;
@@ -3629,12 +3671,7 @@ impl eframe::App for App {
             && !self.location_dialog_open()
             && !egui::Popup::is_any_open(&ctx);
         title_bar::commit_caption_rects(allow_caption);
-        // "Systemrahmen verwenden" (use system frame) applies immediately.
-        let decorated = !title_bar::custom_frame(&self.cfg.settings);
-        if cfg!(any(windows, target_os = "linux")) && self.frame_decorated != decorated {
-            self.frame_decorated = decorated;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(decorated));
-        }
+        self.sync_window_frame(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         {
             let busy = pen.near
@@ -3642,10 +3679,7 @@ impl eframe::App for App {
             self.autosave(&ctx, busy);
             self.pdf_inbox_step(&ctx, busy);
         }
-        if ctx.input(|i| i.viewport().close_requested())
-            && let Err(error) = self.save_documents()
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if let Err(error) = self.save_before_close(&ctx) {
             self.toast(error);
         }
 

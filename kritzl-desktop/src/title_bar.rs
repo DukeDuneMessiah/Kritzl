@@ -166,25 +166,40 @@ pub(crate) fn logo(ui: &egui::Ui, bar: Rect, th: &Theme, named: bool) -> (f32, O
     let w = if named {
         12.0 + 18.0 + text_w + 10.0
     } else {
-        42.0
+        // 48 dp on the tablet.
+        bar.height().max(42.0)
     };
     let rect = Rect::from_min_size(bar.min, vec2(w, bar.height()));
     let edge_hit = resize_edge_active();
-    let response = ui
-        .interact(
-            rect,
-            ui.scope_id().with("title_bar_logo"),
-            if edge_hit {
-                Sense::hover()
-            } else {
-                Sense::click()
-            },
-        )
-        .on_hover_text(crate::i18n::t("Zur Bibliothek"));
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with("title_bar_logo"),
+        if edge_hit {
+            Sense::hover()
+        } else {
+            Sense::click()
+        },
+    );
+    // A pen hovering at the tablet's header could place the tooltip over the tools.
+    let response = if cfg!(target_os = "android") {
+        response
+    } else {
+        response.on_hover_text(crate::i18n::t("Zur Bibliothek"))
+    };
+    response.widget_info(|| {
+        let label = crate::i18n::t("Zur Bibliothek");
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label)
+    });
     if response.hovered() && !edge_hit {
         ui.painter()
             .rect_filled(rect, CornerRadius::ZERO, th.hover());
     }
+    paint_logo(ui, rect, th, name);
+    (w, response.clicked().then_some(BarAction::Home))
+}
+
+/// Icon and `name` at the left end of `rect`.
+fn paint_logo(ui: &egui::Ui, rect: Rect, th: &Theme, name: &str) {
     let cy = rect.center().y;
     let at = pos2(rect.left() + 21.0, cy);
     match app_icon(ui.ctx()) {
@@ -206,7 +221,30 @@ pub(crate) fn logo(ui: &egui::Ui, bar: Rect, th: &Theme, named: bool) -> (f32, O
         font(13.0, W::Semi),
         th.ink,
     );
-    (w, response.clicked().then_some(BarAction::Home))
+}
+
+/// The title bar over a dialog that fills the window (the first-run guide): without it the window could not be moved,
+/// minimized or closed until the last question was answered (user report 2026-12-30). It lies above the dialog's shade,
+/// which would swallow every click, and has no way to the library.
+pub fn bar_over_dialog(ctx: &egui::Context, th: &Theme) {
+    let screen = ctx.content_rect();
+    let bar = Rect::from_min_size(
+        screen.min,
+        vec2(screen.width(), crate::notebook_tabs::HEAD_HEIGHT),
+    );
+    egui::Area::new(egui::Id::unique("title_bar_over_dialog"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(bar.min)
+        .constrain(false)
+        .movable(false)
+        .show(ctx, |ui| {
+            ui.set_min_size(bar.size());
+            ui.painter().rect_filled(bar, 0.0, th.head);
+            drag_area(ui, bar);
+            paint_logo(ui, bar, th, "Kritzl");
+            let right = caption_buttons(ui, bar, th);
+            add_caption_rect(Rect::from_min_max(bar.min, pos2(right, bar.bottom())));
+        });
 }
 
 /// The app icon (`assets/icon.png`, the same as the window and start menu icon) as a small texture: decoded and

@@ -14,6 +14,8 @@ struct Bench {
     /// Labels of the last frame that can be pointed at, with their place.
     labels: Vec<(String, Rect)>,
     shapes: Vec<egui::epaint::ClippedShape>,
+    /// What the last frame asked of the window.
+    commands: Vec<egui::ViewportCommand>,
     /// When the last frame wanted the next one.
     next: Duration,
     /// Pictures follow: every frame hands its textures to the picture renderer (`qa_render`), so pictures can be
@@ -64,6 +66,7 @@ impl Bench {
             size: vec2(1280.0, 800.0),
             labels: Vec::new(),
             shapes: Vec::new(),
+            commands: Vec::new(),
             next: Duration::MAX,
             capture: false,
         }
@@ -105,6 +108,7 @@ impl Bench {
         }
         let root = &out.viewport_output[&egui::ViewportId::ROOT];
         self.next = root.repaint_delay;
+        self.commands = root.commands.clone();
         let tree = out.platform_output.accesskit_update.take();
         self.labels = tree
             .iter()

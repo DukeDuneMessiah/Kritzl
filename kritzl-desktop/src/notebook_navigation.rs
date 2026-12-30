@@ -1561,7 +1561,11 @@ impl App {
                 let width = ui.available_width() - buttons * (row + 4.0);
                 // The subject picker leads to the library and to other subjects (user wish 2026-12-13: it moved here
                 // from the header). New notebooks come from the "+" beside it.
-                let name = self.fach_name();
+                let name = if self.several_subjects() {
+                    self.fach_name()
+                } else {
+                    "Kritzl".into()
+                };
                 let picker = crate::widgets::dropdown(ui, th, &mut self.icons, &name, false, width);
                 let picker = if cfg!(target_os = "android") {
                     picker

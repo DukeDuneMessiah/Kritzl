@@ -219,7 +219,7 @@ impl Step {
 pub(super) struct Setup {
     draft: Settings,
     step: Step,
-    error: Option<String>,
+    pub(super) error: Option<String>,
 }
 
 impl Setup {
@@ -249,8 +249,11 @@ impl Setup {
         .collect()
     }
 
-    fn ui(&mut self, ctx: &egui::Context, th: &Theme) -> Option<bool> {
+    /// `top`: height of the title bar above the guide.
+    fn ui(&mut self, ctx: &egui::Context, th: &Theme, top: f32) -> Option<bool> {
         let width = (ctx.content_rect().width() - 64.0).clamp(220.0, 1240.0);
+        // The dialog is centered, so the title bar costs its height above and below.
+        let height = (ctx.content_rect().height() - 210.0 - top).max(100.0);
         let steps = self.steps();
         let at = steps.iter().position(|s| *s == self.step).unwrap_or(0);
         let mut action = None;
@@ -274,8 +277,8 @@ impl Setup {
                 ui,
                 "quick_setup_options",
                 egui::ScrollArea::vertical()
-                    .min_scrolled_height((ctx.content_rect().height() - 210.0).max(100.0))
-                    .max_height((ctx.content_rect().height() - 210.0).max(100.0)),
+                    .min_scrolled_height(height)
+                    .max_height(height),
                 |ui| {
                     self.question(ui, th);
                     if let Some(error) = &self.error {
@@ -378,7 +381,7 @@ impl Setup {
                         s.ui_theme = style.setting_value().to_string();
                     }
                 });
-                c.stacked("Leistenstil", None, |ui| {
+                c.stacked("Leistenstil", Some(settings_ui::BAR_STYLE_NOTE), |ui| {
                     tiles(
                         ui,
                         th,
@@ -407,7 +410,12 @@ impl App {
         let Some(mut setup) = self.setup.take() else {
             return;
         };
-        match setup.ui(ctx, th) {
+        let top = if crate::title_bar::shown(ctx, &self.cfg.settings) {
+            crate::notebook_tabs::HEAD_HEIGHT
+        } else {
+            0.0
+        };
+        match setup.ui(ctx, th, top) {
             Some(true) => {
                 let before = std::mem::replace(&mut self.cfg.settings, setup.draft.clone());
                 let completed = self.cfg.setup_completed;
@@ -566,7 +574,13 @@ mod tests {
             for frame in 0..3 {
                 let mut output = ctx.run_ui(crate::qa_render::input(width, height, frame), |_| {
                     th.apply(&ctx);
-                    setup.ui(&ctx, &th);
+                    // As in the app: under Kritzl's title bar on the PC, without one on the phone.
+                    let phone = width < 500.0;
+                    let top = crate::notebook_tabs::HEAD_HEIGHT;
+                    setup.ui(&ctx, &th, if phone { 0.0 } else { top });
+                    if !phone {
+                        crate::title_bar::bar_over_dialog(&ctx, &th);
+                    }
                 });
                 if frame == 2 {
                     crate::qa_render::save(&ctx, output, width, height, &format!("setup-{name}"));
@@ -631,7 +645,7 @@ mod tests {
                         ..Default::default()
                     },
                     |_| {
-                        assert_eq!(setup.ui(&ctx, &Theme::LIGHT), None);
+                        assert_eq!(setup.ui(&ctx, &Theme::LIGHT, 0.0), None);
                     },
                 );
                 assert!(!output.shapes.is_empty());

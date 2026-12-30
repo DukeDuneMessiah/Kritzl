@@ -21,6 +21,10 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 - **Shapes and eraser the same everywhere:** one row with all options in every layout, or a window at the button.
 - **"Simplified" is now called "Floating".** Your setting stays.
+- **A calmer header:** the name of the folder is shown only when you have several. With a single one the Kritzl logo takes you to
+  the library. Beside the open side list, folder and notebook are no longer named a second time.
+- **The window stays yours during the guide:** move, minimize, enlarge and close it at any time. Closed without an answer, the
+  guide comes back at the next start.
 
 ### Fixed
 

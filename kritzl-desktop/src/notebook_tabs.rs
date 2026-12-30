@@ -383,8 +383,8 @@ impl App {
         let full = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD_HEIGHT));
         ui.painter().rect_filled(full, 0.0, th.head);
         // Own window frame: the header is the title bar (window buttons on the right, empty space moves the window);
-        // subject and tabs get the rest. No Kritzl logo here (user request 2026-11-24): the subject picker sits at
-        // the left edge, and its menu leads back to the library.
+        // subject and tabs get the rest. The subject picker sits at the left edge and leads back to the library; the
+        // Kritzl logo stands there only when there is a single subject (see `head_row`).
         let mut bar = full;
         if crate::title_bar::shown(ui.ctx(), &self.cfg.settings) {
             crate::title_bar::drag_area(ui, full);
@@ -937,6 +937,13 @@ impl App {
             .or(act)
     }
 
+    /// More than one subject to choose from (the entries of [`Self::subject_menu`]). With a single one its name says
+    /// nothing, and the header and the side list do without it (user wish 2026-12-30).
+    pub(super) fn several_subjects(&self) -> bool {
+        !cfg!(target_arch = "wasm32")
+            && usize::from(self.cfg.root.is_some()) + self.cfg.locations.entries.len() > 1
+    }
+
     /// Name of the storage location, otherwise the name of the existing Kritzl folder.
     pub(super) fn fach_name(&self) -> String {
         let root_name = self
@@ -1392,9 +1399,19 @@ impl App {
                 x = self.head_history_buttons(ui, x, bar, button_w, th, &mut act, false) + 6.0;
             }
         }
-        // The open side list names folder and notebook itself.
-        let named = side_list && self.navigation.is_expanded() && !floating;
-        if !named {
+        // The open side list names folder and notebook itself, tabs name the notebook, and a single subject needs no
+        // name: the logo leads to the library then, in the floating layout the arrow on the left does.
+        let named = side_list && self.navigation.is_expanded();
+        let subject = !named && self.several_subjects();
+        if !named && !subject && !floating {
+            let from = Rect::from_min_max(pos2(x, bar.top()), bar.max);
+            let (width, home) = crate::title_bar::logo(ui, from, th, bar.width() >= TINY);
+            if home.is_some() {
+                act = Some(HeadAction::Library);
+            }
+            x += width + 8.0;
+        }
+        if subject {
             let max = if floating { 120.0 } else { 150.0 };
             x = self.fach_button(ui, x, bar, th, &mut act, max).right()
                 + if floating { 4.0 } else { 8.0 };
@@ -1444,7 +1461,7 @@ impl App {
             }
             Switching::Sections | Switching::Hidden => {
                 if !named && right - x >= 60.0 && !self.open_title().is_empty() {
-                    x = self.notebook_button(ui, x, right - x, bar, th, &mut act);
+                    x = self.notebook_button(ui, x, right - x, bar, th, !subject, &mut act);
                 }
                 self.caption_gap(ui, bar, x + 6.0, right);
             }
@@ -1564,7 +1581,9 @@ impl App {
         Some(capsule)
     }
 
-    /// The open notebook as a button with the other notebooks of its folder in a menu. Returns its right edge.
+    /// The open notebook as a button with the other notebooks of its folder in a menu, with `new` also everything
+    /// new (it is in the menu of the subject otherwise). Returns its right edge.
+    #[allow(clippy::too_many_arguments)]
     fn notebook_button(
         &mut self,
         ui: &mut egui::Ui,
@@ -1572,6 +1591,7 @@ impl App {
         room: f32,
         bar: Rect,
         th: &Theme,
+        new: bool,
         act: &mut Option<HeadAction>,
     ) -> f32 {
         let cy = bar.center().y;
@@ -1611,6 +1631,7 @@ impl App {
             "r_chev",
             th.muted,
         );
+        let menu = new.then(|| self.new_menu(false));
         egui::Popup::menu(&resp)
             .app_menu()
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1618,6 +1639,10 @@ impl App {
                 crate::new_menu::scrolling(ui, 280.0, |ui| {
                     if let Some(a) = self.notebook_menu(ui, th) {
                         *act = Some(a);
+                    }
+                    if let Some(new) = menu.and_then(|menu| menu.show(ui, th, &mut self.icons)) {
+                        *act = Some(HeadAction::New(new));
+                        ui.close();
                     }
                 });
             });
