@@ -56,8 +56,11 @@ process. winit cannot run a second event loop in the same process.
   full-screen page overview, page flipping and "new page".
 - **Pen input and presentation:** the vendored winit forwards the batched `MotionEvent` history (stylus and hover) and
   each event's nanosecond time to `pen.rs`, so `PenPredictor` receives every intermediate point with its real sample
-  interval instead of one point per frame at a fixed 7.5 ms. The Android surface requests `AutoNoVsync` with at most one
-  queued frame (`run_android`), like the desktop hosts, instead of the default two-frame queue.
+  interval instead of one point per frame at a fixed 7.5 ms. The Android surface requests `AutoNoVsync`, which resolves to
+  `Mailbox` with three images (measured `present` 5 ms with two images, 1.8 ms with three; older pending images are
+  replaced, so the newest frame is shown). `KritzelActivity` requests the highest supported refresh rate (some vendor
+  skins cap third-party apps at 60 Hz), asks for unbuffered pointer dispatch (Android 11+), and `android_main` runs with
+  a display-like nice value (`native_latency::boost_ui`).
 - **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`), exchange via archive or
   sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
   `pick_file` and `save_file` (via a cache file plus `commit_save` in `host::write_linked`). "Open PDF …" also accepts
