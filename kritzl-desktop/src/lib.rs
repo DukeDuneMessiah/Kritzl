@@ -4220,6 +4220,7 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
     }
     // Java helper for the system file picker (SAF), see kritzl-android/java.
     crate::dialoge::init_android_helper(app.vm_as_ptr(), app.activity_as_ptr());
+    crate::native_latency::boost_ui();
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log_crash(&format!(
@@ -4236,9 +4237,12 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
             ),
             // Tablet pen: no frame queue like on desktop (docs/stift-latenz/PERFORMANCE_RULES.md). The default
             // `AutoVsync` with two queued frames lets the stroke trail the pen by one to two display frames.
+            // The tablet GPU supports Mailbox (not Immediate); three images keep `present` from blocking the UI
+            // thread while the newest finished image still wins (measured on the device: 5 ms with two images,
+            // 1.8 ms with three). Mailbox never queues stale images, so this adds no displayed frame of its own.
             surface: eframe::SurfaceConfig {
                 present_mode: eframe::wgpu::PresentMode::AutoNoVsync,
-                desired_maximum_frame_latency: Some(1),
+                desired_maximum_frame_latency: Some(2),
             },
             ..Default::default()
         },

@@ -1105,6 +1105,12 @@ pub fn boost_ui() {
     unsafe {
         raise_nice(-4);
     }
+    #[cfg(target_os = "android")]
+    unsafe {
+        // The tablet app runs its loop on android_main (normal nice by default); lift it towards the display
+        // threads so a busy scheduler does not add frames before the stroke appears.
+        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, -4);
+    }
 }
 
 #[cfg(target_os = "linux")]

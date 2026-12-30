@@ -4,9 +4,15 @@ import android.app.NativeActivity;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.WindowManager;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -40,6 +46,85 @@ public class KritzelActivity extends NativeActivity {
         rememberRequest(getIntent());
         super.onCreate(savedInstanceState);
         instance = this;
+        configureLowLatencyWindow();
+    }
+
+    /**
+     * Pen latency on the tablet: request the highest supported refresh rate for this resolution (the system
+     * otherwise keeps a 90 Hz panel at 60 Hz for this app) and, where the framework supports it (Android 11+),
+     * unbuffered pointer dispatch so batched stylus samples reach the native loop without waiting for the next
+     * vsync callback. Posted so the decor view is attached when the unbuffered flag is set.
+     */
+    private void configureLowLatencyWindow() {
+        getWindow().getDecorView().post(new Runnable() {
+            @Override
+            public void run() {
+                requestHighRefreshRate();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        getWindow().setPreferMinimalPostProcessing(true);
+                    } catch (RuntimeException ignored) {
+                    }
+                    try {
+                        getWindow().getDecorView()
+                                .requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        });
+    }
+
+    private void requestHighRefreshRate() {
+        try {
+            Display display = getWindowManager().getDefaultDisplay();
+            Display.Mode current = display.getMode();
+            Display.Mode best = current;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                        && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                        && mode.getRefreshRate() > best.getRefreshRate()) {
+                    best = mode;
+                }
+            }
+            if (best.getRefreshRate() > current.getRefreshRate()) {
+                WindowManager.LayoutParams attrs = getWindow().getAttributes();
+                attrs.preferredDisplayModeId = best.getModeId();
+                getWindow().setAttributes(attrs);
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+        super.surfaceCreated(holder);
+        applyFrameRate(holder.getSurface());
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        super.surfaceChanged(holder, format, width, height);
+        applyFrameRate(holder.getSurface());
+    }
+
+    /** Ask SurfaceFlinger directly for the panel's highest refresh rate; some vendors ignore the window hint. */
+    private void applyFrameRate(Surface surface) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return;
+        }
+        try {
+            float best = 0.0f;
+            for (Display.Mode mode : getWindowManager().getDefaultDisplay().getSupportedModes()) {
+                if (mode.getRefreshRate() > best) {
+                    best = mode.getRefreshRate();
+                }
+            }
+            if (best > 0.0f) {
+                surface.setFrameRate(best, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
