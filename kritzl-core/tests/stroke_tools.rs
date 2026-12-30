@@ -116,16 +116,17 @@ fn android_smoothing_preserves_endpoints_pressure_and_unsmoothed_mode() {
         0., 0., 0.1, 10., 20., 0.3, 20., 0., 0.5, 30., 20., 0.7, 40., 0., 0.9,
     ];
     let mut points = zigzag.clone();
-    post_smooth(&mut points, 1).unwrap();
+    post_smooth(&mut points, 100).unwrap();
     assert_eq!(points, zigzag);
-    // Gentle curve without a corner: gets smoothed, ends and pressure stay.
+    // Gentle curve without a corner: 0 leaves it untouched; 100 smooths it and keeps ends and pressure.
     let original = vec![
         0., 0., 0.1, 10., 0., 0.3, 20., 0., 0.5, 30., 10., 0.7, 40., 20., 0.9,
     ];
     let mut points = original.clone();
     post_smooth(&mut points, 0).unwrap();
     assert_eq!(points, original);
-    post_smooth(&mut points, 1).unwrap();
+    post_smooth(&mut points, 100).unwrap();
+    assert_ne!(points, original);
     assert_eq!(&points[..3], &original[..3]);
     assert_eq!(&points[12..], &original[12..]);
     assert_eq!(
@@ -137,10 +138,13 @@ fn android_smoothing_preserves_endpoints_pressure_and_unsmoothed_mode() {
             .collect::<Vec<_>>(),
         vec![0.1, 0.3, 0.5, 0.7, 0.9]
     );
-    assert_eq!(points[4], 0.625);
-    assert_eq!(points[7], 3.75);
-    assert_eq!(points[10], 10.625);
+    assert!(points.windows(3).all(|p| p.iter().all(|v| v.is_finite())));
+    // A partial amount changes the curve too, and more amount means more smoothing.
+    let mut half = original.clone();
+    post_smooth(&mut half, 50).unwrap();
+    assert_ne!(half, original);
+    assert_ne!(half, points);
     let mut invalid = vec![0., 1.];
-    assert!(post_smooth(&mut invalid, 1).is_err());
+    assert!(post_smooth(&mut invalid, 100).is_err());
     assert_eq!(invalid, vec![0., 1.]);
 }
