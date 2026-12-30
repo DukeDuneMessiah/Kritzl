@@ -28,7 +28,7 @@ Bring your notes: [OneNote · Goodnotes · Xournal++ · Excalidraw · PDF](https
 
 Coming to the iPad: it already runs there, [install it yourself](https://github.com/DukeDuneMessiah/Kritzl/blob/main/docs/IPAD_INSTALLATION.md).
 
-![A tour through Kritzl: writing on a PDF problem set, a mind map on an endless canvas, a table with a live chart, handwritten math that tidies itself up](https://kritzl.org/media/hero.gif)
+![A tour through Kritzl: a drawn sine with its formula and integrals, note sheets beside the pages of a PDF, the four layouts, a second document alongside, a mind map on an endless canvas, Excel and CSV tables with live charts, then all of it at a glance](https://kritzl.org/media/hero.gif)
 
 Switching is easy
 

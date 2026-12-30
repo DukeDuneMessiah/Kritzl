@@ -53,7 +53,7 @@ fn open(name: &str, title: &str, view: [f32; 4]) -> Rec {
 }
 
 /// Moves the sheet so that `view` fills the canvas.
-fn look_at(rec: &mut Rec, view: [f32; 4]) {
+pub(super) fn look_at(rec: &mut Rec, view: [f32; 4]) {
     let (zoom, offset) = aim(rec, view);
     rec.ed().zoom = zoom;
     rec.ed().offset = offset;
@@ -232,6 +232,48 @@ fn readme_media_chart_sketch() {
         2.4,
     );
     rec.finish();
+}
+
+/// For the hero: a sine with its formula, then two areas scribbled in, on the open sheet without edges.
+/// `ready` runs once the axes stand, before the first stroke (e.g. a crossfade into this view).
+pub(super) fn areas(rec: &mut Rec, color: u32, ready: impl FnOnce(&mut Rec)) -> String {
+    look_at(rec, [40.0, 18.0, 610.0, 288.0]);
+    let mut hand = Hand(3.0);
+    let axes = chart(rec, (50.0, 60.0), Kind::Time, |s| {
+        s.formulas = true;
+        (s.y.min, s.y.max) = (-2.0, 2.0);
+    });
+    pen(rec, color, 1.6);
+    ready(rec);
+    let curve = |t: f64| 1.5 * (std::f64::consts::PI * t / 2.0).sin();
+    let wave: Vec<[f64; 2]> = (0..=60)
+        .map(|i| f64::from(i) / 10.0)
+        .map(|t| [t, curve(t)])
+        .collect();
+    let wave = line(&axes, &mut hand, &wave, 2);
+    rec.stroke(&wave, 12, 0.6);
+    rec.settle(4);
+    rec.hold(0.7);
+    for (range, foot) in [([0.4, 1.5], 0.15), ([2.5, 3.6], -0.15)] {
+        let area = scribble(&axes, &mut hand, range, 9, |t| [foot, curve(t) * 0.8]);
+        rec.stroke(&area, 8, 0.6);
+        rec.settle(4);
+        rec.hold(0.6);
+    }
+    // The result alone, for the picture everything starts with.
+    rec.run(Vec::new(), vec![egui::Event::PointerGone], false);
+    rec.ed().signal.let_go();
+    rec.settle(3);
+    rec.hold(0.7);
+    let finished = rec.last_name();
+    // Drag the curve flatter and back: the areas and their integrals follow.
+    let id = charts(rec)[0].0.clone();
+    rec.ed().sel = vec![id];
+    rec.settle(3);
+    touch(rec, &axes, [5.6, curve(5.6)]);
+    drag(rec, &axes, &[[1.0, 1.5], [1.0, 0.75], [1.0, 1.5]], 9);
+    release(rec);
+    finished
 }
 
 /// Hatching a part of a curve fills it and writes the integral; dragging the curve changes both.

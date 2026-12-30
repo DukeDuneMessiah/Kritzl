@@ -222,7 +222,7 @@ pub(crate) use math::math_demo;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use page_list::{PAGE_MENU_WIDTH, PageKind, PageListChoice, PagePlace};
 pub use ribbon::Ribbon;
-pub(crate) use ribbon::draw_toolbar_settings;
+pub(crate) use ribbon::{draw_toolbar_settings, share_menu_items};
 #[path = "editor_bookmarks.rs"]
 mod bookmarks;
 #[path = "editor_bucket.rs"]
@@ -958,6 +958,8 @@ pub struct Editor {
     /// The same on the right (favorites column on the right) and at the bottom (favorites row).
     pub(super) inset_right: f32,
     pub(super) inset_bottom: f32,
+    /// The same at the top: the compact tool bar of the simplified layout.
+    pub(super) inset_top: f32,
     inset_seen: bool,
     show_pages: bool,
     pub(super) navigation_pages: bool,
@@ -972,6 +974,11 @@ pub struct Editor {
     /// The page bar's scrollbar is being dragged: distance of the pointer from the start of the thumb.
     strip_bar_grab: Option<f32>,
     pub one_note_layout: bool,
+    /// Simplified layout from the settings (`simplifiedUi`): a layout based on the Ribbon view with a reduced header
+    /// and a compact floating tool bar. Uses the shared Ribbon/editor code, no separate editor.
+    pub simplified_ui: bool,
+    /// Pens kept in the compact tool bar of the simplified layout (2..=6, default 4).
+    pub simplified_pen_count: u8,
     /// The notebook lies in a Git repository: "Verlauf" shows (set by the app, desktop).
     pub git_tracked: bool,
     /// The last Git sync brought changes from others into this notebook: a green hint offers to show them.
@@ -980,6 +987,8 @@ pub struct Editor {
     pub full_view: bool,
     /// Full view as last laid out: the page then starts flush at the top edge instead of 16 pt below it.
     full_view_flush: bool,
+    /// Margin above a fitted paper page as last laid out: adjusts when full view or the simplified layout changes.
+    page_top_margin: f32,
     /// Chosen section of the OneNote ribbon; the app keeps it across tab switches.
     pub ribbon: Ribbon,
     /// Color of the active tab for the line above the ribbon.
@@ -1572,6 +1581,7 @@ impl Editor {
             inset_left: 0.0,
             inset_right: 0.0,
             inset_bottom: 0.0,
+            inset_top: 0.0,
             inset_seen: false,
             show_pages: true,
             navigation_pages: false,
@@ -1582,8 +1592,11 @@ impl Editor {
             strip_fling: None,
             strip_bar_grab: None,
             one_note_layout: false,
+            simplified_ui: false,
+            simplified_pen_count: 4,
             full_view: false,
             full_view_flush: false,
+            page_top_margin: PAGE_TOP_MARGIN,
             ribbon: Ribbon::Draw,
             tab_color: None,
             ribbon_state: Default::default(),
@@ -2050,6 +2063,22 @@ impl Editor {
         self.presentation.is_none()
     }
 
+    /// Canvas rectangle of the last frame (used by headless layout tests).
+    #[cfg(test)]
+    pub(crate) fn canvas_rect(&self) -> Option<Rect> {
+        self.canvas_rect
+    }
+
+    /// Top margin of a fitted paper page: none in full view, the floating tool bar height plus the normal margin in
+    /// the simplified layout, otherwise the normal margin.
+    pub(super) fn page_fit_top_margin(&self) -> f32 {
+        if self.full_view_flush {
+            0.0
+        } else {
+            PAGE_TOP_MARGIN + self.inset_top
+        }
+    }
+
     pub(super) fn open_navigation_page(&mut self, index: usize) {
         self.split.active = false;
         self.go_aligned(index, scroll::Align::Top);
@@ -2335,30 +2364,51 @@ impl Editor {
         // Top bar (TopAppBar 56 dp): back, title/page, pen bar, actions.
         // In the OneNote view, the ribbon with its sections instead (`editor_ribbon.rs`).
         let full_view = self.full_view && self.one_note_layout && !present;
+        // The simplified layout floats its compact tool bar over the top of the page instead of keeping a full-width
+        // ribbon row; the canvas starts right below the app header.
+        let simplified_float = self.one_note_layout && self.simplified_ui && !present && !full_view;
         // Full view: the page goes flush to the top edge. The 16 pt fit margin showed as a strip of background color
-        // above the page and next to the floating pens (user report 2026-11-20). Leaving restores the margin.
-        if full_view != self.full_view_flush {
-            self.full_view_flush = full_view;
+        // above the page and next to the floating pens (user report 2026-11-20). Leaving restores the margin; the
+        // simplified layout reserves the ribbon height above the page so its floating bar does not cover the page.
+        self.full_view_flush = full_view;
+        let inset_top = if simplified_float {
+            ribbon::BAR_HEIGHT
+        } else {
+            0.0
+        };
+        self.set_inset_top(inset_top);
+        let desired_top = self.page_fit_top_margin();
+        if (desired_top - self.page_top_margin).abs() > 0.01 {
             if !self.is_endless_page() && !self.scroll_mode() {
-                if full_view && (0.0..=PAGE_TOP_MARGIN + 0.5).contains(&self.offset.y) {
-                    self.offset.y = 0.0;
-                } else if !full_view && self.offset.y.abs() < 0.5 {
-                    self.offset.y = PAGE_TOP_MARGIN;
+                let near_old = (self.offset.y - self.page_top_margin).abs() < 0.5;
+                let near_flush =
+                    full_view && (0.0..=self.page_top_margin + 0.5).contains(&self.offset.y);
+                if near_old || near_flush {
+                    self.offset.y = desired_top;
                 }
             }
+            self.page_top_margin = desired_top;
         }
         let bar_height = if present || full_view {
             0.0
         } else if self.one_note_layout {
-            ribbon::BAR_HEIGHT
+            if simplified_float {
+                0.0
+            } else {
+                ribbon::BAR_HEIGHT
+            }
         } else {
-            56.0
+            self.top_bar_height(ui, full.width())
         };
         let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_height));
         let bar_action = if present || full_view {
             None
         } else if self.one_note_layout {
-            self.ribbon_bar(ui, bar, th, icons)
+            if simplified_float {
+                None
+            } else {
+                self.ribbon_bar(ui, bar, th, icons)
+            }
         } else {
             self.top_bar(ui, bar, th, icons)
         };
@@ -2375,8 +2425,11 @@ impl Editor {
         let classic = !self.one_note_layout && !present;
         let floating = classic && !self.is_endless_page();
         // OneNote view: sheet flush below the ribbon, unless the page bar is open.
+        // The simplified layout has no separate page sidebar: its sections-and-pages navigation (or the header
+        // toggle) owns the side list.
         let strip_open = self.show_pages
             && !self.navigation_pages
+            && !(self.one_note_layout && self.simplified_ui)
             && !self.is_endless_page()
             && !present
             && !full_view;
@@ -2555,8 +2608,28 @@ impl Editor {
         if let Err(error) = self.poll_task_sheet() {
             act = Some(EdAction::Toast(error));
         }
+        // The compact tool bar of the simplified layout is centered over this notebook's canvas (not over the
+        // whole window when a document is open alongside or side columns take space). When the notebook's half is
+        // too narrow for it, it uses the whole canvas and `Split::ui` moves the other half's header below it.
+        let simplified_layout = simplified_float.then(|| {
+            let span = self.notebook_span(canvas);
+            let span_top = Rect::from_min_size(span.min, vec2(span.width(), ribbon::BAR_HEIGHT));
+            let canvas_top =
+                Rect::from_min_size(canvas.min, vec2(canvas.width(), ribbon::BAR_HEIGHT));
+            let (room, pill) = self.simplified_ribbon_place(ui, span_top, canvas_top);
+            (room, pill)
+        });
+        let simplified_pill = simplified_layout.map(|(_, pill)| pill);
+        let simplified_room = simplified_layout.map(|(room, _)| room);
+        if let Some(pill) = simplified_pill {
+            self.float_rects.push(pill);
+            if let Some(right) = &mut self.split.editor {
+                right.float_rects.push(pill);
+            }
+        }
         let mut split = std::mem::take(&mut self.split);
         split.full_bar = full_bar;
+        split.top_bar = simplified_pill;
         match split.ui(self, ui, canvas, th, icons, pen, pen_eraser, allow_start) {
             Ok(Some(action)) => act = Some(action),
             Ok(None) => {}
@@ -2569,10 +2642,18 @@ impl Editor {
         {
             act = Some(a);
         }
-        // Full view: the floating bar lies on top of the page.
+        // Full view and the simplified layout: the floating tool bar lies on top of the page.
         if let Some(r) = full_bar {
             Self::float_block(ui, r, "full_view");
             if let Some(a) = self.full_view_bar(ui, r, th, icons) {
+                act = Some(a);
+            }
+        }
+        if let Some(room) = simplified_room {
+            if let Some(r) = simplified_pill {
+                Self::float_block(ui, r, "simplified_bar");
+            }
+            if let Some(a) = self.ribbon_bar(ui, room, th, icons) {
                 act = Some(a);
             }
         }
@@ -2789,7 +2870,11 @@ impl Editor {
         // Per notebook (also the right one): put a finished cut-out clip in place; free without a job.
         self.poll_clip_background(ui.ctx());
         self.selection_bar_ui(ui, th);
-        if self.has_page_navigation() {
+        #[cfg(test)]
+        let recording = zoom::HIDDEN.get();
+        #[cfg(not(test))]
+        let recording = false;
+        if self.has_page_navigation() && !recording {
             self.nav(ui, canvas, th, icons);
             // Zoom and "Seite einpassen" next to the page numbers (`editor_zoom`).
             self.zoom_pill(ui, canvas, th, icons);
@@ -2873,6 +2958,72 @@ impl Editor {
         resp
     }
 
+    /// Title of the notebook as the classic header shows it, and the width it takes there.
+    fn top_bar_title(&self, ui: &Ui, bar_w: f32, dirty: bool) -> (String, f32) {
+        let title = format!(
+            "{}{}",
+            self.file.meta.title,
+            // The legacy Android app shows no dot for unsaved changes (the notebook saves itself).
+            if dirty && !cfg!(target_os = "android") {
+                " •"
+            } else {
+                ""
+            }
+        );
+        // Width after the title: at least 150 dp like the legacy Android app, on wide windows up to one fifth.
+        let title_max = (bar_w * 0.2).clamp(150.0, 320.0);
+        let g = ui
+            .painter()
+            .layout(title, font(17.0, W::Semi), Color32::WHITE, title_max);
+        let shown = if g.rows.len() > 1 {
+            format!("{}…", g.rows[0].text().trim_end())
+        } else {
+            g.text().to_string()
+        };
+        let width = g.rows.first().map_or(0.0, |row| row.rect().width()) + 12.0;
+        (shown, width.clamp(150.0, title_max + 12.0))
+    }
+
+    /// Height of the classic header: one row, or the actions in rows of their own below the pens where a narrow window
+    /// has no room for both side by side (they used to lie on top of each other).
+    fn top_bar_height(&self, ui: &Ui, width: f32) -> f32 {
+        // Always measured with the dot of unsaved changes: the first stroke must not change the height.
+        let (_, title_w) = self.top_bar_title(ui, width, true);
+        let (pens, pill) = if self.goodnotes {
+            (2.0, 0.0)
+        } else {
+            (4.0, 98.0)
+        };
+        let tools = 56.0 + title_w + 16.0 + pens * 38.0 + 6.0 + pill + 12.0 + 48.0;
+        let actions = self.top_bar_actions();
+        let step = Self::action_step();
+        if tools + actions as f32 * step + 8.0 <= width {
+            56.0
+        } else {
+            let columns = Self::header_columns(width);
+            56.0 + 42.0 * actions.div_ceil(columns) as f32
+        }
+    }
+
+    /// How many actions the classic header shows on the right.
+    fn top_bar_actions(&self) -> usize {
+        // On the tablet, flip/scroll and share are in the ⋮ menu.
+        if cfg!(target_os = "android") {
+            8 + usize::from(self.active().is_endless_page())
+        } else {
+            9 + usize::from(self.active().is_endless_page() || self.active().scroll_possible())
+        }
+    }
+
+    /// Tablet: 48 dp per action (touch target), PC 38 dp.
+    fn action_step() -> f32 {
+        if cfg!(target_os = "android") {
+            48.0
+        } else {
+            38.0
+        }
+    }
+
     fn top_bar(
         &mut self,
         ui: &mut Ui,
@@ -2901,26 +3052,8 @@ impl Editor {
         let show_title = !stacked || bar.width() >= 500.0;
         let mut title_w = 150.0;
         if show_title {
-            let title = format!(
-                "{}{}",
-                self.file.meta.title,
-                // The legacy Android app shows no dot for unsaved changes (the notebook saves itself).
-                if self.dirty && !cfg!(target_os = "android") {
-                    " •"
-                } else {
-                    ""
-                }
-            );
-            // Width after the title: at least 150 dp like the legacy Android app, on wide windows up to one fifth.
-            let title_max = (bar.width() * 0.2).clamp(150.0, 320.0);
-            let g = p.layout(title, font(17.0, W::Semi), th.ink, title_max);
-            let shown = if g.rows.len() > 1 {
-                format!("{}…", g.rows[0].text().trim_end())
-            } else {
-                g.text().to_string()
-            };
-            title_w = g.rows.first().map_or(0.0, |row| row.rect().width()) + 12.0;
-            title_w = title_w.clamp(150.0, title_max + 12.0);
+            let shown;
+            (shown, title_w) = self.top_bar_title(ui, bar.width(), self.dirty);
             p.text(
                 pos2(tx, cy - 8.0),
                 Align2::LEFT_CENTER,
@@ -3200,12 +3333,7 @@ impl Editor {
             ("r_redo", "Wiederholen"),
             ("r_undo", "Rückgängig"),
         ];
-        // Tablet: 48 dp per action (touch target), PC 38 dp.
-        let step = if cfg!(target_os = "android") {
-            48.0
-        } else {
-            38.0
-        };
+        let step = Self::action_step();
         let columns = Self::header_columns(bar.width());
         let mut index = 0;
         for (icon, title) in actions {
@@ -3220,7 +3348,7 @@ impl Editor {
                 || (icon == "r_redo" && !self.active().can_redo());
             let center = if stacked {
                 pos2(
-                    bar.right() - 27.0 - (index % columns) as f32 * 38.0,
+                    bar.right() - 27.0 - (index % columns) as f32 * step,
                     bar.top() + 77.0 + (index / columns) as f32 * 42.0,
                 )
             } else {
@@ -3345,7 +3473,11 @@ impl Editor {
                 count += 1;
             }
         }
-        let actions_left = bar.right() - 27.0 - (index.max(1) - 1) as f32 * step - 19.0;
+        let actions_left = if stacked {
+            bar.right() - 36.0
+        } else {
+            bar.right() - 27.0 - (index.max(1) - 1) as f32 * step - 19.0
+        };
         let start = pill.right() + 12.0;
         let slots = ((actions_left - 12.0 - start) / 48.0).floor().max(0.0) as usize;
         let (row, extra) = kritzl_core::toolbar::layout(&keys[..count], &self.toolbar_more, slots);
@@ -3354,7 +3486,7 @@ impl Editor {
         self.tools_extra.extend(extra.into_iter().map(|i| shown[i]));
         let r = Rect::from_min_size(
             pos2(start - 8.0, bar.top()),
-            vec2(row.len() as f32 * 48.0 + 16.0, bar.height()),
+            vec2(row.len() as f32 * 48.0 + 16.0, 56.0),
         );
         self.tools_bar_rect = Some(Rect::from_min_max(
             r.min,
@@ -3439,7 +3571,7 @@ impl Editor {
     }
 
     fn header_columns(width: f32) -> usize {
-        ((width - 16.0) / 38.0).floor().max(1.0) as usize
+        ((width - 16.0) / Self::action_step()).floor().max(1.0) as usize
     }
 
     fn set_width(&mut self, w: f64) {
@@ -5073,8 +5205,9 @@ impl Editor {
             vec2(18.0 + 22.0 + 8.0 + text_w + 18.0, 46.0),
         );
         // Narrow canvas (two halves, tablet upright): above the zoom pill instead of on top of it.
-        if self.has_page_navigation() && r.right() + 8.0 > Self::zoom_rect(canvas).left() {
-            r = r.translate(vec2(0.0, -54.0));
+        let pills = self.pills_rect(canvas);
+        if self.has_page_navigation() && r.right() + 8.0 > pills.left() {
+            r = r.translate(vec2(0.0, pills.top() - 8.0 - r.bottom()));
         }
         self.add_hold_rect = Some(r);
         let resp = ui.interact(r, ui.scope_id().with("addpagehold"), Sense::drag());
@@ -5238,7 +5371,7 @@ impl Editor {
         let top = if o > 0.0 {
             canvas.bottom() - h - 24.0
         } else {
-            canvas.top() + 24.0
+            canvas.top() + self.inset_top + 24.0
         };
         let r = Rect::from_min_size(pos2(canvas.center().x - w / 2.0, top), vec2(w, h));
         p.rect_filled(
@@ -7192,7 +7325,13 @@ mod toolbar_layout_tests {
             assert_eq!(frames[1].left(), frames[0].left());
             assert_eq!(frames[1].top(), ribbon::BAR_HEIGHT);
             assert_eq!(frames[1].width(), frames[0].width());
-            assert_eq!(frames[0].top(), 56.0);
+            // One row where pens and actions fit side by side, otherwise the actions below the pens.
+            let rows = match width as i32 {
+                390 => 2.0,
+                800 => 1.0,
+                _ => 0.0,
+            };
+            assert_eq!(frames[0].top(), 56.0 + 42.0 * rows);
             assert!(frames[1].height() > frames[0].height());
             assert_eq!(ed.file, before);
         }

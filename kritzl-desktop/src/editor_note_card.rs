@@ -223,8 +223,11 @@ impl CardEdit {
                 None
             }
             (Some(local), Some((path, _))) => {
-                let path = path.parent().unwrap_or(Path::new("")).join(local);
-                crate::markdown::is_markdown(&path).then_some(Choice::Open(path))
+                let home = path.parent();
+                let path = home.unwrap_or(Path::new("")).join(local);
+                (crate::markdown::is_markdown(&path)
+                    && kritzl_core::link_guard::allowed(&path, home))
+                .then_some(Choice::Open(path))
             }
             _ => None,
         }

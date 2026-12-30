@@ -155,6 +155,15 @@ pub(super) struct SignalState {
     tick_edit: Option<TickEdit>,
 }
 
+#[cfg(test)]
+impl SignalState {
+    /// The charts as they stand on the page, without handles and questions (for recordings).
+    pub(super) fn let_go(&mut self) {
+        (self.focus, self.near, self.contact) = (None, None, None);
+        (self.fill_offer, self.question, self.strip) = (None, None, None);
+    }
+}
+
 /// A tick number of the selected chart being typed over (`chart_grips::tick_at`, user principle 2026-12-18: "no
 /// pop-ups", a tapped number becomes a field on the chart).
 struct TickEdit {
@@ -7134,7 +7143,7 @@ impl Editor {
         if !self.is_endless_page() {
             self.scroll_clamp(canvas);
         } else if self.canvas_mode() == kritzl_core::endless::CanvasMode::OneNote {
-            self.offset = self.offset.min(Vec2::ZERO);
+            self.offset = self.offset.min(vec2(0.0, self.inset_top));
         }
     }
 
@@ -8042,7 +8051,7 @@ impl Editor {
         row = self.chart_footer_space(row);
         if self.has_page_navigation() {
             // Left of the zoom and page pills, or above them when it gets narrow.
-            let pills = Self::zoom_rect(canvas).union(Self::nav_rect(canvas));
+            let pills = self.pills_rect(canvas);
             if row.bottom() > pills.top() {
                 if pills.left() - 8. - row.left() >= size.x {
                     row.max.x = pills.left() - 8.;

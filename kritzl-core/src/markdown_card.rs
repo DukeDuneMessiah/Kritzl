@@ -54,7 +54,12 @@ impl NoteLink {
 
     /// Where the file may be: first the stored path, then relative to the notebook's folder.
     pub fn candidates(&self, notebook_dir: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
-        linked_table::candidates(self.path.as_deref(), self.rel.as_deref(), notebook_dir)
+        linked_table::candidates(
+            self.path.as_deref(),
+            self.rel.as_deref(),
+            notebook_dir,
+            &["md", "markdown", "txt"],
+        )
     }
 }
 

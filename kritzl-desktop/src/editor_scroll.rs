@@ -81,15 +81,22 @@ impl Editor {
             ) as f32
                 + self.inset_left
                 + left,
+            // The compact bar at the top (simplified layout) works like the ones at the sides.
             clamp_axis(
-                v.y as f64,
-                (rect.height() - self.inset_bottom) as f64,
+                (v.y - self.inset_top) as f64,
+                (rect.height() - self.inset_top - self.inset_bottom) as f64,
                 lay.h * z,
-            ) as f32,
+            ) as f32
+                + self.inset_top,
         );
         if clamped != v {
             self.set_doc_origin(&lay, clamped);
         }
+    }
+
+    /// Whether the start of the notebook rests at the top of the window, with `inset` taken by a floating bar.
+    pub(super) fn at_notebook_top(&self, inset: f32) -> bool {
+        self.doc_origin(&self.doc_layout()).y >= inset + PAGE_TOP_MARGIN - 0.5
     }
 
     /// May the current page change right now? Not in the middle of an edit.
@@ -225,7 +232,7 @@ impl Editor {
             Align::Keep => v,
             Align::Top => {
                 let (_, ly) = lay.origin(self.page);
-                vec2(v.x, GAP as f32 - ly as f32 * self.zoom)
+                vec2(v.x, self.inset_top + GAP as f32 - ly as f32 * self.zoom)
             }
         };
         self.set_doc_origin(&lay, v);
@@ -353,7 +360,9 @@ impl Editor {
                 (keep - content, view - keep)
             }
         };
-        [axis(rect.width(), size.x), axis(rect.height(), size.y)]
+        let [x, (lo, hi)] = [axis(rect.width(), size.x), axis(rect.height(), size.y)];
+        // The top of the page comes to rest below the floating bar of the simplified layout, not under it.
+        [x, (lo, hi.max(self.inset_top))]
     }
 
     /// Single page: brakes the momentum early enough that it rolls into the limit of [`Self::coast_bounds`] instead

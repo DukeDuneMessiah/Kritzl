@@ -187,7 +187,11 @@ pub enum Expr {
 }
 
 /// Maximum recursion depth while parsing nested parentheses, unary ops, or function calls.
-const MAX_PARSE_DEPTH: usize = 64;
+const MAX_PARSE_DEPTH: usize = 32;
+/// Maximum number of operators in a row in one formula (`1+1+1…`): each one makes the tree a level deeper.
+const MAX_CHAIN: usize = 512;
+/// Maximum recursion depth over all levels of all formulas being computed at the moment.
+const MAX_EVAL_NESTING: usize = 1024;
 /// Maximum call-chain depth while evaluating dependent formula cells.
 const MAX_EVAL_DEPTH: usize = 256;
 /// Maximum total cell reads across one recalculation pass (prevents CPU freezes on huge ranges).
@@ -197,9 +201,16 @@ struct Parser {
     toks: Vec<Tok>,
     pos: usize,
     depth: usize,
+    chain: usize,
 }
 
 impl Parser {
+    /// One more operator that takes what stands to its left as its operand.
+    fn link(&mut self) -> Option<()> {
+        self.pos += 1;
+        self.chain += 1;
+        (self.chain <= MAX_CHAIN).then_some(())
+    }
     fn enter<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         if self.depth >= MAX_PARSE_DEPTH {
             return None;
@@ -226,7 +237,7 @@ impl Parser {
     fn additive(&mut self) -> Option<Expr> {
         let mut left = self.mult()?;
         while let Some(op) = self.op(&['+', '-']) {
-            self.pos += 1;
+            self.link()?;
             let right = self.mult()?;
             left = Expr::Bin(op, Box::new(left), Box::new(right));
         }
@@ -235,7 +246,7 @@ impl Parser {
     fn mult(&mut self) -> Option<Expr> {
         let mut left = self.power()?;
         while let Some(op) = self.op(&['*', '/']) {
-            self.pos += 1;
+            self.link()?;
             let right = self.power()?;
             left = Expr::Bin(op, Box::new(left), Box::new(right));
         }
@@ -245,7 +256,7 @@ impl Parser {
     fn power(&mut self) -> Option<Expr> {
         let mut left = self.unary()?;
         while self.op(&['^']).is_some() {
-            self.pos += 1;
+            self.link()?;
             let right = self.unary()?;
             left = Expr::Bin('^', Box::new(left), Box::new(right));
         }
@@ -264,7 +275,7 @@ impl Parser {
             None => {
                 let mut e = self.primary()?;
                 while self.op(&['%']).is_some() {
-                    self.pos += 1;
+                    self.link()?;
                     e = Expr::Percent(Box::new(e));
                 }
                 Some(e)
@@ -325,6 +336,7 @@ pub fn parse(formula: &str) -> Option<Expr> {
         toks,
         pos: 0,
         depth: 0,
+        chain: 0,
     };
     let e = p.additive()?;
     (p.pos == p.toks.len()).then_some(e)
@@ -515,6 +527,7 @@ pub fn evaluate_all<C: Cells>(
         memo: HashMap::new(),
         visiting: HashSet::new(),
         depth: 0,
+        nesting: 0,
         steps: 0,
     };
     for &(r, c) in formula_cells {
@@ -528,6 +541,7 @@ struct Eval<'a, C: Cells> {
     memo: HashMap<(usize, usize), Option<Value>>,
     visiting: HashSet<(usize, usize)>,
     depth: usize,
+    nesting: usize,
     steps: usize,
 }
 
@@ -591,6 +605,16 @@ impl<C: Cells> Eval<'_, C> {
     }
 
     fn value(&mut self, e: &Expr) -> Calc<Value> {
+        if self.nesting >= MAX_EVAL_NESTING {
+            return Err(None);
+        }
+        self.nesting += 1;
+        let out = self.value_here(e);
+        self.nesting -= 1;
+        out
+    }
+
+    fn value_here(&mut self, e: &Expr) -> Calc<Value> {
         match e {
             Expr::Num(v) => num(*v),
             Expr::Ref(r, c) => match self.cell_value(*r, *c) {
@@ -836,6 +860,18 @@ mod tests {
         assert!(parse(&deep_parens).is_none());
         let deep_unary = format!("{}1", "-".repeat(2000));
         assert!(parse(&deep_unary).is_none());
+
+        // A long sum is fine, an endless one is refused; many long ones in a chain of cells stop as well.
+        let sum = |n: usize, cell: &str| parse(&format!("{cell}{}", "+1".repeat(n)));
+        assert!(sum(400, "1").is_some());
+        assert!(sum(20_000, "1").is_none());
+        let long = Sheet {
+            values: HashMap::new(),
+            formulas: (0..300)
+                .map(|r| ((r, 0), sum(400, &format!("A{}", r + 2)).unwrap()))
+                .collect(),
+        };
+        evaluate_all(&long, &[(0, 0)]);
 
         // Deep formula dependency chain must stop cleanly instead of overflowing the stack.
         let mut formulas = HashMap::new();

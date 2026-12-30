@@ -563,9 +563,10 @@ impl Editor {
 
     /// Space above the selection bar at the top center. The floating diagram bar of the legacy Android app is gone
     /// (user wish 2026-12-14: everything is in the selection bar of a selected coordinate system, and it scanned the
-    /// page every frame); only `overlay_top` stays, the room for the small bar of the second notebook (Android).
+    /// page every frame); what stays is the room for the small bar of the second notebook (Android, `overlay_top`) and
+    /// for the compact tool bar of the simplified layout (`inset_top`).
     pub(super) fn diagram_bar_offset(&self) -> f32 {
-        self.overlay_top
+        self.overlay_top + self.inset_top
     }
 
     pub(super) fn diagram_ui(&mut self, ui: &Ui, th: &Theme) {

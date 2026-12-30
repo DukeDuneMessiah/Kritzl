@@ -431,6 +431,11 @@ fn app_write_bench() {
         cfg.settings.goodnotes_style = true;
         cfg.settings.one_note_layout = false;
     }
+    // `KRITZL_BENCH_SIMPLIFIED=1` measures the simplified layout (floating compact tool bar over the page).
+    if std::env::var_os("KRITZL_BENCH_SIMPLIFIED").is_some() {
+        cfg.settings.one_note_layout = true;
+        cfg.settings.simplified_ui = true;
+    }
     cfg.settings.show_notebook_navigation = std::env::var_os("KRITZL_BENCH_NAVIGATION").is_some();
     // `KRITZL_BENCH_PEN=HIGHLIGHTER` measures the highlighter.
     if let Ok(pen) = std::env::var("KRITZL_BENCH_PEN") {

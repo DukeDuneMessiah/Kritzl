@@ -25,6 +25,8 @@ pub(crate) enum Mock {
     OneNote,
     NotebookNavigation,
     Classic,
+    /// Ribbon view with the compact floating tool bar and the reduced header (`simplifiedUi`).
+    Simplified,
     Flip,
     Scroll,
     Free,
@@ -863,6 +865,133 @@ fn mini_window(p: &Painter, r: Rect, t: &Theme, one_note: bool) {
     }
 }
 
+/// Simplified interface: reduced header with the folder and notebook pills, a centered section capsule and a compact
+/// floating tool bar; the page uses the full width below (no side bars).
+fn mini_simplified(p: &Painter, r: Rect, th: &Theme) {
+    p.rect_filled(r, CornerRadius::same(8), th.bg);
+    let head = Rect::from_min_size(r.min, vec2(r.width(), r.height() * 0.15));
+    p.rect_filled(head, CornerRadius::ZERO, th.head);
+    // Back arrow.
+    let back = pos2(head.left() + r.width() * 0.05, head.center().y);
+    p.line_segment(
+        [back + vec2(-3.0, 3.0), back + vec2(3.0, -3.0)],
+        Stroke::new(1.4, th.ink),
+    );
+    p.line_segment(
+        [back + vec2(3.0, -3.0), back + vec2(-1.0, -3.0)],
+        Stroke::new(1.4, th.ink),
+    );
+    // Folder button (kept as in the full header) and the notebook button beside it, without a slash path.
+    let folder = Rect::from_min_size(
+        pos2(head.left() + r.width() * 0.11, head.center().y - 4.0),
+        vec2(r.width() * 0.15, 8.0),
+    );
+    p.rect_filled(folder, CornerRadius::same(4), th.surface2);
+    p.rect_filled(
+        Rect::from_center_size(pos2(folder.left() + 6.0, folder.center().y), vec2(6.0, 5.0)),
+        CornerRadius::same(1),
+        th.muted,
+    );
+    let notebook = Rect::from_min_size(
+        pos2(folder.right() + r.width() * 0.04, head.center().y - 4.0),
+        vec2(r.width() * 0.17, 8.0),
+    );
+    p.rect_filled(notebook, CornerRadius::same(4), th.surface2);
+    // Centered section capsule (Draw, Insert, Page, Study), the first one active.
+    let capsule = Rect::from_center_size(
+        pos2(head.center().x, head.center().y),
+        vec2(r.width() * 0.34, head.height() * 0.56),
+    );
+    p.rect(
+        capsule,
+        CornerRadius::same(8),
+        th.toolbar,
+        Stroke::new(1.0, th.line2),
+        StrokeKind::Inside,
+    );
+    let active = Rect::from_min_size(
+        capsule.min + vec2(3.0, 3.0),
+        vec2(capsule.width() * 0.25, capsule.height() - 6.0),
+    );
+    p.rect_filled(active, CornerRadius::same(6), th.surface2);
+    for i in 1..4 {
+        let x = capsule.left() + capsule.width() * (0.30 + i as f32 * 0.18);
+        p.line_segment(
+            [
+                pos2(x, capsule.center().y),
+                pos2(x + capsule.width() * 0.12, capsule.center().y),
+            ],
+            Stroke::new(2.0, th.muted),
+        );
+    }
+    // Right actions.
+    for i in 0..4 {
+        p.circle_filled(
+            pos2(
+                head.right() - r.width() * 0.24 + i as f32 * r.width() * 0.045,
+                head.center().y,
+            ),
+            2.0,
+            th.muted,
+        );
+    }
+    // Compact floating tool bar (pens, tools and plus) below the header.
+    let bar = Rect::from_center_size(
+        pos2(r.center().x, head.bottom() + r.height() * 0.12),
+        vec2(r.width() * 0.50, r.height() * 0.12),
+    );
+    p.rect_filled(bar, CornerRadius::same(8), th.toolbar);
+    p.rect_stroke(
+        bar,
+        CornerRadius::same(8),
+        Stroke::new(1.0, th.line2),
+        StrokeKind::Inside,
+    );
+    for (i, color) in [th.acc, th.ink, th.err, th.add, th.star, th.muted]
+        .into_iter()
+        .enumerate()
+    {
+        p.circle_filled(
+            pos2(
+                bar.left() + bar.width() * (0.12 + i as f32 * 0.09),
+                bar.center().y,
+            ),
+            2.4,
+            color,
+        );
+    }
+    p.line_segment(
+        [
+            pos2(bar.right() - bar.width() * 0.12, bar.center().y - 3.0),
+            pos2(bar.right() - bar.width() * 0.12, bar.center().y + 3.0),
+        ],
+        Stroke::new(1.4, th.ink),
+    );
+    p.line_segment(
+        [
+            pos2(bar.right() - bar.width() * 0.12 - 3.0, bar.center().y),
+            pos2(bar.right() - bar.width() * 0.12 + 3.0, bar.center().y),
+        ],
+        Stroke::new(1.4, th.ink),
+    );
+    // Page across the free width, without side bars.
+    let page = Rect::from_min_max(
+        pos2(
+            r.left() + r.width() * 0.08,
+            head.bottom() + r.height() * 0.24,
+        ),
+        pos2(r.right() - r.width() * 0.08, r.bottom() + 4.0),
+    );
+    p.rect_filled(page, CornerRadius::same(3), paper(th));
+    for i in 1..4 {
+        let y = page.top() + page.height() * i as f32 * 0.22;
+        p.line_segment(
+            [pos2(page.left() + 6.0, y), pos2(page.right() - 6.0, y)],
+            Stroke::new(1.0, th.line2),
+        );
+    }
+}
+
 fn mini_notebook_navigation(p: &Painter, r: Rect, th: &Theme) {
     let split = r.left() + r.width() * 0.49;
     let top = r.top() + r.height() * 0.14;
@@ -1075,6 +1204,7 @@ fn draw_mock(p: &Painter, r: Rect, mock: Mock, th: &Theme) {
         Mock::Style(style) => mini_theme_style(p, r.shrink(6.0), style, th.dark),
         Mock::OneNote => mini_window(p, inner, th, true),
         Mock::NotebookNavigation => mini_notebook_navigation(p, inner, th),
+        Mock::Simplified => mini_simplified(p, inner, th),
         Mock::Classic => {
             p.rect_filled(inner, CornerRadius::same(8), th.bg);
             let bar = Rect::from_min_size(inner.min, vec2(inner.width(), inner.height() * 0.16));

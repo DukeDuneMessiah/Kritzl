@@ -1385,6 +1385,11 @@ fn canvas_settings(
             "Neue Hefte als Endlosheft anlegen",
             Some("Gilt für „Neues Heft“ in der Bibliothek."),
         );
+        c.switch(
+            &mut s.new_notes_like_last,
+            "Papier des letzten Hefts übernehmen",
+            Some("Neue Hefte haben Format, Vorlage und Papierfarbe des zuletzt benutzten Hefts im selben Ordner."),
+        );
         c.stacked("Standard für Endlosflächen", Some(MODE_HELP), |ui| {
             use crate::settings_preview::{Mock, tiles};
             tiles(
@@ -1772,11 +1777,14 @@ fn render_section(
                 );
                 c.stacked(
                     "Anordnung",
-                    Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben."),
+                    Some("Ribbon-Ansicht: Werkzeugzeile mit Zeichnen, Einfügen, Seite und Lernen. Klassisch: schwebende Leisten wie in der Android-App, mehr Platz für die Seite. Werkzeugzeile oben: die klassische Ansicht, Stift, Textmarker und Radierer bekommen eine zweite Zeile mit Stiftarten, drei Dicken und den Farben. Vereinfacht: reduzierte Kopfzeile mit kompakter schwebender Werkzeugleiste. Abschnitte und Seiten lassen sich über die Schaltfläche in der Kopfzeile aus- und einblenden."),
                     |ui| {
-                        // The third tile is the classic view with the tool row at the top (`goodnotesStyle`), not a
-                        // separate view (see AGENTS.md, "One app, not one per developer").
-                        let mut view = if s.one_note_layout {
+                        // The tiles select among the existing views and the simplified layout (`simplifiedUi`,
+                        // based on the Ribbon view with its own settings); it reuses the shared header/ribbon/editor
+                        // code, no additional editor or parallel UI is added.
+                        let mut view = if s.simplified_ui && s.one_note_layout {
+                            3
+                        } else if s.one_note_layout {
                             0
                         } else if s.goodnotes_style {
                             2
@@ -1791,16 +1799,29 @@ fn render_section(
                                 (0, "Ribbon-Ansicht", Mock::OneNote),
                                 (1, "Klassisch", Mock::Classic),
                                 (2, "Werkzeugzeile oben", Mock::RowClassic),
+                                (3, "Vereinfacht", Mock::Simplified),
                             ],
                         ) {
-                            s.one_note_layout = view == 0;
-                            if view != 0 {
+                            s.simplified_ui = view == 3;
+                            s.one_note_layout = view == 0 || view == 3;
+                            if view == 1 || view == 2 {
                                 s.goodnotes_style = view == 2;
                             }
                         }
                     },
                 );
-                if s.one_note_layout {
+                // Own settings of the simplified layout (based on the Ribbon view).
+                if s.simplified_ui && s.one_note_layout {
+                    c.choice(
+                        &mut s.simplified_pen_count,
+                        &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")],
+                        "Stifte in der vereinfachten Leiste",
+                        Some("Wie viele Stifte neben dem Radierer fest in der kompakten Werkzeugleiste stehen. Die übrigen bleiben über das Pfeilchen erreichbar."),
+                    );
+                }
+                // The simplified layout has no notebook tabs; it always uses sections and pages (toggled in its
+                // header), so the choice between tabs and side navigation only fits the full Ribbon view.
+                if s.one_note_layout && !s.simplified_ui {
                     c.stacked(
                         "Notizbuch-Navigation",
                         Some("Wähle zwischen Heft-Tabs oben und einer Seitenleiste mit Abschnittsgruppen und Seiten."),
@@ -1866,7 +1887,7 @@ fn render_section(
                         },
                     );
                 }
-                if s.one_note_layout {
+                if s.one_note_layout && !s.simplified_ui {
                     c.stacked(
                         "Werkzeuge im Zeichnen-Ribbon",
                         Some("Wähle die Werkzeuge für die Leiste. Die übrigen findest du unter «Weitere Befehle» (⋯)."),
@@ -3165,6 +3186,15 @@ fn render_section(
                     c.row("Absturzprotokoll", Some(path), |_| {});
                 }
                 c.row("Version", Some(env!("KRITZL_VERSION")), |_| {});
+                // For bug reports: picture and mouse problems often hang on the graphics chip and its interface.
+                if let Some(gpu) = crate::render::GPU.get() {
+                    let gpu = gpu.adapter.get_info();
+                    c.row(
+                        "Grafik",
+                        Some(&format!("{} · {}", gpu.name, gpu.backend)),
+                        |_| {},
+                    );
+                }
             });
             card(ui, "Diagnose", th, result, |c| {
                 c.switch(
@@ -4958,6 +4988,73 @@ mod tests {
                     assert!(result.groups[0].height() > 200.);
                 }
             }
+        }
+    }
+
+    /// The simplified layout has no notebook tabs: the "Notebook navigation" choice with "Notebook tabs" is hidden
+    /// there, while the full Ribbon view keeps it.
+    #[test]
+    fn simplified_layout_hides_the_notebook_navigation_choice() {
+        fn has_text(shape: &egui::Shape, needle: &str) -> bool {
+            match shape {
+                egui::Shape::Text(text) => text.galley.text() == needle,
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| has_text(shape, needle)),
+                _ => false,
+            }
+        }
+        let title = crate::i18n::t("Notizbuch-Navigation");
+        for (simplified, expected) in [(false, true), (true, false)] {
+            let ctx = egui::Context::default();
+            crate::theme::install_fonts(&ctx);
+            let mut settings = Settings {
+                one_note_layout: true,
+                simplified_ui: simplified,
+                ..Default::default()
+            };
+            let mut state = PageState {
+                section: 0,
+                ..Default::default()
+            };
+            let info = Info {
+                backend: String::new(),
+                last_signal: String::new(),
+                press_gap: None,
+                root: "C:/notes".into(),
+                error: None,
+                crash_log: None,
+                browser: false,
+                view: None,
+                cloud: None,
+                git: None,
+            };
+            let mut icons = Icons::default();
+            let mut result = PageResult::default();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(1200., 4000.))),
+                    ..Default::default()
+                },
+                |ui| {
+                    render_section(
+                        ui,
+                        &mut settings,
+                        &mut state,
+                        &info,
+                        &Theme::LIGHT,
+                        &mut icons,
+                        &mut result,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            let shown = output
+                .shapes
+                .iter()
+                .any(|clipped| has_text(&clipped.shape, title));
+            assert_eq!(
+                shown, expected,
+                "Notebook navigation shown={shown} in simplified={simplified}"
+            );
         }
     }
 

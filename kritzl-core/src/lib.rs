@@ -60,6 +60,7 @@ pub mod integrand;
 pub mod interchange;
 pub mod library;
 pub mod library_sort;
+pub mod link_guard;
 pub mod linked_table;
 pub mod locale;
 pub mod markdown;

@@ -138,7 +138,10 @@ impl View {
         self.pictures.entry(src.to_owned()).or_insert_with(|| {
             // Pictures from the web are never fetched: opening a note must not tell anyone about it.
             let Some(path) =
-                doc::local_path(src).map(|p| dir.map_or(p.clone().into(), |d| d.join(p)))
+                // The same goes for a picture on somebody's server (`\\server\…` on Windows).
+                doc::local_path(src)
+                    .map(|p| dir.map_or(p.clone().into(), |d| d.join(p)))
+                    .filter(|p| kritzl_core::link_guard::allowed(p, dir))
             else {
                 return Picture::Missing;
             };

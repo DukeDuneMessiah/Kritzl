@@ -108,6 +108,14 @@ fn scenes() -> Vec<(&'static str, Setup)> {
         ("start-klassisch", |b| {
             b.app.cfg.settings.one_note_layout = false;
         }),
+        ("start-vereinfacht", |b| {
+            add_notebook(b, "simp", "Calculus I", "Studies");
+            b.app.lib.scan();
+            b.app.cfg.settings.one_note_layout = true;
+            b.app.cfg.settings.simplified_ui = true;
+            b.app.open_wait(&b.data.join("simp.kritzel"));
+            b.settle();
+        }),
     ]
 }
 
@@ -421,6 +429,92 @@ fn new_and_quick_note_work_from_the_tool_row() {
     assert!(b.app.editor.is_some(), "quick note opens");
 }
 
+/// The simplified layout is chosen in the layout settings; its reduced header (back, familiar folder button,
+/// notebook button, section tabs, actions) shows the notebook, and the subject menu keeps its usual entries instead
+/// of another layout switch.
+#[test]
+fn simplified_interface_keeps_the_familiar_subject_menu() {
+    let mut b = first_start("start-vereinfacht");
+    add_notebook(&b, "simp", "Calculus I", "Studies");
+    b.app.lib.scan();
+    b.app.cfg.settings.simplified_ui = true;
+    b.app.open_wait(&b.data.join("simp.kritzel"));
+    b.settle();
+    b.rest();
+    // Simplified header: back, the familiar subject button, the notebook button and the centered section tabs.
+    assert!(
+        b.find("Zurück").is_some(),
+        "back button in the simplified header"
+    );
+    assert!(
+        b.find("Fach wechseln, Bibliothek, neues Heft").is_some(),
+        "subject button stays the familiar one"
+    );
+    assert!(
+        b.find("Notizbuch wechseln").is_some(),
+        "notebook button next to the subject"
+    );
+    for tab in ["Zeichnen", "Einfügen", "Seite", "Lernen"] {
+        b.text_at(tab);
+    }
+    let painted = b.painted();
+    let subject: String = b
+        .root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .chars()
+        .take(12)
+        .collect();
+    assert!(painted.iter().any(|(t, _)| t.contains(&subject)));
+    assert!(painted.iter().any(|(t, _)| t.starts_with("Ca")));
+    assert!(!painted.iter().any(|(t, _)| t == "/"), "no slash path");
+    // The subject menu stays the familiar one; the layout is chosen under Settings › Appearance › Layout.
+    b.click("Fach wechseln, Bibliothek, neues Heft");
+    b.rest();
+    b.text_at("Bibliothek öffnen");
+    assert!(
+        b.find("Vereinfachte Oberfläche").is_none(),
+        "no layout switch in the subject menu"
+    );
+}
+
+/// The simplified layout has no notebook tabs, so it always uses the sections-and-pages side list; the header has a
+/// button that hides and opens it, without needing the "Notebook navigation" setting.
+#[test]
+fn simplified_interface_opens_the_side_tabs_with_the_navigation_button() {
+    let mut b = first_start("start-vereinfacht-navigation");
+    add_notebook(&b, "simp", "Calculus I", "Studies");
+    b.app.lib.scan();
+    b.app.cfg.settings.simplified_ui = true;
+    b.app.cfg.settings.show_notebook_navigation = false;
+    b.app.open_wait(&b.data.join("simp.kritzel"));
+    b.settle();
+    b.rest();
+    // Nothing to undo yet: the buttons are muted, not missing.
+    assert!(b.find("Rückgängig").is_some() && b.find("Wiederholen").is_some());
+    // The side tabs start open and the header has the button to hide and open them again.
+    assert!(b.app.navigation.is_expanded());
+    assert!(
+        b.find("Navigation ausblenden").is_some(),
+        "navigation toggle in the simplified header"
+    );
+    b.text_at("Studies");
+    b.text_at("Seite 1");
+    b.click("Navigation ausblenden");
+    b.rest();
+    assert!(!b.app.navigation.is_expanded());
+    assert!(
+        b.find("Navigation anzeigen").is_some(),
+        "toggle stays in the header while the side tabs are hidden"
+    );
+    // The separate page sidebar stays hidden while the navigation is collapsed.
+    assert!(b.app.editor.as_ref().unwrap().canvas_rect().unwrap().left() < 10.0);
+    b.click("Navigation anzeigen");
+    b.rest();
+    assert!(b.app.navigation.is_expanded());
+}
+
 /// One gear for the settings everywhere: the one of the ribbon (user wish 2026-12-23).
 #[test]
 fn the_settings_have_one_icon() {
@@ -431,6 +525,320 @@ fn the_settings_have_one_icon() {
         if name.ends_with(".rs") && name != "icons_gen.rs" {
             let code = std::fs::read_to_string(file.path()).unwrap();
             assert!(!code.contains(&old), "{name} draws the old gear");
+        }
+    }
+}
+
+mod clickable {
+    use super::*;
+
+    /// Every enabled button of the frame on screen: (id, label, place, visible part, layer).
+    fn buttons(b: &Bench) -> Vec<(egui::Id, String, Rect, Rect, egui::LayerId)> {
+        b.ctx.viewport(|v| {
+            let w = &v.prev_pass.widgets;
+            w.layers()
+                .flat_map(|(_, list)| list)
+                .filter(|r| r.enabled && r.sense.senses_click())
+                .map(|r| {
+                    let label = w
+                        .info(r.id)
+                        .and_then(|i| i.label.clone())
+                        .unwrap_or_default();
+                    (r.id, label, r.rect, r.interact_rect, r.layer_id)
+                })
+                .collect()
+        })
+    }
+
+    pub fn check(b: &mut Bench, what: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, b.size);
+        for (id, label, rect, hit, layer) in buttons(b) {
+            if rect.width() > b.size.x * 0.6 && rect.height() > b.size.y * 0.4 {
+                continue;
+            }
+            if !hit.is_positive() || hit.width() < 3.0 || hit.height() < 3.0 {
+                continue; // scrolled away
+            }
+            let name = if label.is_empty() {
+                format!("{id:?}")
+            } else {
+                label.clone()
+            };
+            if !screen.expand(1.0).contains_rect(hit) {
+                found.push(format!("{what}: {name:?} {rect:?} sticks out"));
+            }
+            let at = hit.center();
+            if !screen.contains(at) {
+                continue;
+            }
+            b.run(vec![egui::Event::PointerMoved(at)]);
+            b.run(vec![]);
+            let (top, still) = b.ctx.viewport(|v| {
+                let w = &v.prev_pass.widgets;
+                (
+                    v.hits.click.as_ref().map(|h| {
+                        let l = w
+                            .info(h.id)
+                            .and_then(|i| i.label.clone())
+                            .unwrap_or_default();
+                        (h.id, l, h.rect, h.layer_id)
+                    }),
+                    w.get(id).is_some_and(|r| r.interact_rect.contains(at)),
+                )
+            });
+            // A small button on a larger one (× on a tab) is wanted, and so is a menu or dialog above the rest.
+            let wanted = top
+                .as_ref()
+                .is_some_and(|(_, _, r, l)| *l != layer || rect.expand(1.0).contains_rect(*r));
+            if still && !wanted && top.as_ref().map(|t| t.0) != Some(id) {
+                found.push(format!(
+                    "{what}: {name:?} {hit:?} {layer:?} COVERED BY {top:?}"
+                ));
+            }
+            // A press on a button never draws below it.
+            let over = b
+                .app
+                .editor
+                .as_ref()
+                .and_then(|e| e.canvas_for_test())
+                .is_some_and(|c| c.contains(at));
+            if over && !b.app.settings_open {
+                let button = |pos, pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                b.run(vec![button(at, true)]);
+                b.run(vec![egui::Event::PointerMoved(at + vec2(0.0, 25.0))]);
+                b.run(vec![egui::Event::PointerMoved(at + vec2(0.0, 40.0))]);
+                if b.app.editor.as_ref().is_some_and(|e| e.drawing_for_test()) {
+                    found.push(format!("{what}: {name:?} {hit:?} DRAWS BELOW"));
+                }
+                b.run(vec![button(at + vec2(0.0, 40.0), false)]);
+                b.run(vec![]);
+            }
+        }
+        b.run(vec![egui::Event::PointerGone]);
+        found
+    }
+
+    /// In English, like the scenes: only for the ignored audits (the language is one setting for all tests).
+    fn english(name: &str, layout: usize, size: egui::Vec2) -> Bench {
+        with_notebook(scene(name, |_| {}, false), layout, size)
+    }
+
+    fn with_notebook(mut b: Bench, layout: usize, size: egui::Vec2) -> Bench {
+        b.size = size;
+        add_notebook(&b, "simp", "Calculus I", "Studies");
+        add_notebook(&b, "two", "Calculus II", "Studies");
+        b.app.lib.scan();
+        let s = &mut b.app.cfg.settings;
+        s.one_note_layout = layout == 0 || layout == 3;
+        s.simplified_ui = layout == 3;
+        s.goodnotes_style = layout == 2;
+        b.app.open_wait(&b.data.join("simp.kritzel"));
+        b.settle();
+        b.rest();
+        b
+    }
+
+    /// Every view, layout and window size: writes what sticks out, is covered or draws below itself to `AUDIT_OUT`.
+    /// A tool for looking, not a pass/fail test (dialogs cover the rest on purpose).
+    #[test]
+    #[ignore = "audit, needs AUDIT_OUT"]
+    fn audit() {
+        let sizes = [vec2(1366.0, 768.0), vec2(800.0, 560.0), vec2(480.0, 800.0)];
+        let mut jobs: Vec<Box<dyn FnOnce() -> Vec<String> + Send>> = Vec::new();
+        for (name, setup) in scenes() {
+            jobs.push(Box::new(move || {
+                let mut b = scene(&format!("audit-{name}"), setup, false);
+                b.rest();
+                check(&mut b, name)
+            }));
+        }
+        for layout in 0..4usize {
+            for (i, size) in sizes.into_iter().enumerate() {
+                for state in [
+                    "plain", "Insert", "Page", "Study", "search", "select", "text", "endless",
+                    "split", "full", "present", "comments",
+                ] {
+                    jobs.push(Box::new(move || {
+                        let what = format!("layout {layout} {}x{} {state}", size.x, size.y);
+                        let mut b = english(&format!("audit-{layout}-{i}-{state}"), layout, size);
+                        match state {
+                            "Insert" | "Page" | "Study" => {
+                                if b.find(state).is_none() {
+                                    return vec![];
+                                }
+                                b.click(state);
+                            }
+                            other => b.app.editor.as_mut().unwrap().enter_for_test(other),
+                        }
+                        b.rest();
+                        check(&mut b, &what)
+                    }));
+                }
+                for page in 0..7usize {
+                    jobs.push(Box::new(move || {
+                        let mut b =
+                            english(&format!("audit-set-{layout}-{i}-{page}"), layout, size);
+                        b.app.settings_open = true;
+                        b.app.settings_section = page;
+                        b.rest();
+                        check(
+                            &mut b,
+                            &format!("layout {layout} {}x{} settings {page}", size.x, size.y),
+                        )
+                    }));
+                }
+            }
+        }
+        let queue = std::sync::Mutex::new(jobs);
+        let out = std::sync::Mutex::new(Vec::<String>::new());
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    loop {
+                        let Some(job) = queue.lock().unwrap().pop() else {
+                            return;
+                        };
+                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                        out.lock()
+                            .unwrap()
+                            .extend(r.unwrap_or_else(|_| vec!["PANIC".into()]));
+                    }
+                });
+            }
+        });
+        let mut out = out.into_inner().unwrap();
+        out.sort();
+        std::fs::write(std::env::var("AUDIT_OUT").unwrap(), out.join("\n")).unwrap();
+    }
+
+    /// Opens every menu of the bars and checks what is in it.
+    #[test]
+    #[ignore = "audit, needs AUDIT_OUT"]
+    fn menus() {
+        let mut out = Vec::new();
+        let work: Vec<_> = (0..4usize)
+            .flat_map(|l| [vec2(1366.0, 768.0), vec2(800.0, 560.0)].map(|s| (l, s)))
+            .collect();
+        std::thread::scope(|s| {
+            let hands: Vec<_> = work
+                .into_iter()
+                .map(|(layout, size)| {
+                    s.spawn(move || {
+                        let mut out = Vec::new();
+                        let name = format!("menus-{layout}-{}", size.x);
+                        let list = buttons(&english(&name, layout, size));
+                        for (i, (id, label, _, hit, _)) in list.iter().enumerate() {
+                            let text = format!("{id:?} {label}");
+                            let skip = [
+                                "caption", "image", "Bild", "mage", "PDF", "Export", "back",
+                                "Back", "close", "logo", "drag", "tab_bg", "gear", "Print",
+                                "print", "GIF", "File", "file", "ideo", "Record", "canvas",
+                            ];
+                            if skip.iter().any(|k| text.contains(k))
+                                || hit.width() < 3.0
+                                || hit.height() > 200.0
+                            {
+                                continue;
+                            }
+                            let mut b = english(&format!("{name}-{i}"), layout, size);
+                            b.press(hit.center(), egui::PointerButton::Primary);
+                            b.rest();
+                            let now = buttons(&b);
+                            let fresh = now
+                                .iter()
+                                .filter(|n| !list.iter().any(|o| o.0 == n.0))
+                                .count();
+                            if fresh == 0 && b.app.editor.is_some() {
+                                out.push(format!("NOTHING {layout} {} {text}", size.x));
+                                continue;
+                            }
+                            let what =
+                                format!("MENU {layout} {}x{} [{label}|{id:?}]", size.x, size.y);
+                            for (text, _) in b.painted() {
+                                if looks_german(&text) {
+                                    out.push(format!("GERMAN {what} {text}"));
+                                }
+                            }
+                            let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
+                            for (nid, nl, r, nh, layer) in
+                                now.iter().filter(|n| !list.iter().any(|o| o.0 == n.0))
+                            {
+                                if !screen.expand(1.0).contains_rect(*r)
+                                    && nh.is_positive()
+                                    && layer.order != egui::Order::Background
+                                {
+                                    out.push(format!(
+                                        "{what}: {nl} {nid:?} {r:?} visible {nh:?} OUTSIDE"
+                                    ));
+                                }
+                            }
+                            for f in check(&mut b, &what) {
+                                out.push(f);
+                            }
+                        }
+                        out
+                    })
+                })
+                .collect();
+            for h in hands {
+                out.extend(h.join().unwrap_or_else(|_| vec!["PANIC".into()]));
+            }
+        });
+        std::fs::write(
+            std::env::var("AUDIT_OUT").unwrap() + ".menus",
+            out.join("\n"),
+        )
+        .unwrap();
+    }
+
+    /// In a small window the header used to put the pens over the buttons on the right (undo, search, …), and the
+    /// zoom pill lay under the page sidebar: they were visible but took no click.
+    #[test]
+    fn header_and_pills_stay_clickable_in_a_small_window() {
+        for layout in [1usize, 2] {
+            for size in [vec2(800.0, 560.0), vec2(640.0, 560.0), vec2(480.0, 800.0)] {
+                let what = format!("layout {layout} {}x{}", size.x, size.y);
+                let name = format!("narrow-{layout}-{}", size.x);
+                let found: Vec<_> =
+                    check(&mut with_notebook(first_start(&name), layout, size), &what)
+                        .into_iter()
+                        .filter(|f| f.contains("COVERED BY Some") || f.contains("DRAWS BELOW"))
+                        .collect();
+                assert!(found.is_empty(), "{}", found.join("\n"));
+            }
+        }
+    }
+
+    /// "Weitere Befehle" of the ribbon was taller than a small window, its last entries could not be reached.
+    #[test]
+    fn the_ribbon_overflow_fits_a_small_window() {
+        for layout in [0usize, 3] {
+            let size = vec2(800.0, 560.0);
+            let mut b = with_notebook(first_start(&format!("overflow-{layout}")), layout, size);
+            let more = buttons(&b)
+                .into_iter()
+                .find(|x| format!("{:?}", x.0).contains("ribbon_more"))
+                .expect("overflow button");
+            b.press(more.3.center(), egui::PointerButton::Primary);
+            b.rest();
+            let menu = b
+                .ctx
+                .memory(|m| m.layer_ids().collect::<Vec<_>>())
+                .into_iter()
+                .filter(|l| l.order == egui::Order::Foreground)
+                .find_map(|l| {
+                    let open = format!("{:?}", l.id).contains("ribbon_more");
+                    open.then(|| b.ctx.memory(|m| m.area_rect(l.id)))?
+                })
+                .expect("menu");
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
+            assert!(screen.contains_rect(menu), "layout {layout}: {menu:?}");
         }
     }
 }

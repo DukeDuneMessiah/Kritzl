@@ -24,6 +24,9 @@ const ROW_H: f32 = 44.0;
 const COMPACT_W: f32 = 62.0;
 /// Height of the modern look: the buttons on tiles, like the favorites column.
 const ROW_H_MODERN: f32 = 50.0;
+/// Width of one of the three pen widths, and where the window is too narrow for that.
+const SLOT: f32 = 46.0;
+const SLOT_NARROW: f32 = 36.0;
 const BTN: f32 = 38.0;
 /// Corner radius of the modern row's glass panel (`Editor::panel`).
 const PANEL_RADIUS: f32 = 24.0;
@@ -273,7 +276,10 @@ impl Editor {
         // Favorites column at the right edge: the row stays left of it, too.
         let right = canvas.right() - self.inset_right;
         let avail = right - 8.0 - left;
+        // The three widths move closer together where even the folded row would stick out of the window.
+        let slot_at = |fold: u8| if fold >= 3 { SLOT_NARROW } else { SLOT };
         let width_at = |fold: u8| {
+            let slot = slot_at(fold);
             let pens = if fold >= 1 {
                 COMPACT_W
             } else {
@@ -282,9 +288,9 @@ impl Editor {
             let mode = if fold >= 1 { COMPACT_W } else { 172.0 };
             let palette = if fold >= 2 { COMPACT_W } else { colors_w };
             16.0 + match row {
-                Row::Pen => pens + sep + 3.0 * 46.0 + sep + palette,
-                Row::Marker => mode + sep + 3.0 * 46.0 + sep + palette,
-                Row::Eraser => 156.0 + BTN + sep + 3.0 * 46.0,
+                Row::Pen => pens + sep + 3.0 * slot + sep + palette,
+                Row::Marker => mode + sep + 3.0 * slot + sep + palette,
+                Row::Eraser => 156.0 + BTN + sep + 3.0 * slot,
                 Row::Shape if fold >= 1 => COMPACT_W + BTN + sep + 78.0,
                 Row::Shape => 11.0 * BTN + 2.0 * sep + sep + 78.0,
                 Row::Lasso => 128.0 + BTN + sep + 144.0,
@@ -294,7 +300,7 @@ impl Editor {
                 Row::Bucket => 360.0,
             }
         };
-        let fold = (0..=2u8).find(|f| width_at(*f) <= avail).unwrap_or(2);
+        let fold = (0..=3u8).find(|f| width_at(*f) <= avail).unwrap_or(3);
         self.row_fold = fold;
         let width = width_at(fold);
         // Centered on the canvas, pushed right where the side columns would be covered.
@@ -446,7 +452,12 @@ impl Editor {
             Row::Eraser => self.tool_bar.eraser_slot,
         };
         for slot in 0..3 {
-            let r = Rect::from_center_size(pos2(x + 23.0, cy), vec2(42.0, BTN));
+            let slot_w = if self.row_fold >= 3 {
+                SLOT_NARROW
+            } else {
+                SLOT
+            };
+            let r = Rect::from_center_size(pos2(x + slot_w / 2.0, cy), vec2(slot_w - 4.0, BTN));
             let tip = match row {
                 Row::Pen | Row::Shape | Row::Lasso | Row::Text | Row::Laser | Row::Bucket => {
                     let s = self.tool_bar.pen[slot];
@@ -539,7 +550,7 @@ impl Editor {
                     }
                 }
             }
-            x += 46.0;
+            x += slot_w;
         }
         x
     }

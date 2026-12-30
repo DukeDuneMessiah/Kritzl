@@ -1064,6 +1064,8 @@ Goal: refine navigation, imports and version history in Kritzl's own "Ruhiges Pa
   recently used notebook in the same folder, then of the storage location, instead of the fixed default. It came with the
   iPad Workspace view (removed again, see `AGENTS.md`, "One app, not one per developer"), where it only applied to that
   view. Wanted later as an ordinary setting next to "Neue Hefte" that every view respects, not as a mode branch.
+  **Done 2026-12-29:** Settings › "Endlosblatt" › "Papier des letzten Hefts übernehmen" (`newNotesLikeLast`, off by
+  default; rule `kritzl_core::notebook_new::last_paper`). It also preselects the paper in the dialog for new notebooks.
 
 ## 2026-12-18: Coordinate systems with the pen, picture menus, phasors and control engineering
 

@@ -1523,6 +1523,20 @@ impl Library {
                     .any(|a| a.starts_with(&inside)))
     }
 
+    /// Paper of the most recently used notebook, for a new one in `folder` (setting `newNotesLikeLast`).
+    pub(crate) fn last_paper(
+        &self,
+        folder: &str,
+        id: String,
+    ) -> Option<kritzl_core::model::PageRef> {
+        let used = self
+            .entries
+            .iter()
+            .filter(|e| !self.is_arch(&e.meta.folder))
+            .map(|e| (&e.meta, self.used(&e.meta)));
+        kritzl_core::notebook_new::last_paper(used, folder, id)
+    }
+
     fn is_arch(&self, folder: &str) -> bool {
         let p = parts(folder);
         (1..=p.len()).any(|i| self.info.archived_folders.contains(&p[..i].join("/")))
