@@ -1177,56 +1177,6 @@ impl Editor {
         }
     }
 
-    /// Shapes in the overflow menu: choice rows with a check mark, grouped by captions (like "Endlos-Modus").
-    fn shape_items(&mut self, ui: &mut Ui, th: &Theme) {
-        use super::pointer::{menu_caption, menu_choice, menu_separator, menu_width};
-        // As wide as the longest entry (rows fill the available width, which in a popup is the whole screen).
-        let labels: Vec<String> = ShapeChoice::ALL
-            .iter()
-            .map(|(choice, label)| choice.shown(label, self.sine_periods))
-            .chain(ShapeChoice::symbols().map(|(_, name)| name.to_string()))
-            .chain(ShapeChoice::math().map(|(_, name)| name.to_string()))
-            .collect();
-        ui.set_width(menu_width(ui, labels.iter().map(|l| (l.as_str(), ""))));
-        let mut icons = std::mem::take(&mut self.text_icons);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let chosen =
-            |ed: &Self, choice: ShapeChoice| ed.tool == Tool::Shape && ed.shape_choice == choice;
-        menu_caption(ui, th, "Formen");
-        for (choice, label) in ShapeChoice::ALL {
-            let label = choice.shown(label, self.sine_periods);
-            if menu_choice(ui, &mut icons, th, &label, chosen(self, choice)).clicked() {
-                self.cycle_sine_again(choice);
-                self.select_tool(Tool::Shape);
-                self.shape_choice = choice;
-                ui.close();
-            }
-        }
-        menu_separator(ui, th);
-        menu_caption(ui, th, "Symbole");
-        for (choice, name) in ShapeChoice::symbols() {
-            if menu_choice(ui, &mut icons, th, name, chosen(self, choice)).clicked() {
-                self.select_tool(Tool::Shape);
-                self.shape_choice = choice;
-                ui.close();
-            }
-        }
-        menu_separator(ui, th);
-        menu_caption(ui, th, "Mathe");
-        for (choice, name) in ShapeChoice::math() {
-            if menu_choice(ui, &mut icons, th, name, chosen(self, choice))
-                .on_hover_text(crate::i18n::t("Rahmen ziehen; das Zeichen füllt ihn aus."))
-                .clicked()
-            {
-                self.select_tool(Tool::Shape);
-                self.shape_choice = choice;
-                ui.close();
-            }
-        }
-        self.text_icons = icons;
-    }
-
-    /// Current template: on endless canvases from `endless.json`, otherwise from the paper page.
     fn current_template(&mut self) -> String {
         let a = self.sheet_or_active();
         if a.is_endless_page() {
@@ -1570,11 +1520,18 @@ impl Editor {
         match cmd {
             Cmd::Shapes => {
                 if resp.clicked() {
-                    let open = !self.shape_menu;
-                    self.select_tool(Tool::Shape);
-                    self.shape_menu = open;
+                    if self.tool_options_row {
+                        // The row below stays as long as shapes are drawn; a second tap brings the pen back.
+                        self.toggle_tool(Tool::Shape);
+                    } else {
+                        let open = !self.shape_menu;
+                        self.select_tool(Tool::Shape);
+                        self.shape_menu = open;
+                    }
                 }
-                self.shape_popup(&resp, th);
+                if !self.tool_options_row {
+                    self.shape_popup(&resp, th);
+                }
             }
             Cmd::Split => {
                 egui::Popup::menu(&resp)
@@ -2062,7 +2019,11 @@ impl Editor {
         let tip = format!(
             "{}. {}",
             crate::i18n::tx(eraser_mode_label(self.eraser_mode)),
-            crate::i18n::tx("Nochmal tippen öffnet Modus und Grösse.")
+            crate::i18n::tx(if self.tool_row_open() {
+                "Nochmal tippen bringt den Stift zurück."
+            } else {
+                "Nochmal tippen öffnet Modus und Grösse."
+            })
         );
         let resp = Self::pen_cell(
             ui,
@@ -2080,7 +2041,9 @@ impl Editor {
             Sense::click(),
         );
         if resp.clicked() {
-            if on {
+            if on && self.tool_row_open() {
+                self.toggle_tool(Tool::Eraser);
+            } else if on {
                 self.width_anchor = cell.left_bottom();
                 self.width_menu = !self.width_menu;
             } else {
@@ -2323,6 +2286,7 @@ impl Editor {
         );
         if resp.clicked() {
             match self.tool {
+                Tool::Eraser if self.tool_row_open() => self.open_eraser_row_menu(pill),
                 Tool::Eraser | Tool::Text => {
                     self.width_anchor = pill.left_bottom();
                     self.width_menu = !self.width_menu;
@@ -3775,8 +3739,26 @@ impl Editor {
         let mut act = None;
         match cmd {
             Cmd::Shapes => {
-                let row = self.overflow_submenu(ui, th, info.icon, info.label);
-                Self::overflow_items(ui, &row, |ui| self.shape_items(ui, th));
+                let row = if self.tool_options_row {
+                    // The shape row opens below the bar.
+                    let row = crate::new_menu::row(
+                        ui,
+                        th,
+                        &mut self.text_icons,
+                        info.icon,
+                        &crate::i18n::tx(info.label),
+                        Default::default(),
+                    );
+                    if row.clicked() {
+                        self.toggle_tool(Tool::Shape);
+                        ui.close();
+                    }
+                    row
+                } else {
+                    let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                    Self::overflow_items(ui, &row, |ui| self.shape_tiles(ui, th));
+                    row
+                };
                 if row
                     .interact(Sense::drag())
                     .drag_started_by(egui::PointerButton::Primary)
@@ -4106,6 +4088,7 @@ mod tests {
     #[test]
     fn pinned_draw_tools_open_shapes_and_toggle_snap_on_click() {
         let (mut ed, ctx) = onenote_editor();
+        ed.tool_options_row = false;
         let width = 1400.0;
         let (_, _, ribbon_id) = frame_with_output(&mut ed, &ctx, width, vec![]);
         let snap = ribbon_button(&ctx, ribbon_id.with(("ribbon", Cmd::Snap)));
@@ -4965,7 +4948,7 @@ mod tests {
                                     let _ = ed.split_items(ui, &th);
                                 }
                                 1 => ed.table_items(ui, &th),
-                                2 => ed.shape_items(ui, &th),
+                                2 => ed.shape_tiles(ui, &th),
                                 3 => {
                                     let _ = ed.background_items(ui, &th);
                                 }

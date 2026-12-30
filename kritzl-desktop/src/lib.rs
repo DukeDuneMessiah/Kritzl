@@ -2615,6 +2615,7 @@ impl eframe::App for App {
             ed.pen_wheel_delay = self.cfg.settings.pen_wheel_delay;
             ed.pen_hold_lasso = self.cfg.settings.pen_hold_lasso;
             ed.edge_pen = self.cfg.settings.edge_pen;
+            ed.tool_options_row = self.cfg.settings.tool_options_row;
             ed.double_tip = self.cfg.settings.double_tip_toggle;
             ed.hover_marker = self.cfg.settings.hover_marker;
             ed.hover_dot = self.cfg.settings.hover_dot;

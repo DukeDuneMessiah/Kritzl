@@ -122,6 +122,7 @@ struct Tools {
     text_color: u32,
     shape_choice: ShapeChoice,
     shape_pen: &'static str,
+    pen_before_shape: Option<super::tool_row::PenLook>,
     eraser_mode: EraserMode,
     eraser_radius: f64,
     marker_pdf_text: bool,
@@ -140,6 +141,7 @@ impl Tools {
             text_color: ed.text_color,
             shape_choice: ed.shape_choice,
             shape_pen: ed.shape_pen,
+            pen_before_shape: ed.pen_before_shape,
             eraser_mode: ed.eraser_mode,
             eraser_radius: ed.eraser_radius,
             marker_pdf_text: ed.marker_pdf_text,
@@ -160,6 +162,7 @@ impl Tools {
         ed.text_color = self.text_color;
         ed.shape_choice = self.shape_choice;
         ed.shape_pen = self.shape_pen;
+        ed.pen_before_shape = self.pen_before_shape;
         ed.eraser_mode = self.eraser_mode;
         ed.eraser_radius = self.eraser_radius;
         ed.marker_pdf_text = self.marker_pdf_text;

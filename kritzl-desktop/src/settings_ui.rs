@@ -2574,6 +2574,14 @@ fn render_section(
                     Some("Ein Tipp holt den Stift zurück, egal welches Werkzeug gerade aktiv ist. Mit dem Stift in der Hand öffnet er die Lieblingsstifte, Radierer, Lasso und Rückgängig, ohne dass die Hand über den Bildschirm greifen muss."),
                 );
             });
+            card(ui, "Formen und Radierer", th, result, |c| {
+                c.choice(
+                    &mut s.tool_options_row,
+                    &[(true, "Zeile"), (false, "Fenster")],
+                    "Optionen zeigen als",
+                    Some("Zeile: Unter der Leiste stehen alle Formen oder die Radierer-Grössen, solange das Werkzeug aktiv ist. Fenster: Ein Fenster öffnet sich am Knopf und schliesst sich nach der Wahl."),
+                );
+            });
             // The modes of the first bar's "Modi" button together (user wish 2026-12-01).
             card(ui, "Modi", th, result, |c| {
                 c.switch(

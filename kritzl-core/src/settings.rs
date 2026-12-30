@@ -371,6 +371,9 @@ pub struct Settings {
     /// Button at the edge of the sheet that brings the pen back (GitHub #5).
     #[serde(rename = "edgePen")]
     pub edge_pen: EdgePen,
+    /// Shapes and eraser show their options in a row below the bar, in every layout; off: in a window at the button.
+    #[serde(rename = "toolOptionsRow")]
+    pub tool_options_row: bool,
     /// Classic header bar: tools that only sit in the expanded part (keys from [`crate::toolbar::TOOLS`]).
     /// Everything else always sits in the bar as far as space allows. Extra field of the shared UI.
     #[serde(rename = "toolbarMore", skip_serializing_if = "Vec::is_empty")]
@@ -741,6 +744,7 @@ impl Default for Settings {
             pen_wheel_delay: 800,
             pen_hold_lasso: false,
             edge_pen: EdgePen::Off,
+            tool_options_row: true,
             toolbar_more: vec![],
             toolbar_order: vec![],
             custom_header_bar: None,

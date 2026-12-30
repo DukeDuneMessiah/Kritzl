@@ -752,6 +752,10 @@ pub struct Editor {
     pub pen_hold_lasso: bool,
     /// Pen button at the edge of the sheet (setting `edgePen`) and whether its panel is open.
     pub edge_pen: kritzl_core::settings::EdgePen,
+    /// Shapes and eraser show their options in the tool row in every layout (setting `toolOptionsRow`).
+    pub tool_options_row: bool,
+    /// Width, stroke type and color of the pens while the shape row has changed them for the shapes only.
+    pen_before_shape: Option<tool_row::PenLook>,
     edge_pen_open: bool,
     /// The shape was chosen or drawn since the shape tool was taken; before that a new look draws by hand.
     shape_picked: bool,
@@ -915,6 +919,8 @@ pub struct Editor {
     row_menu: Option<tool_row::RowMenu>,
     row_menu_anchor: Pos2,
     row_menu_rect: Option<Rect>,
+    /// Button outside the row that opened its menu: a press on it does not count as "outside".
+    row_menu_from: Option<Rect>,
     tool_row_rect: Option<Rect>,
     /// Right edge of the side columns (favorites, page bar): the tool row stays right of it.
     row_left: f32,
@@ -1465,6 +1471,8 @@ impl Editor {
             zoom_drag: None,
             pen_hold_lasso: false,
             edge_pen: Default::default(),
+            tool_options_row: true,
+            pen_before_shape: None,
             edge_pen_open: false,
             shape_picked: false,
             sine_periods: kritzl_core::shapes::SINE_PERIODS,
@@ -1567,6 +1575,7 @@ impl Editor {
             row_menu: None,
             row_menu_anchor: Pos2::ZERO,
             row_menu_rect: None,
+            row_menu_from: None,
             tool_row_rect: None,
             row_left: 0.0,
             row_fold: 0,
@@ -2808,7 +2817,7 @@ impl Editor {
         }
         // Goodnotes style: the tool row below the header bar and the "Seite leeren" confirmation. With a document
         // alongside it stays over the notebook's half (and folds there when that half gets narrow).
-        if !self.one_note_layout && !present && !full_view {
+        if !present && !full_view {
             let span = self.notebook_span(canvas);
             self.tool_row(ui, th, icons, span);
         } else {
@@ -3345,8 +3354,12 @@ impl Editor {
             th.ink,
         );
         if presp.clicked() && !goodnotes {
-            self.width_menu = !self.width_menu;
-            self.width_anchor = pill.left_bottom();
+            if eraser && self.tool_row_open() {
+                self.open_eraser_row_menu(pill);
+            } else {
+                self.width_menu = !self.width_menu;
+                self.width_anchor = pill.left_bottom();
+            }
         }
         // Actions on the right (38 dp each): undo … more
         // Pages in the notebook: the icon shows the current view (like the web app, left of "Seite einpassen" / fit
@@ -3956,7 +3969,10 @@ impl Editor {
             if response.clicked() {
                 match id {
                     0 => {
-                        if self.tool == Tool::Eraser {
+                        // "Werkzeugzeile oben" without its row: the header has no pill, the button opens the window.
+                        let window = self.goodnotes && !self.tool_options_row;
+                        let open = window && self.tool == Tool::Eraser && !self.width_menu;
+                        if self.tool == Tool::Eraser && !window {
                             self.choose_eraser_mode(match self.eraser_mode {
                                 EraserMode::Stroke => EraserMode::Pixel,
                                 EraserMode::Pixel => EraserMode::Standard,
@@ -3965,6 +3981,10 @@ impl Editor {
                             act = Some(EdAction::Toast(eraser_mode_label(self.eraser_mode).into()));
                         }
                         self.select_tool(Tool::Eraser);
+                        if open {
+                            self.width_menu = true;
+                            self.width_anchor = response.rect.left_bottom();
+                        }
                     }
                     1 => self.select_tool(Tool::Lasso),
                     2 => self.select_tool(Tool::Text),
@@ -3975,9 +3995,9 @@ impl Editor {
                         }
                     }
                     3 => {
-                        // Goodnotes style: the shapes are in the tool row; tapping the header button again
-                        // returns to the previous pen (user report 2026-12-10).
-                        if self.goodnotes {
+                        // The shapes are in the tool row; tapping the header button again returns to the previous pen
+                        // (user report 2026-12-10).
+                        if self.tool_options_row {
                             self.toggle_tool(Tool::Shape);
                         } else {
                             let open = !self.shape_menu;
@@ -4007,7 +4027,7 @@ impl Editor {
                     }
                 }
             }
-            if id == 3 && !self.goodnotes {
+            if id == 3 && !self.tool_options_row {
                 self.shape_popup(&response, th);
             }
             if id == 17 {
@@ -5545,35 +5565,11 @@ impl Editor {
                 ui.layer_id(),
             )
             .open_bool(&mut open)
-            .show(|ui| {
-                // Large hit areas for finger and pen.
-                ui.spacing_mut().interact_size.y = 44.0;
-                ui.spacing_mut().button_padding = vec2(16.0, 10.0);
-                ui.spacing_mut().slider_width = 260.0;
-                for mode in ERASER_MODES {
-                    if pointer::menu_choice(
-                        ui,
-                        icons,
-                        th,
-                        eraser_mode_label(mode),
-                        self.eraser_mode == mode,
-                    )
-                    .clicked()
-                    {
-                        self.choose_eraser_mode(mode);
-                    }
-                }
-                if ui
-                    .add(
-                        egui::Slider::new(&mut self.eraser_radius, 3.0..=40.0)
-                            .text(crate::i18n::t("Grösse")),
-                    )
-                    .changed()
-                {
-                    self.remember_eraser_size();
-                }
-            });
-            self.width_menu = open;
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .frame(tools::options_frame(ui.ctx(), th))
+            .show(|ui| self.eraser_window(ui, th, icons));
+            // "Seite leeren …" closes the window itself.
+            self.width_menu &= open;
             return;
         }
         if self.tool == Tool::Text {
