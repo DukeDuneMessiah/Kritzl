@@ -436,6 +436,28 @@ impl Editor {
             .align(align)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
+                if self.has_pdf_background()
+                    && !self.show_pages
+                    && !self.navigation_pages
+                    && !self.full_view
+                    && self
+                        .canvas_rect
+                        .is_some_and(|canvas| Self::pdf_sidebar_fits(canvas.size()))
+                    && pointer::menu_row(
+                        ui,
+                        icons,
+                        th,
+                        "r_side",
+                        "Seitenliste einblenden",
+                        "",
+                        true,
+                    )
+                    .clicked()
+                {
+                    self.show_pages = true;
+                    ui.close();
+                    return;
+                }
                 choice = self.page_list_items(ui, th, icons);
                 if choice.is_some() {
                     ui.close();
