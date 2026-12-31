@@ -878,6 +878,7 @@ pub struct Editor {
     pub eraser_erases_text: bool,
     eraser_dynamics: kritzl_core::eraser_dynamics::EraserDynamics,
     fit_zoom: f32,
+    pdf_fit_height: bool,
     pan_from: Option<Pos2>,
     pan_touch: bool,
     /// Page, view offset and zoom when the last touch contact went down. A contact that turns out to be the palm
@@ -1529,6 +1530,7 @@ impl Editor {
             zoom: 1.0,
             offset: Vec2::ZERO,
             fit_pending: true,
+            pdf_fit_height: false,
             live: None,
             live_src: None,
             finger_stroke_at: None,
@@ -1870,7 +1872,9 @@ impl Editor {
         .into_iter()
         .flatten()
         .find(|editor| {
-            editor.canvas_rect.is_some_and(|rect| rect.contains(pos))
+            editor
+                .canvas_rect
+                .is_some_and(|rect| rect.contains(pos) && !editor.nav_blocks(rect, pos))
                 && top.is_none_or(|layer| editor.canvas_layer == Some(layer))
                 && !editor.float_rects.iter().any(|r| r.contains(pos))
         })
@@ -6310,7 +6314,9 @@ impl Editor {
                 })
         });
         // Under an open menu or dialog the sheet shows no tip marker; the pen points at the menu (GitHub #7).
-        self.hover_tip = self.hover_tip.filter(|pos| Self::exposed(ui, *pos));
+        self.hover_tip = self
+            .hover_tip
+            .filter(|pos| Self::exposed(ui, *pos) && !self.nav_blocks(rect, *pos));
         let stylus_active = Self::stylus_touch_active(ui, pen);
         if self.pen_hover.is_some() || stylus_active {
             self.note_pen_sample(ui);
