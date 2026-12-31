@@ -695,6 +695,9 @@ pub struct Editor {
     presets: Vec<kritzl_core::pen_presets::Preset>,
     preset_set: usize,
     preset_source: String,
+    /// Writing-aid defaults last applied to presets without own values (forces a reload on change).
+    preset_default_smooth: u8,
+    preset_default_predict: u32,
     /// The active favorite set could not be read: no editing, so the stored data stays.
     presets_damaged: bool,
     presets_changed: bool,
@@ -736,6 +739,15 @@ pub struct Editor {
     hl_color: u32,
     pen_w: f64,
     hl_w: f64,
+    /// Stabilizer percent (0–100, 0 = off) of the current pen and marker.
+    pen_smooth: u8,
+    hl_smooth: u8,
+    /// Prediction time in ms (0 = off) of the current pen and marker.
+    pen_predict_ms: u32,
+    hl_predict_ms: u32,
+    /// Writing-aid defaults from the settings for pens without their own value.
+    default_smooth: u8,
+    default_predict_ms: u32,
     text_size: f64,
     text_color: u32,
     /// Font of new text boxes from the settings (`None` = sans serif).
@@ -1178,7 +1190,6 @@ pub struct Editor {
     pub prediction_tip: Pos2,
     split: split::Split,
     pub input_blocked: bool,
-    pub smoothing: u8,
     smoother: kritzl_core::stroke_tools::LiveSmoother,
     clipboard: Option<kritzl_core::clipboard::Clipboard>,
     pending_clipboard: Option<clipboard::ClipboardAction>,
@@ -1441,9 +1452,18 @@ impl Editor {
             pdf_copy_request: false,
             #[cfg(test)]
             fav_rects: Vec::new(),
-            presets: kritzl_core::pen_presets::defaults(),
+            presets: {
+                let mut presets = kritzl_core::pen_presets::defaults();
+                for preset in &mut presets {
+                    preset.set_smooth(33);
+                    preset.set_prediction_ms(0);
+                }
+                presets
+            },
             preset_set: 0,
             preset_source: String::new(),
+            preset_default_smooth: u8::MAX,
+            preset_default_predict: u32::MAX,
             presets_damaged: false,
             presets_changed: false,
             set_count: 3,
@@ -1465,6 +1485,12 @@ impl Editor {
             hl_color: 0xFFFFE600,
             pen_w: 2.0,
             hl_w: 14.0,
+            pen_smooth: 33,
+            hl_smooth: 33,
+            pen_predict_ms: 0,
+            hl_predict_ms: 0,
+            default_smooth: 33,
+            default_predict_ms: 0,
             text_size: 16.0,
             text_color: 0xFF1A1A1A,
             text_font: None,
@@ -1723,8 +1749,7 @@ impl Editor {
             pdf_direct: None,
             background_save: None,
             input_blocked: false,
-            smoothing: 1,
-            smoother: kritzl_core::stroke_tools::LiveSmoother::new(1),
+            smoother: kritzl_core::stroke_tools::LiveSmoother::new(0),
             clipboard: None,
             pending_clipboard: None,
             clipboard_id: String::new(),
@@ -1846,6 +1871,22 @@ impl Editor {
     fn hl(&self) -> bool {
         self.tool == Tool::Pen("HIGHLIGHTER")
             || (self.tool == Tool::Shape && self.shape_pen == "HIGHLIGHTER")
+    }
+    /// Stabilizer percent (0–100) of the active pen (markers have their own value).
+    pub(super) fn smoothing_amount(&self) -> u8 {
+        if self.hl() {
+            self.hl_smooth
+        } else {
+            self.pen_smooth
+        }
+    }
+    /// Prediction cap in ms (0 = off) of the active pen (markers have their own value).
+    pub(super) fn prediction_cap_ms(&self) -> u32 {
+        if self.hl() {
+            self.hl_predict_ms
+        } else {
+            self.pen_predict_ms
+        }
     }
     fn color(&self) -> u32 {
         if self.tool == Tool::Text {
@@ -2364,6 +2405,13 @@ impl Editor {
         let stylus_hover = peninput.hover_pos();
         ui.ctx()
             .data_mut(|d| d.insert_temp(egui::Id::unique(STYLUS_HOVER_ID), stylus_hover));
+        #[cfg(not(test))]
+        if !crate::PREDICT_FROM_ENV.load(std::sync::atomic::Ordering::Relaxed) {
+            PREDICT_MS.store(
+                self.prediction_cap_ms(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
         let act = self.editor_ui(ui, th, icons, pen, peninput.eraser || self.shortcut_eraser);
         self.route_export(act)
     }
@@ -4078,16 +4126,22 @@ impl Editor {
             let current = self.current_preset();
             match self.presets.get(index) {
                 Some(saved) if self.width_menu && matches!(self.tool, Tool::Pen(_)) => {
-                    if saved.color != current.color || (saved.width - current.width).abs() > 1e-9 {
+                    if !saved.matches(&current) {
+                        // Keep the pen's name while the width menu edits color, width or writing feel.
+                        let mut edited = current.clone();
+                        if let Some(name) = saved.extra.get(kritzl_core::pen_presets::NAME_KEY) {
+                            edited
+                                .extra
+                                .insert(kritzl_core::pen_presets::NAME_KEY.into(), name.clone());
+                        }
                         self.edit_presets(kritzl_core::pen_presets::Command::Replace(
-                            index,
-                            current.clone(),
+                            index, edited,
                         ));
                         // Rejected (already in the set): do not retry every frame.
                         if self
                             .presets
                             .get(index)
-                            .is_some_and(|p| p.color != current.color)
+                            .is_some_and(|p| !p.matches(&current))
                         {
                             self.fav_edit = None;
                         }
@@ -5599,18 +5653,18 @@ impl Editor {
         // Pens and marker each have their palette (the marker can have its own, user wish 2026-12-10).
         let palette = self.tool_palette(self.hl()).to_vec();
         let colors = (palette.len() + 1) as f32;
+        let base_height = if self.hl() { 236.0 } else { 190.0 };
+        let feel_height = 2.0 * (crate::widgets::row_height() + 22.0) + 4.0;
         let r = Rect::from_min_size(
             self.width_anchor + vec2(0.0, 8.0),
             vec2(
                 (24.0 + 44.0 + colors * pitch).max(380.0),
-                // The marker has one more row: how overlapping markers look.
-                if self.hl() { 236.0 } else { 190.0 },
+                // The marker has one more row: how overlapping markers look. Below come stabilizer and prediction.
+                base_height + feel_height,
             ),
         );
-        let p = ui.ctx().layer_painter(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::unique("widthpop"),
-        ));
+        let popup_layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("widthpop"));
+        let p = ui.ctx().layer_painter(popup_layer);
         p.rect_filled(
             r.translate(vec2(0.0, 4.0)).expand(1.0),
             CornerRadius::same(14),
@@ -5815,6 +5869,47 @@ impl Editor {
                 );
                 if resp.clicked() {
                     self.set_marker_merge(merge);
+                }
+            }
+        }
+        // Per-pen writing feel in both views: stabilizer (0–100) and prediction (0–80 ms) for the active pen.
+        let feel = Rect::from_min_max(
+            pos2(r.left() + 12.0, r.top() + base_height - 8.0),
+            pos2(r.right() - 12.0, r.bottom() - 8.0),
+        );
+        let mut smooth = if self.hl() {
+            self.hl_smooth
+        } else {
+            self.pen_smooth
+        };
+        let mut predict = if self.hl() {
+            self.hl_predict_ms
+        } else {
+            self.pen_predict_ms
+        };
+        let (smooth_changed, predict_changed) = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .id_salt("width_writing_aids")
+                    .layer_id(popup_layer)
+                    .max_rect(feel),
+                |ui| crate::widgets::writing_aids(ui, th, &mut smooth, &mut predict, feel.width()),
+            )
+            .inner;
+        if smooth_changed || predict_changed {
+            if self.hl() {
+                if smooth_changed {
+                    self.hl_smooth = smooth;
+                }
+                if predict_changed {
+                    self.hl_predict_ms = predict;
+                }
+            } else {
+                if smooth_changed {
+                    self.pen_smooth = smooth;
+                }
+                if predict_changed {
+                    self.pen_predict_ms = predict;
                 }
             }
         }
@@ -6873,14 +6968,9 @@ fn predict_mm_per_point(pixels_per_point: f32) -> f64 {
     0.162 * pixels_per_point.max(0.1) as f64
 }
 
-/// Upper bound of the time until photon output in ms (0 = off), adjustable at runtime with F7/F8 in 10 ms steps;
-/// initial value from `KRITZL_PREDICT_MS`, otherwise 60 ms. The effective time follows the measured
-/// latency, the speed and the uncertainty expected by the model.
+/// Upper bound of the time until photon output in ms (0 = off) for the native paths that read a process-wide
+/// cap; the shared editor uses the active pen's own value. `KRITZL_PREDICT_MS` overrides it for measurements.
 pub static PREDICT_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(60);
-
-fn predict_ahead_ms() -> f64 {
-    f64::from(PREDICT_MS.load(std::sync::atomic::Ordering::Relaxed))
-}
 
 #[cfg(test)]
 mod width_step_tests {

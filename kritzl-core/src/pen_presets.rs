@@ -22,6 +22,8 @@ impl Preset {
             && self.color == other.color
             && (self.width - other.width).abs() < 0.05
             && self.dash() == other.dash()
+            && self.smooth() == other.smooth()
+            && self.prediction_ms() == other.prediction_ms()
     }
     /// Line style of this pen: 0 solid, 1 dashed, 2 dotted, 3 dash-dot (like `Stroke::d`). Markers are always solid.
     pub fn dash(&self) -> i64 {
@@ -38,6 +40,32 @@ impl Preset {
         } else {
             self.extra.remove(DASH_KEY);
         }
+    }
+    /// Stabilizer / post-smoothing of this pen in percent (0 = off, 100 = strongest). `None`: not stored yet,
+    /// uses the existing writing-aid default.
+    pub fn smooth(&self) -> Option<u8> {
+        self.extra
+            .get(SMOOTH_KEY)
+            .and_then(|v| v.as_i64())
+            .map(|percent| percent.clamp(0, i64::from(SMOOTH_MAX)) as u8)
+    }
+    /// Stores the smoothing percent of this pen; `0` is stored explicitly so "off" survives a restart.
+    pub fn set_smooth(&mut self, percent: u8) {
+        self.extra
+            .insert(SMOOTH_KEY.into(), i64::from(percent.min(SMOOTH_MAX)).into());
+    }
+    /// Prediction time of this pen in ms (0 = off, 10–80 when on). `None`: not stored yet.
+    pub fn prediction_ms(&self) -> Option<u32> {
+        self.extra
+            .get(PREDICT_KEY)
+            .and_then(|v| v.as_i64())
+            .map(|ms| ms.clamp(0, i64::from(PREDICT_MAX_MS)) as u32)
+    }
+    /// Stores the prediction time of this pen; `0` is stored explicitly so prediction can stay off per pen.
+    /// Other values are clamped to [`PREDICT_MIN_MS`]–[`PREDICT_MAX_MS`].
+    pub fn set_prediction_ms(&mut self, ms: u32) {
+        let ms = clamp_prediction_ms(ms);
+        self.extra.insert(PREDICT_KEY.into(), i64::from(ms).into());
     }
 }
 pub fn pen_kind(kind: &str) -> Option<&'static str> {
@@ -129,7 +157,7 @@ pub fn apply(presets: &mut Vec<Preset>, command: Command) -> Result<bool, String
             // Fields of newer apps survive; the ones known here come from the edited pen, also when it dropped them
             // (a cleared name, back to a solid line).
             for (key, value) in &presets[i].extra {
-                if ![NAME_KEY, DASH_KEY].contains(&key.as_str()) {
+                if ![NAME_KEY, DASH_KEY, SMOOTH_KEY, PREDICT_KEY].contains(&key.as_str()) {
                     p.extra.entry(key.clone()).or_insert_with(|| value.clone());
                 }
             }
@@ -328,6 +356,38 @@ mod command_tests {
         marker.set_dash(9);
         assert_eq!(marker.dash(), 0);
     }
+    /// Writing feel (stabilizer and prediction) belongs to each pen, including explicit off (0), and survives
+    /// pen-look export/import.
+    #[test]
+    fn smoothing_and_prediction_belong_to_one_pen() {
+        let mut presets = defaults();
+        let mut smooth = presets[1].clone();
+        smooth.set_smooth(0);
+        smooth.set_prediction_ms(0);
+        assert_eq!(smooth.smooth(), Some(0));
+        assert_eq!(smooth.prediction_ms(), Some(0));
+        assert!(!smooth.matches(&defaults()[1]));
+        assert!(apply(&mut presets, Command::Replace(1, smooth.clone())).unwrap());
+        assert_eq!(presets[1].smooth(), Some(0));
+        assert_eq!(presets[1].prediction_ms(), Some(0));
+        assert_eq!(presets[0].smooth(), None);
+        // Out-of-range values clamp; invalid look files are rejected.
+        let mut clamped = defaults()[0].clone();
+        clamped.set_smooth(150);
+        clamped.set_prediction_ms(500);
+        assert_eq!(clamped.smooth(), Some(SMOOTH_MAX));
+        assert_eq!(clamped.prediction_ms(), Some(PREDICT_MAX_MS));
+        clamped.set_prediction_ms(5);
+        assert_eq!(clamped.prediction_ms(), Some(PREDICT_MIN_MS));
+        let set = vec![smooth];
+        assert_eq!(import_json(&export_json(&set)).unwrap(), set);
+        for (key, value) in [(SMOOTH_KEY, "101"), (SMOOTH_KEY, "-1"), (PREDICT_KEY, "81")] {
+            let bad = format!(
+                r#"{{"app":"kritzel-pen-looks","version":1,"presets":[{{"k":"PENCIL","c":1,"w":1,"{key}":{value}}}]}}"#
+            );
+            assert!(import_json(&bad).is_err(), "{key}={value}");
+        }
+    }
 }
 
 /// Bridge contract for Android/iOS and other hosts; rules stay in the typed core.
@@ -404,6 +464,26 @@ const LOOK_MAX_WIDTH: f64 = 100.0;
 pub const NAME_KEY: &str = "n";
 /// Key of the line style in `Preset::extra` ([`Preset::dash`]).
 pub const DASH_KEY: &str = "d";
+/// Key of the stabilizer / smoothing percent (0–100) in `Preset::extra` ([`Preset::smooth`]).
+pub const SMOOTH_KEY: &str = "s";
+/// Key of the prediction time in ms (0 = off, 10–80) in `Preset::extra` ([`Preset::prediction_ms`]).
+pub const PREDICT_KEY: &str = "p";
+/// Strongest stabilizer value (percent).
+pub const SMOOTH_MAX: u8 = 100;
+/// Longest prediction ahead of the tip (ms).
+pub const PREDICT_MAX_MS: u32 = 80;
+/// Shortest enabled prediction ahead of the tip (ms).
+pub const PREDICT_MIN_MS: u32 = 10;
+
+/// Normalizes a stored prediction time: `0` stays off, everything else lies in
+/// [`PREDICT_MIN_MS`]–[`PREDICT_MAX_MS`].
+pub fn clamp_prediction_ms(ms: u32) -> u32 {
+    if ms == 0 {
+        0
+    } else {
+        ms.clamp(PREDICT_MIN_MS, PREDICT_MAX_MS)
+    }
+}
 
 /// Name of a pen, if it has one.
 pub fn preset_name(p: &Preset) -> Option<&str> {
@@ -436,7 +516,8 @@ fn clean_name(raw: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The set as exchange JSON (version, pens with k/c/w, optional name n and line style d).
+/// The set as exchange JSON (version, pens with k/c/w, optional name n, line style d, smoothing s and
+/// prediction time p).
 pub fn export_json(presets: &[Preset]) -> String {
     let list: Vec<serde_json::Value> = presets
         .iter()
@@ -451,6 +532,12 @@ pub fn export_json(presets: &[Preset]) -> String {
             }
             if p.dash() != 0 {
                 o.insert(DASH_KEY.into(), p.dash().into());
+            }
+            if let Some(smooth) = p.smooth() {
+                o.insert(SMOOTH_KEY.into(), smooth.into());
+            }
+            if let Some(predict) = p.prediction_ms() {
+                o.insert(PREDICT_KEY.into(), predict.into());
             }
             o.into()
         })
@@ -526,6 +613,20 @@ pub fn import_json(json: &str) -> Result<Vec<Preset>, String> {
             extra,
         };
         preset.set_dash(item.get(DASH_KEY).and_then(|v| v.as_i64()).unwrap_or(0));
+        if let Some(value) = item.get(SMOOTH_KEY) {
+            let smooth = value
+                .as_i64()
+                .filter(|s| (0..=i64::from(SMOOTH_MAX)).contains(s))
+                .ok_or_else(|| format!("Stift {n}: ungültige Glättung."))?;
+            preset.set_smooth(smooth as u8);
+        }
+        if let Some(value) = item.get(PREDICT_KEY) {
+            let prediction = value
+                .as_i64()
+                .filter(|p| (0..=i64::from(PREDICT_MAX_MS)).contains(p))
+                .ok_or_else(|| format!("Stift {n}: ungültige Vorhersagezeit."))?;
+            preset.set_prediction_ms(prediction as u32);
+        }
         out.push(preset);
     }
     validate(&out)?;

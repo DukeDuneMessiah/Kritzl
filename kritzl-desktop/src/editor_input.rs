@@ -1122,7 +1122,7 @@ impl Editor {
         let dash = crate::ink::dash_kind((!self.hl()).then_some(self.pen_dash));
         // Arc length sets the pattern phase. Moving the path only on lift-off shifts previously drawn gaps and dots.
         if dash == 0 {
-            let _ = kritzl_core::stroke_tools::post_smooth(&mut l, self.smoothing);
+            let _ = kritzl_core::stroke_tools::post_smooth(&mut l, self.smoothing_amount());
         }
         if l.len() == 3 {
             l.extend_from_within(0..3);

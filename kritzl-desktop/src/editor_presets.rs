@@ -16,7 +16,25 @@ impl Editor {
         self.show_favs = s.show_favorites;
         self.fav_side = s.favorites_side;
         self.sync_page_bar(s.show_page_bar);
+        self.default_smooth = s.smoothing_percent();
+        self.default_predict_ms = s.prediction_ms(cfg!(target_arch = "wasm32"));
         let pen = pen_presets::pen_kind(&s.last_pen).unwrap_or("BALLPOINT");
+        let last_smooth = s.last_smooth.unwrap_or(self.default_smooth).min(100);
+        let last_predict = s
+            .last_predict_ms
+            .map(pen_presets::clamp_prediction_ms)
+            .unwrap_or(self.default_predict_ms);
+        self.pen_smooth = self.default_smooth;
+        self.pen_predict_ms = self.default_predict_ms;
+        self.hl_smooth = self.default_smooth;
+        self.hl_predict_ms = self.default_predict_ms;
+        if pen == "HIGHLIGHTER" {
+            self.hl_smooth = last_smooth;
+            self.hl_predict_ms = last_predict;
+        } else {
+            self.pen_smooth = last_smooth;
+            self.pen_predict_ms = last_predict;
+        }
         self.select_tool(Tool::Pen(pen));
         self.pen_color = s.last_ink_color() as u32;
         if s.last_width.is_finite() && s.last_width > 0. {
@@ -85,20 +103,39 @@ impl Editor {
             self.palette_choices = crate::color_picker::palette_choices(s);
         }
         // Cheap comparison per frame (number and source text); reading only happens on a change.
+        let default_smooth = s.smoothing_percent();
+        let default_predict = s.prediction_ms(cfg!(target_arch = "wasm32"));
         if self.presets_changed
-            || s.preset_set == self.preset_set as i32 && s.preset_json() == self.preset_source
+            || (s.preset_set == self.preset_set as i32
+                && s.preset_json() == self.preset_source
+                && default_smooth == self.preset_default_smooth
+                && default_predict == self.preset_default_predict)
         {
             return;
         }
         let index = s.preset_set_index();
         self.preset_set = index;
         self.preset_source = s.preset_json().into();
+        self.preset_default_smooth = default_smooth;
+        self.preset_default_predict = default_predict;
         self.set_count = s.pen_set_count();
         self.set_summaries = s.pen_set_summaries().unwrap_or_default();
         let loaded = s.favorite_set(index);
         self.presets_damaged = loaded.is_err();
         match loaded {
-            Ok(presets) => self.presets = presets,
+            Ok(mut presets) => {
+                // Pens from older versions (or without an individual value) inherit the existing writing-aid
+                // defaults. Once edited they carry their own explicit `s`/`p`, including 0 for "off".
+                for preset in &mut presets {
+                    if preset.smooth().is_none() {
+                        preset.set_smooth(default_smooth);
+                    }
+                    if preset.prediction_ms().is_none() {
+                        preset.set_prediction_ms(default_predict);
+                    }
+                }
+                self.presets = presets;
+            }
             Err(error) => {
                 self.presets.clear();
                 self.pending_toast = Some(error);
@@ -114,6 +151,8 @@ impl Editor {
             self.tip_gestures.cancel();
         }
         self.double_tip = after.double_tip_toggle;
+        self.default_smooth = after.smoothing_percent();
+        self.default_predict_ms = after.prediction_ms(cfg!(target_arch = "wasm32"));
         self.hover_marker = after.hover_marker;
         self.hover_dot = after.hover_dot;
         self.hover_style = HoverStyle::from_setting(&after.hover_style);
@@ -364,9 +403,23 @@ impl Editor {
         s.fav_hint_seen = self.fav_hint_seen;
         // Not a look chosen for shapes only.
         let look = self.own_pen_look();
+        let active_smooth = if self.hl() {
+            self.hl_smooth
+        } else {
+            self.pen_smooth
+        };
+        let active_predict = if self.hl() {
+            self.hl_predict_ms
+        } else {
+            self.pen_predict_ms
+        };
+        let last_smooth = (active_smooth != self.default_smooth).then_some(active_smooth);
+        let last_predict = (active_predict != self.default_predict_ms).then_some(active_predict);
         changed |= s.last_color != look.color as i32
             || s.last_width != look.width
             || s.last_dash != look.dash
+            || s.last_smooth != last_smooth
+            || s.last_predict_ms != last_predict
             || s.eraser_radius != self.eraser_radius
             || s.preset_set != self.preset_set as i32;
         if s.eraser_mode() != self.eraser_mode {
@@ -398,6 +451,8 @@ impl Editor {
         s.last_color = look.color as i32;
         s.last_width = look.width;
         s.last_dash = look.dash;
+        s.last_smooth = last_smooth;
+        s.last_predict_ms = last_predict;
         s.eraser_radius = self.eraser_radius;
         s.preset_set = self.preset_set as i32;
         if self.presets_changed {
@@ -438,20 +493,61 @@ impl Editor {
         if !marker {
             preset.set_dash(self.pen_dash);
         }
+        if marker {
+            preset.set_smooth(self.hl_smooth);
+            preset.set_prediction_ms(self.hl_predict_ms);
+        } else {
+            preset.set_smooth(self.pen_smooth);
+            preset.set_prediction_ms(self.pen_predict_ms);
+        }
         preset
     }
     pub(super) fn apply_preset(&mut self, preset: Preset) {
         if let Some(pen) = preset.pen() {
             self.select_tool(Tool::Pen(pen));
+            let smooth = preset
+                .smooth()
+                .unwrap_or(self.default_smooth)
+                .min(pen_presets::SMOOTH_MAX);
+            let predict = preset
+                .prediction_ms()
+                .map(pen_presets::clamp_prediction_ms)
+                .unwrap_or(self.default_predict_ms);
             if pen == "HIGHLIGHTER" {
                 self.hl_color = preset.color as u32;
                 self.hl_w = preset.width;
+                self.hl_smooth = smooth;
+                self.hl_predict_ms = predict;
             } else {
                 self.pen_color = preset.color as u32;
                 self.pen_w = preset.width;
                 self.pen_dash = preset.dash();
+                self.pen_smooth = smooth;
+                self.pen_predict_ms = predict;
             }
         }
+    }
+    /// Adjusts the active pen's prediction time in ms (F7/F8); returns the new value.
+    pub(crate) fn nudge_prediction(&mut self, delta: i32) -> u32 {
+        let active = if matches!(self.tool, Tool::Pen(_)) {
+            let current = self.current_preset();
+            self.presets.iter().position(|p| p.matches(&current))
+        } else {
+            None
+        };
+        let next = (self.prediction_cap_ms() as i32 + delta)
+            .clamp(0, pen_presets::PREDICT_MAX_MS as i32) as u32;
+        if self.hl() {
+            self.hl_predict_ms = next;
+        } else {
+            self.pen_predict_ms = next;
+        }
+        if let Some(index) = active {
+            let mut preset = self.presets[index].clone();
+            preset.set_prediction_ms(next);
+            self.edit_presets(pen_presets::Command::Replace(index, preset));
+        }
+        next
     }
     pub(super) fn edit_presets(&mut self, command: pen_presets::Command) {
         // Damaged data is preserved; editing only after a valid load.
@@ -706,6 +802,52 @@ mod tests {
         assert!(ed.presets.is_empty());
     }
     #[test]
+    fn stabilizer_and_prediction_are_saved_per_pen_and_restored() {
+        let mut settings = Settings {
+            smoothing: 2,
+            pen_prediction: Some(true),
+            pen_prediction_ms: 40,
+            ..Default::default()
+        };
+        let mut ed = editor();
+        ed.restore_preferences(&settings);
+        assert_eq!(ed.pen_smooth, 67);
+        assert_eq!(ed.pen_predict_ms, 40);
+        let mut quiet = ed.presets[1].clone();
+        quiet.set_smooth(0);
+        quiet.set_prediction_ms(0);
+        ed.edit_presets(pen_presets::Command::Replace(1, quiet.clone()));
+        ed.apply_preset(quiet);
+        assert_eq!((ed.pen_smooth, ed.pen_predict_ms), (0, 0));
+        assert!(ed.current_preset().matches(&ed.presets[1]));
+        // Another pen keeps the shared default values.
+        ed.apply_preset(ed.presets[2].clone());
+        assert_eq!((ed.pen_smooth, ed.pen_predict_ms), (67, 40));
+        // The marker has its own entries and its own active state.
+        let mut marker = ed.presets[12].clone();
+        marker.set_smooth(100);
+        marker.set_prediction_ms(20);
+        ed.edit_presets(pen_presets::Command::Replace(12, marker.clone()));
+        ed.apply_preset(marker);
+        assert_eq!((ed.hl_smooth, ed.hl_predict_ms), (100, 20));
+        ed.apply_preset(ed.presets[1].clone());
+        assert_eq!((ed.pen_smooth, ed.pen_predict_ms), (0, 0));
+        assert!(ed.store_preferences(&mut settings).unwrap());
+        let mut reopened = editor();
+        reopened.restore_preferences(&settings);
+        assert_eq!(reopened.presets[1].smooth(), Some(0));
+        assert_eq!(reopened.presets[1].prediction_ms(), Some(0));
+        assert_eq!(reopened.presets[12].smooth(), Some(100));
+        assert_eq!((reopened.pen_smooth, reopened.pen_predict_ms), (0, 0));
+        // F7/F8 change the active pen (and its favorite) instead of one global hidden setting.
+        let before = ed.presets[0].prediction_ms();
+        ed.apply_preset(ed.presets[0].clone());
+        assert_eq!(ed.nudge_prediction(10), 50);
+        assert_eq!(ed.presets[0].prediction_ms().unwrap(), 50);
+        assert_ne!(before, Some(50));
+    }
+
+    #[test]
     fn eraser_mode_and_radius_are_restored_and_unchanged_settings_do_not_save_every_frame() {
         let mut ed = editor();
         let mut settings = Settings {
@@ -740,7 +882,10 @@ mod current_pen_tests {
         assert_eq!(preset.width, 3.);
         assert_eq!(preset.color, 0xff123456u32 as i32);
         ed.pen_action("PRESET_NEXT", None).unwrap();
-        assert_eq!(ed.current_preset(), pen_presets::defaults()[0]);
+        let mut expected = pen_presets::defaults()[0].clone();
+        expected.set_smooth(33);
+        expected.set_prediction_ms(0);
+        assert_eq!(ed.current_preset(), expected);
     }
 }
 

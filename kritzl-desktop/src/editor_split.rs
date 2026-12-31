@@ -1106,7 +1106,12 @@ impl Split {
             } else {
                 0.0
             };
-            ed.smoothing = primary.smoothing;
+            ed.pen_smooth = primary.pen_smooth;
+            ed.hl_smooth = primary.hl_smooth;
+            ed.pen_predict_ms = primary.pen_predict_ms;
+            ed.hl_predict_ms = primary.hl_predict_ms;
+            ed.default_smooth = primary.default_smooth;
+            ed.default_predict_ms = primary.default_predict_ms;
             ed.stylus_only = primary.stylus_only;
             ed.finger_undo = primary.finger_undo;
             ed.finger_clipboard = primary.finger_clipboard;

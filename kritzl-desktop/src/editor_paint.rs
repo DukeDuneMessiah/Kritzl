@@ -1101,6 +1101,7 @@ impl Editor {
                     kritzl_core::ink_geometry::FEATHER,
                 )));
             } else {
+                let smooth = self.smoothing_amount();
                 let mut wet_key = DefaultHasher::new();
                 let pen = self.pen_name();
                 let color = self.color() as i32 as i64;
@@ -1110,24 +1111,16 @@ impl Editor {
                     color,
                     width.to_bits(),
                     zoom.to_bits(),
-                    self.smoothing,
+                    smooth,
                     view.origin.x.to_bits(),
                     view.origin.y.to_bits(),
                 )
                     .hash(&mut wet_key);
                 let key = wet_key.finish();
                 // The same post-smoothing as the finished stroke, so small writing does not change on lift-off.
-                let meshes = if self.smoothing > 0 {
-                    self.wet_mesh.get_smoothed_stroke(
-                        key,
-                        l,
-                        pen,
-                        color,
-                        width,
-                        zoom,
-                        to_screen,
-                        self.smoothing,
-                    )
+                let meshes = if smooth > 0 {
+                    self.wet_mesh
+                        .get_smoothed_stroke(key, l, pen, color, width, zoom, to_screen, smooth)
                 } else {
                     self.wet_mesh
                         .get_stroke(key, l, pen, color, width, zoom, to_screen)
@@ -1313,7 +1306,7 @@ impl Editor {
         else {
             return None;
         };
-        let h = predict_ahead_ms();
+        let h = f64::from(self.prediction_cap_ms());
         if h <= 0.0 || last.len() != 3 {
             return None;
         }
