@@ -1272,7 +1272,8 @@ impl Editor {
             // the canvas. The writing sheet, the text field, the buttons and the resize handle keep their input.
             .default_pos(at)
             .movable(true)
-            .constrain_to(canvas)
+            // Above the on-screen keyboard: the text field is at the top of the sheet.
+            .constrain_to(canvas.intersect(ctx.content_rect()))
             .show(&ctx, |ui| {
                 egui::Frame::new()
                     .fill(th.surface)

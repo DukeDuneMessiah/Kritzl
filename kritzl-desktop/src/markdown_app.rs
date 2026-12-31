@@ -186,6 +186,13 @@ impl App {
             let entry = self.lib.meta_of(&note.path);
             entry.map_or(th.acc, notebook_tabs::notebook_color)
         });
+        // The note ends at the on-screen keyboard, so its own scrolling keeps the caret visible.
+        let mut page = ui.max_rect();
+        page.max.y = page
+            .bottom()
+            .min(ui.ctx().content_rect().bottom())
+            .max(page.top());
+        let ui = &mut ui.new_child(egui::UiBuilder::new().id_salt("note_page").max_rect(page));
         let act = note.ui(ui, th, &mut self.icons, mode, back, inside, line);
         let path = note.path.clone();
         self.note = Some(note);

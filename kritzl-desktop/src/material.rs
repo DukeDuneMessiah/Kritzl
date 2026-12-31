@@ -119,6 +119,7 @@ pub(super) fn text_field(
     }
     ui.horizontal(|ui| {
         let response = field(ui);
+        crate::screen_keyboard::reveal(&response);
         paste_button(ui, th, &response);
         response
     })
@@ -296,17 +297,22 @@ pub(super) fn modal<R>(
     if !cfg!(target_os = "android") {
         return egui::Modal::new(id).show(ctx, add);
     }
-    let modal = egui::Modal::new(id).area(anchored(ctx, id));
+    let area = anchored(ctx, id);
     let active = Theme::from_ctx(ctx);
     let th = &active;
     let frame = egui::Frame::new()
         .fill(surface(th))
         .corner_radius(CornerRadius::same(28))
         .inner_margin(egui::Margin::same(24));
-    modal.frame(frame).show(ctx, |ui| {
-        style_dialog(ui, th);
-        add(ui)
-    })
+    let modal = egui::Modal::new(id)
+        .area(area)
+        .frame(frame)
+        .show(ctx, |ui| {
+            style_dialog(ui, th);
+            add(ui)
+        });
+    crate::screen_keyboard::remember_lift(ctx, id, modal.response.rect, KEYBOARD_TOP);
+    modal
 }
 
 /// Larger font and touch targets, flat tonal buttons (only inside the dialog).
@@ -358,14 +364,24 @@ fn style_dialog(ui: &mut Ui, th: &Theme) {
     }
 }
 
+/// Distance of a dialog from the top while the on-screen keyboard is open.
+const KEYBOARD_TOP: f32 = 16.0;
+
 /// Where an open dialog sits: the center of the screen when it opens, and from then on its top edge stays put. A choice
 /// inside that makes the dialog taller or lower only moves its lower edge; re-centered, everything jumped under the
 /// pointer (user report 2026-12-23, "Cloud-Abgleich"). On the tablet the dialog moves to the very top while the
-/// on-screen keyboard is open, so it does not cover the dialog (egui does not know the keyboard's height).
+/// on-screen keyboard is open; one that is too tall for the room left goes up further until its text field is visible
+/// (`screen_keyboard`).
 fn anchored(ctx: &egui::Context, id: egui::Id) -> egui::Area {
     let area = egui::Modal::default_area(id);
-    if cfg!(any(target_os = "android", target_os = "ios")) && ctx.egui_wants_keyboard_input() {
-        return area.anchor(Align2::CENTER_TOP, vec2(0.0, 16.0));
+    let covered = crate::screen_keyboard::covered(ctx) > 0.0;
+    if covered
+        || cfg!(any(target_os = "android", target_os = "ios")) && ctx.egui_wants_keyboard_input()
+    {
+        let lift = crate::screen_keyboard::dialog_lift(ctx, id);
+        return area
+            .anchor(Align2::CENTER_TOP, vec2(0.0, KEYBOARD_TOP - lift))
+            .constrain(lift <= 0.0);
     }
     let screen = ctx.content_rect();
     match Place::current(ctx, id).and_then(|place| Some((place.top?, place.height))) {
@@ -375,6 +391,15 @@ fn anchored(ctx: &egui::Context, id: egui::Id) -> egui::Area {
             area.anchor(Align2::CENTER_TOP, vec2(0.0, top))
         }
         None => area,
+    }
+}
+
+/// Area for a dialog with a frame of its own: on the tablet at the top while the on-screen keyboard is open.
+pub(super) fn tablet_area(ctx: &egui::Context, id: egui::Id) -> egui::Area {
+    if cfg!(target_os = "android") {
+        anchored(ctx, id)
+    } else {
+        egui::Modal::default_area(id)
     }
 }
 
@@ -404,6 +429,7 @@ impl Place {
 
     /// Remembers where the dialog was drawn in this pass.
     fn remember(ctx: &egui::Context, id: egui::Id, rect: Rect) {
+        crate::screen_keyboard::remember_lift(ctx, id, rect, KEYBOARD_TOP);
         let before = Self::current(ctx, id);
         let screen = ctx.content_rect();
         let place = Self {

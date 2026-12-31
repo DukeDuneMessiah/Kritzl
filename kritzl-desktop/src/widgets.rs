@@ -292,7 +292,9 @@ pub(crate) fn line_field(
     look.selection.bg_fill = th.acc.gamma_multiply(0.28);
     look.selection.stroke = Stroke::new(1.0, ink);
     child.spacing_mut().interact_size.y = inner.height();
-    child.add_sized(inner.size(), edit)
+    let response = child.add_sized(inner.size(), edit);
+    crate::screen_keyboard::reveal(&response);
+    response
 }
 
 pub(crate) fn text_field(
@@ -337,7 +339,9 @@ pub(crate) fn text_field(
     );
     // Menus raise the minimum widget height (`theme::menu_style`); the edit must not grow below the field.
     child.spacing_mut().interact_size.y = inner.height();
-    child.add_sized(inner.size(), edit)
+    let response = child.add_sized(inner.size(), edit);
+    crate::screen_keyboard::reveal(&response);
+    response
 }
 
 /// One row of controls, all centered on the same line, [`row_height`] tall (egui's `ui.horizontal` centers a label

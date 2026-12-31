@@ -137,7 +137,8 @@ The result of the check belongs in the commit message ("Tablet: adapted" or "Tab
 
 | Topic | PC | New Android app | Code |
 |---|---|---|---|
-| Dialogs | egui windows, centered | `material::modal`: surface, rounding 28, large font, tonal buttons; **anchored at the top while a text field expects input** (on-screen keyboard) (export/storage dialog, comment sheet, OneDrive window not yet) | `material.rs` |
+| Dialogs | egui windows, centered | `material::modal`: surface, rounding 28, large font, tonal buttons; **anchored at the top while a text field expects input** (on-screen keyboard); a dialog too tall for the room above the keyboard moves up until its text field is visible | `material.rs`, `screen_keyboard.rs` |
+| On-screen keyboard | None (`covered` is 0) | `KritzelActivity` reports its height, `screen_keyboard.rs` reserves it as a safe-area inset: `content_rect` ends at the keyboard, `viewport_rect` stays the whole window (use that one for textures of window size). Dialogs, popups, settings and notes stay above it; the canvas only moves the page when the caret would be covered (`keep_caret_visible`). Give a dialog field its focus with `screen_keyboard::focus_on_open`, never with `request_focus` in every frame: that restarts the input and the keyboard blinks. Patched winit closes the keyboard 120 ms late, so a change of field does not close it | `screen_keyboard.rs`, `KritzelActivity.java`, `vendor/winit/.../android/mod.rs` |
 | Comment sheet | Additionally "cancel" and "move" below the sheet | Only a header (undo, trash, done) like the legacy Android app; moving via lasso | `editor_comments.rs` |
 | Lock on locked objects | Appears at the top right on hover or selection; switch "always show" (default off) | Additionally always, very faint (35 %), when the setting "Schloss an gesperrten Objekten immer zeigen" (always show lock on locked objects, `lockBadge`) applies; fully visible when selected. Default on for the tablet, off on the PC; the switch exists in both apps | `editor_pointer.rs`, `settings_ui.rs` |
 | Release update hint | Click opens the GitHub release in the browser | Same link with 48 dp touch targets. Android handles APK installation. | `release_update.rs` |
@@ -183,7 +184,7 @@ The result of the check belongs in the commit message ("Tablet: adapted" or "Tab
 ### Not yet adapted for the tablet (known)
 
 Quick notes (menu per card), menu ⋮ (select pages, go to page, share), color palettes, diagram details, snippet categories,
-handwriting recognition, OneDrive indicators, keyboard covering dialogs.
+handwriting recognition, OneDrive indicators.
 
 ### Addenda 2026-11-12 (bug list)
 
@@ -256,7 +257,7 @@ handwriting recognition, OneDrive indicators, keyboard covering dialogs.
 
 | Topic | PC and browser | New Android app | Code |
 |---|---|---|---|
-| Pen customization popup & color hex input | Anchored below the clicked pen button | Anchored near the top with capped scroll height (`45%` viewport) while the on-screen keyboard is active; focused name/hex `TextEdit` scrolls into view | `editor_ribbon.rs` (`pen_props_ui`), `color_picker.rs` |
+| Pen customization popup & color hex input | Anchored below the clicked pen button | Anchored near the top, scrolling in the room above the keyboard, while the on-screen keyboard is active; focused name/hex `TextEdit` scrolls into view | `editor_ribbon.rs` (`pen_props_ui`), `color_picker.rs` |
 | Palm rejection & 2-/3-finger tap vs. pan/zoom | Standard pointer & touch input | Android stylus hover updates `tablet_near`; active stylus or recent pen activity (`0.45 s` cooldown) blocks accidental palm taps and multi-touch pan/zoom; `0.16 s` / `12 px` deadzone prevents short 2-finger taps from panning the page | `pen.rs`, `editor_pointer.rs`, `editor_gestures.rs`, `editor_view.rs` |
 | Shape popup "Zurück zum Stift", Tab pin button, Focus timer pill | Compact desktop targets (`30–34 pt`) | `44–48 dp` touch targets; shape popup scrolls cleanly inside short viewports | `editor_tools.rs`, `notebook_tabs.rs` |
 | Color swatches (shape colors in Settings › Modi) | 30 pt targets | 44 dp targets | `widgets::color_swatch` |

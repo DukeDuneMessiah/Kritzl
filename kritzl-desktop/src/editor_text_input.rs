@@ -403,6 +403,10 @@ impl Editor {
             output.response.request_focus();
             draft.focus = false;
         }
+        if let Some(range) = output.cursor_range {
+            let caret = output.galley.pos_from_cursor(range.primary);
+            self.keep_caret_visible(&ctx, caret.translate(output.galley_pos.to_vec2()));
+        }
     }
 }
 

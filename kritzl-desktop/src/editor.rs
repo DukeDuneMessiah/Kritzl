@@ -980,6 +980,10 @@ pub struct Editor {
     /// The same on the right (favorites column on the right) and at the bottom (favorites row).
     pub(super) inset_right: f32,
     pub(super) inset_bottom: f32,
+    /// Height of the canvas under the on-screen keyboard while writing on the page (`keep_caret_visible`).
+    pub(super) keyboard_cover: f32,
+    /// Covered height and caret line on the page for which the view was last moved.
+    pub(super) keyboard_caret: Option<(i32, i32)>,
     /// The same at the top: the compact tool bar of the simplified layout.
     pub(super) inset_top: f32,
     inset_seen: bool,
@@ -1614,6 +1618,8 @@ impl Editor {
             inset_left: 0.0,
             inset_right: 0.0,
             inset_bottom: 0.0,
+            keyboard_cover: 0.0,
+            keyboard_caret: None,
             inset_top: 0.0,
             inset_seen: false,
             show_pages: true,
@@ -2625,6 +2631,20 @@ impl Editor {
                 pos2(below.right() - 12.0, below.bottom() - 8.0),
             )
         };
+        // Above the on-screen keyboard while its name field is written in. It then floats over the canvas, which keeps
+        // its size.
+        let docked_rect = gallery_rect;
+        let gallery_rect = if self.block_gallery.is_some() && !self.writing_on_page() {
+            crate::screen_keyboard::above(ui.ctx(), docked_rect, below.top() + 8.0)
+        } else {
+            docked_rect
+        };
+        if gallery_rect != docked_rect {
+            self.float_rects.push(gallery_rect);
+            if let Some(right) = &mut self.split.editor {
+                right.float_rects.push(gallery_rect);
+            }
+        }
         // On an endless canvas the favorites at the right or bottom shrink the canvas itself (it cannot run underneath).
         let docked = (!floating).then_some(favs_other).flatten();
         let canvas = Rect::from_min_max(
@@ -6214,6 +6234,7 @@ impl Editor {
         let rect = self.chart_keypad_row(ui, th, ui.max_rect(), allow_start);
         ui.set_clip_rect(ui.clip_rect().intersect(rect));
         self.canvas_rect = Some(rect);
+        self.update_keyboard_cover(ui.ctx(), rect);
         self.canvas_layer = Some(ui.layer_id());
         // Idle for background work like the sharp PDF clip: pen near or writing, finger or mouse pressed.
         let input_busy = pen.near

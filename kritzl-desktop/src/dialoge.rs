@@ -601,6 +601,18 @@ pub fn take_typed_text() -> Option<String> {
     Some(text)
 }
 
+/// Android: height in pixels at the lower edge of the window that the on-screen keyboard covers (0: closed or floating).
+#[cfg(target_os = "android")]
+pub fn keyboard_height() -> Option<i32> {
+    let helper = JAVA_HELPER.get()?;
+    let mut env = helper.vm.attach_current_thread().ok()?;
+    let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+    env.call_static_method(&class, "keyboardHeight", "()I", &[])
+        .ok()?
+        .i()
+        .ok()
+}
+
 /// Android: time stamp of the current system clipboard content (`ClipDescription.getTimestamp`, API 26). Reads only
 /// the description, never the content, so it shows no pop-up. `None` if the clipboard is empty or not readable.
 #[cfg(target_os = "android")]

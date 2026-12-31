@@ -280,7 +280,7 @@ impl Editor {
         outside: Color32,
     ) -> Vec<Shape> {
         let ppp = ui.ctx().pixels_per_point();
-        let content = ui.ctx().content_rect().size() * ppp;
+        let content = ui.ctx().viewport_rect().size() * ppp;
         let size = [content.x.round() as u32, content.y.round() as u32];
         let mut finished_view = FinishedView {
             outside,

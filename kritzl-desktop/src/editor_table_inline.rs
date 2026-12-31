@@ -737,6 +737,7 @@ impl Editor {
             )
             .on_hover_text(crate::i18n::tx(hint));
         }
+        self.keep_caret_visible(ui.ctx(), cell);
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(500));
     }

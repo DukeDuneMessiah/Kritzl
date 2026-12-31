@@ -34,6 +34,17 @@ pub(crate) use crate::icon::NoIcon as PlatformIcon;
 
 static HAS_FOCUS: AtomicBool = AtomicBool::new(true);
 
+// KRITZL_PATCH: closing the on-screen keyboard waits a moment. egui restarts text input by forbidding and allowing it
+// in one go, and moving the focus to another field leaves one frame without a field; passing each of these on to
+// Android closed and opened the keyboard again (it "blinked"). Allowing input within the wait cancels the closing.
+static HIDE_KEYBOARD_AT: Mutex<Option<Instant>> = Mutex::new(None);
+const HIDE_KEYBOARD_WAIT: Duration = Duration::from_millis(120);
+
+/// Time until the keyboard is to be closed, if it is.
+fn hide_keyboard_in(now: Instant) -> Option<Duration> {
+    HIDE_KEYBOARD_AT.lock().unwrap().map(|at| at.saturating_duration_since(now))
+}
+
 // KRITZL_PATCH: pen signals for the UI (like Android's `StylusSignalHub`): side buttons from every
 // `MotionEvent` (also while hovering) and key codes as `KEY:<code>`. The UI fetches them with
 // `platform::android::take_stylus_signals()`.
@@ -398,6 +409,12 @@ impl<T: 'static> EventLoop<T> {
             }
         }
 
+        // KRITZL_PATCH: nothing asked for the keyboard again, see `HIDE_KEYBOARD_AT`.
+        if hide_keyboard_in(Instant::now()) == Some(Duration::ZERO) {
+            *HIDE_KEYBOARD_AT.lock().unwrap() = None;
+            self.android_app.hide_soft_input(true);
+        }
+
         // This is always the last event we dispatch before poll again
         callback(event::Event::AboutToWait, self.window_target());
 
@@ -676,7 +693,8 @@ impl<T: 'static> EventLoop<T> {
                     },
                 };
 
-                min_timeout(control_flow_timeout, timeout)
+                // KRITZL_PATCH: wake up to close the keyboard, see `HIDE_KEYBOARD_AT`.
+                min_timeout(min_timeout(control_flow_timeout, timeout), hide_keyboard_in(start))
             };
 
         let app = self.android_app.clone(); // Don't borrow self as part of poll expression
@@ -1031,10 +1049,13 @@ impl Window {
     pub fn set_ime_cursor_area(&self, _position: Position, _size: Size) {}
 
     pub fn set_ime_allowed(&self, allowed: bool) {
+        // KRITZL_PATCH: see `HIDE_KEYBOARD_AT`.
+        let mut hide_at = HIDE_KEYBOARD_AT.lock().unwrap();
         if allowed {
+            *hide_at = None;
             self.app.show_soft_input(true);
-        } else {
-            self.app.hide_soft_input(true);
+        } else if hide_at.is_none() {
+            *hide_at = Some(Instant::now() + HIDE_KEYBOARD_WAIT);
         }
     }
 

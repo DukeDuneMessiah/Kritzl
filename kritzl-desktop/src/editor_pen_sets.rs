@@ -207,7 +207,7 @@ impl Editor {
                             .char_limit(kritzl_core::pen_sets::MAX_NAME)
                             .desired_width(f32::INFINITY),
                     );
-                    field.request_focus();
+                    crate::screen_keyboard::focus_on_open(&field);
                     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     ui.horizontal(|ui| {
                         if ui.button(crate::i18n::t("OK")).clicked() || enter {

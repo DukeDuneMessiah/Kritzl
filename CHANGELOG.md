@@ -28,6 +28,9 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### Fixed
 
+- **On-screen keyboard on the Android tablet:** the keyboard no longer flickers in dialogs such as renaming a notebook or a
+  pen set, and it no longer covers the text field. Dialogs, menus, settings and notes stay above it, and the page moves up
+  when you type at its lower end.
 - **Eraser settings closed at once** when they were tapped with the pen and "back to the pen" was on, and the tap erased on the
   page below.
 - **Look of shapes** (clean, hand-drawn, sketchy) had no effect while drawing circuits was on.

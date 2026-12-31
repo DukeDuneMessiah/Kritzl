@@ -350,6 +350,7 @@ fn rename_field(
         state.store(ui.ctx(), field.id);
         field.request_focus();
     }
+    crate::screen_keyboard::reveal(&field);
     if !field.lost_focus() {
         return None;
     }
@@ -1517,6 +1518,11 @@ impl App {
             area.max.x = area.left() + width;
             body.min.x = area.right();
         }
+        // The lists end at the on-screen keyboard, so a row being renamed can scroll above it.
+        area.max.y = area
+            .bottom()
+            .min(ui.ctx().content_rect().bottom())
+            .max(area.top());
         // The line in the color of the open notebook runs on above the ribbon or the note.
         let color = match (&self.editor, &self.note) {
             (Some(ed), _) if ed.path.is_some() => notebook_tabs::notebook_color(&ed.file.meta),
