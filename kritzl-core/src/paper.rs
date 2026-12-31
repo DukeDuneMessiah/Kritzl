@@ -373,8 +373,22 @@ pub const BLUEPRINT_PAPER: u32 = 0x1D4E89;
 
 /// Line colors for template `tpl` on `paper`: like [`colors`], except that a blueprint on dark paper draws clearly
 /// white lines (on blue the usual faint lines would almost vanish).
-pub fn colors_for(tpl: &str, paper: u32) -> Colors {
+/// An own line color `line` replaces the derived ones; stronger lines take a step towards the ink.
+pub fn colors_for(tpl: &str, paper: u32, line: Option<u32>) -> Colors {
     let base = colors(paper);
+    if let Some(line) = line {
+        let own = rgb_of(line);
+        let ink = if luminance(rgb_of(paper)) > 0.35 {
+            [0.10, 0.12, 0.16]
+        } else {
+            [0.92, 0.93, 0.95]
+        };
+        return Colors {
+            line,
+            major: hex([0, 1, 2].map(|i| own[i] + (ink[i] - own[i]) * 0.25)),
+            accent: base.accent,
+        };
+    }
     if tpl != "BLUEPRINT" || luminance(rgb_of(paper)) > 0.35 {
         return base;
     }
@@ -1031,7 +1045,7 @@ mod tests {
             roles(Role::Major) * 3 < roles(Role::Line),
             "every fifth line stronger"
         );
-        let colors = colors_for("BLUEPRINT", BLUEPRINT_PAPER);
+        let colors = colors_for("BLUEPRINT", BLUEPRINT_PAPER, None);
         let light = |c: u32| (c >> 16 & 255) + (c >> 8 & 255) + (c & 255);
         assert!(
             light(colors.line) > light(BLUEPRINT_PAPER) + 150,
@@ -1039,10 +1053,13 @@ mod tests {
         );
         assert!(light(colors.major) > light(colors.line));
         assert_eq!(
-            colors_for("GRID", BLUEPRINT_PAPER),
+            colors_for("GRID", BLUEPRINT_PAPER, None),
             self::colors(BLUEPRINT_PAPER)
         );
-        assert_eq!(colors_for("BLUEPRINT", 0xFF_FFFF), self::colors(0xFF_FFFF));
+        assert_eq!(
+            colors_for("BLUEPRINT", 0xFF_FFFF, None),
+            self::colors(0xFF_FFFF)
+        );
         // The template brings its paper onto white and takes it away again.
         assert_eq!(
             paper_for_template("BLUEPRINT", "GRID", None),

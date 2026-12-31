@@ -90,12 +90,19 @@ predictor, in the shared Rust core.
 **Device comparison:** Linux and Windows recordings go under `trainingsdaten/vergleich/{linux,windows}/` (local-only), workflow
 in the README there. They are not part of the training corpus.
 
-**Two views; a new installation starts in the Ribbon view** (existing settings keep their view). The Ribbon view: header bar with pill tabs and a ribbon with the sections Draw, Insert, Page,
-Learn (`notebook_tabs.rs`, `editor_ribbon.rs`), and the classic view with floating bars; the classic view can put the
-tool row at the top instead (Settings › Darstellung › Anordnung, third tile "Werkzeugzeile oben", stored as
-`goodnotesStyle`). The fourth tile "Vereinfacht" (`simplifiedUi`) is the Ribbon view with a reduced header and a compact
-floating bar; it shares the Ribbon code (approved exception to the rule below). Wire every feature into **both** views, in the Ribbon view logically in the matching ribbon section.
-Show what is still missing there greyed out.
+**One editor, built from choices; a new installation starts in the Ribbon layout** (existing settings keep theirs). Four
+questions, asked by the first-run guide and by Settings › Darstellung › Anordnung (`setup.rs`), can be combined freely:
+
+- where the tools are (`Layout`): Ribbon (bar with the sections Draw, Insert, Page, Learn, `editor_ribbon.rs`), Classic
+  (one tool row plus floating favorite pens) or Floating (`simplifiedUi`, formerly "Vereinfacht": compact bar over the page);
+- where the options of a tool appear (`toolOptionsRow`): in a row over the page or in a window at the button;
+- how to switch notebooks (`Switching`): tabs of opened notebooks, tabs of the folder, side list, or only the name;
+- where Draw, Insert, Page and Learn stand (`SectionTabs`): left, center or right (not in Classic, which has no ribbon).
+
+There is one header (`head_row` in `notebook_tabs.rs`), put together from these answers, and one options row
+(`editor_tool_row.rs`). Ask `Settings::layout()`, `switching()`, `tool_row()` and `section_tabs()`, never the stored flags.
+Wire every feature into **all** layouts, in the Ribbon logically in the matching section. Show what is still missing there
+greyed out.
 
 ## One app, not one per developer (mandatory)
 

@@ -2,6 +2,7 @@
 //! Access tokens, intermediate OAuth state and relay keys stay with the platform adapter.
 use crate::eraser::EraserMode;
 use crate::model::{Extra, PageRef};
+use crate::paper_look::PaperLook;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 pub fn normalize_json(json: &str) -> Result<String, String> {
@@ -18,6 +19,39 @@ pub enum EdgePen {
     Left,
     Right,
 }
+/// Where the tools are (Settings › Darstellung › Anordnung). Stored in the older switches `oneNoteLayout` and
+/// `simplifiedUi`, so other versions read the same choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Ribbon,
+    Classic,
+    Simplified,
+}
+
+/// How to get from one notebook to another (`notebookSwitching`), a choice of its own in every layout that has room
+/// for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Switching {
+    /// Tabs of the notebooks opened, like in a browser.
+    Open,
+    /// Tabs of all notebooks in the folder.
+    Folder,
+    /// Side bar with sections and pages.
+    Sections,
+    /// Neither: the header only names the open notebook, its menu lists the others.
+    Hidden,
+}
+
+/// Where Zeichnen, Einfügen, Seite and Lernen sit in the header (`sectionTabs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SectionTabs {
+    Left,
+    Center,
+    Right,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PenBinding {
     #[serde(rename = "s")]
@@ -99,6 +133,10 @@ pub struct Settings {
     /// New paper notebooks take size and template of the last one ([`crate::notebook_new::last_paper`]).
     #[serde(rename = "newNotesLikeLast")]
     pub new_notes_like_last: bool,
+    /// Paper of new notebooks: template, spacing, paper and line color. `None` = lined pages and squared canvases
+    /// with their default spacing, as before the choice existed (user wish 2026-12-30).
+    #[serde(rename = "newPaper", skip_serializing_if = "Option::is_none")]
+    pub new_paper: Option<PaperLook>,
     #[serde(rename = "stylusOnly")]
     pub stylus_only: bool,
     /// Selection bar (copy, delete …) like the legacy Android app at the top center of the surface (`true`, default)
@@ -176,6 +214,10 @@ pub struct Settings {
     /// the legacy Android app does not know it and keeps it as an unknown field).
     #[serde(rename = "mathMode")]
     pub math_mode: bool,
+    /// Single functions of math mode that are switched off, by name (`bar`, `root`, `underline`, `equals`, `compare`,
+    /// `implies`, `brackets`). Empty: all on.
+    #[serde(rename = "mathOff")]
+    pub math_off: Vec<String>,
     /// The user's own examples of math signs, as written by `stroke_template::TemplateSet::to_json` (empty: none
     /// taught). Local to the device; "Transfer settings" carries them along.
     #[serde(rename = "mathTemplates")]
@@ -371,6 +413,16 @@ pub struct Settings {
     /// Button at the edge of the sheet that brings the pen back (GitHub #5).
     #[serde(rename = "edgePen")]
     pub edge_pen: EdgePen,
+    /// The options of a tool are in a row below the bar (`true`) or in a window at its button. `None` until chosen,
+    /// read it with [`Settings::tool_row`].
+    #[serde(rename = "toolOptionsRow", skip_serializing_if = "Option::is_none")]
+    pub tool_options_row: Option<bool>,
+    /// `None` until chosen, read it with [`Settings::switching`].
+    #[serde(rename = "notebookSwitching", skip_serializing_if = "Option::is_none")]
+    pub notebook_switching: Option<Switching>,
+    /// Place of Zeichnen, Einfügen, Seite and Lernen (`sectionTabs`), see [`Settings::section_tabs`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section_tabs: Option<SectionTabs>,
     /// Classic header bar: tools that only sit in the expanded part (keys from [`crate::toolbar::TOOLS`]).
     /// Everything else always sits in the bar as far as space allows. Extra field of the shared UI.
     #[serde(rename = "toolbarMore", skip_serializing_if = "Vec::is_empty")]
@@ -652,6 +704,7 @@ impl Default for Settings {
             endless_canvas_mode: Default::default(),
             new_notes_endless: false,
             new_notes_like_last: false,
+            new_paper: None,
             pen_prediction: None,
             pen_prediction_ms: 60,
             present_mode: String::new(),
@@ -674,6 +727,7 @@ impl Default for Settings {
             scribble_erase: false,
             scribble_erase_turns: crate::scribble_erase::DEFAULT_TURNS,
             math_mode: false,
+            math_off: Vec::new(),
             math_templates: String::new(),
             schematic_mode: false,
             side_button_eraser: true,
@@ -741,6 +795,9 @@ impl Default for Settings {
             pen_wheel_delay: 800,
             pen_hold_lasso: false,
             edge_pen: EdgePen::Off,
+            tool_options_row: None,
+            notebook_switching: None,
+            section_tabs: None,
             toolbar_more: vec![],
             toolbar_order: vec![],
             custom_header_bar: None,
@@ -901,10 +958,70 @@ impl Settings {
         self.last_eraser_pixel = mode != EraserMode::Stroke;
     }
 
-    /// Whether the Ribbon-based layout uses the section tree and page list instead of notebook tabs. The simplified
-    /// layout has no notebook tabs, so it always uses the side navigation (the header button shows and hides it).
+    pub fn layout(&self) -> Layout {
+        match (self.one_note_layout, self.simplified_ui) {
+            (true, true) => Layout::Simplified,
+            (true, false) => Layout::Ribbon,
+            (false, _) => Layout::Classic,
+        }
+    }
+
+    /// Chooses the layout. The other two answers stay as they were: they belong to the user, not to the layout.
+    pub fn set_layout(&mut self, layout: Layout) {
+        if layout == self.layout() {
+            return;
+        }
+        self.set_tool_row(self.tool_row());
+        self.set_switching(self.switching());
+        self.one_note_layout = layout != Layout::Classic;
+        self.simplified_ui = layout == Layout::Simplified;
+    }
+
+    /// Whether the options of a tool are in a row. Until chosen: the classic view as it was set before
+    /// (`goodnotesStyle`, once the layout "Werkzeugzeile oben"), the others with the row.
+    pub fn tool_row(&self) -> bool {
+        self.tool_options_row
+            .unwrap_or(self.one_note_layout || self.goodnotes_style)
+    }
+
+    pub fn set_tool_row(&mut self, row: bool) {
+        self.tool_options_row = Some(row);
+        self.goodnotes_style = row;
+    }
+
+    /// The classic view with the row for every tool, also for pen and marker (their header has only two pen buttons).
+    pub fn classic_tool_row(&self) -> bool {
+        self.layout() == Layout::Classic && self.tool_row()
+    }
+
+    /// How to switch notebooks, in every layout. Until chosen: what the layout had before it was a choice of its own.
+    pub fn switching(&self) -> Switching {
+        self.notebook_switching.unwrap_or(match self.layout() {
+            Layout::Simplified => Switching::Sections,
+            Layout::Ribbon if self.show_notebook_navigation => Switching::Sections,
+            Layout::Ribbon => Switching::Folder,
+            Layout::Classic => Switching::Open,
+        })
+    }
+
+    /// Where the sections of the ribbon sit. Until chosen: in the middle with the floating tools, beside the switch
+    /// of the side list (user wish 2026-12-13), otherwise on the right behind the notebook tabs.
+    pub fn section_tabs(&self) -> SectionTabs {
+        self.section_tabs.unwrap_or(match self.switching() {
+            _ if self.layout() == Layout::Simplified => SectionTabs::Center,
+            Switching::Sections => SectionTabs::Left,
+            _ => SectionTabs::Right,
+        })
+    }
+
+    pub fn set_switching(&mut self, switching: Switching) {
+        self.notebook_switching = Some(switching);
+        self.show_notebook_navigation = switching == Switching::Sections;
+    }
+
+    /// Whether the side bar with sections and pages replaces the notebook tabs.
     pub fn notebook_navigation(&self) -> bool {
-        self.one_note_layout && (self.show_notebook_navigation || self.simplified_ui)
+        self.switching() == Switching::Sections
     }
 
     /// Whether the library lists the notebooks in rows instead of cards with a preview ([`Self::library_layout`]).
@@ -1100,6 +1217,24 @@ impl Settings {
     pub fn smoothing_level(&self) -> u8 {
         self.smoothing.clamp(0, 3) as u8
     }
+    /// Look of the first sheet of a new notebook: a page or, with `canvas`, an endless surface.
+    pub fn paper_of_new(&self, canvas: bool) -> PaperLook {
+        let standard = PaperLook {
+            tpl: if canvas { "GRID" } else { "LINED" }.into(),
+            ..Default::default()
+        };
+        match &self.new_paper {
+            Some(look) if look.check().is_ok() && (!canvas || look.fits_canvas()) => look.clone(),
+            // A page template the canvas does not know: its colors still apply.
+            Some(look) if look.check().is_ok() => PaperLook {
+                paper: look.paper,
+                line: look.line,
+                ..standard
+            },
+            _ => standard,
+        }
+    }
+
     pub fn quick_page(&self, id: String) -> PageRef {
         let (w, h) = match self.quick_format.as_str() {
             "A4_L" => (842., 595.),

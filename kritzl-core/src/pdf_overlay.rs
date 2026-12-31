@@ -172,8 +172,9 @@ fn template_content(o: &mut Overlay, page: &PageRef) {
     } else {
         template_step(&page.tpl)
     };
-    let colors = crate::paper::colors_for(&page.tpl, paper.unwrap_or(0xFF_FFFF));
-    let line = [196.0 / 255.0, 208.0 / 255.0, 222.0 / 255.0];
+    let own_line = crate::paper_look::line_color(page);
+    let colors = crate::paper::colors_for(&page.tpl, paper.unwrap_or(0xFF_FFFF), own_line);
+    let line = own_line.map_or([196.0 / 255.0, 208.0 / 255.0, 222.0 / 255.0], rgb);
     match page.tpl.as_str() {
         "LINED" => {
             color_op(o, line, "RG");

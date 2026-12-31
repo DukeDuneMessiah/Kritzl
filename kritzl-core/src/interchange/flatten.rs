@@ -235,14 +235,16 @@ pub fn flatten<'a>(
         } else if is_endless {
             Paper {
                 template: config.bg.clone(),
-                spacing: 0.0,
+                spacing: config.spacing,
                 color: config.paper,
+                line: config.line,
             }
         } else {
             Paper {
                 template: page.tpl.clone(),
                 spacing: crate::page_template::spacing(page),
                 color: crate::page_template::paper(page),
+                line: crate::paper_look::line_color(page),
             }
         };
         let mut background = Background::Paper(paper.clone());

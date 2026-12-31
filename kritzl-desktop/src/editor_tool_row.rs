@@ -28,8 +28,22 @@ const ROW_H_MODERN: f32 = 50.0;
 const SLOT: f32 = 46.0;
 const SLOT_NARROW: f32 = 36.0;
 const BTN: f32 = 38.0;
+/// The math button of the shape row with its name.
+const MATH_W: f32 = 96.0;
+/// Dot and line of the laser with their names.
+const LASER_W: f32 = 96.0;
 /// Corner radius of the modern row's glass panel (`Editor::panel`).
 const PANEL_RADIUS: f32 = 24.0;
+
+/// Width, stroke type and color of pen and marker.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PenLook {
+    pub width: f64,
+    pub dash: i64,
+    pub color: u32,
+    pub marker_width: f64,
+    pub marker_color: u32,
+}
 
 /// Open menu of the row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +235,13 @@ impl Editor {
         }
     }
 
+    /// The eraser size of the chosen preset, without touching pens and marker (their widths are not the row's outside
+    /// "Werkzeugzeile oben").
+    fn apply_eraser_size(&mut self) {
+        self.sync_eraser_from_bar();
+        self.tool_bar_changed = true;
+    }
+
     /// A direct change of the eraser size (width menu, settings) is also written into the chosen eraser preset, so
     /// that the tool row shows it and nothing puts the old value back.
     pub(crate) fn remember_eraser_size(&mut self) {
@@ -234,19 +255,112 @@ impl Editor {
         }
     }
 
+    /// Whether the chosen tool has its row. "Werkzeugzeile oben" has one for every tool, the other layouts for shapes
+    /// and the eraser; the setting `toolOptionsRow` moves those two into a window at their button instead.
+    fn shown_row(&self) -> Option<Row> {
+        self.row_kind().filter(|row| match row {
+            Row::Shape | Row::Eraser => self.tool_options_row,
+            _ => self.goodnotes,
+        })
+    }
+
+    /// The row is on the screen (last frame): its tool needs no window of its own.
+    pub(super) fn tool_row_open(&self) -> bool {
+        self.tool_row_rect.is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn row_menu_open(&self) -> bool {
+        self.row_menu.is_some()
+    }
+
     /// Room the row takes at the top of the canvas (last frame), so the pen does not start on it.
     pub(super) fn tool_row_block(&self) -> Option<Rect> {
-        (self.goodnotes && self.row_kind().is_some())
-            .then_some(self.tool_row_rect)
-            .flatten()
+        self.shown_row().and(self.tool_row_rect)
+    }
+
+    /// Opens the eraser's settings in the row from a button elsewhere (the pill of the ribbon).
+    pub(super) fn open_eraser_row_menu(&mut self, from: Rect) {
+        let Some(row) = self.tool_row_rect else {
+            return;
+        };
+        self.row_menu = match self.row_menu {
+            Some(RowMenu::EraserAdvanced) => None,
+            _ => Some(RowMenu::EraserAdvanced),
+        };
+        self.row_menu_from = Some(from);
+        self.row_menu_anchor = row.center_bottom();
+    }
+
+    /// Width and stroke type the row shows and changes: the chosen preset of "Werkzeugzeile oben", in the other
+    /// layouts those in use (their pens have no presets in the row).
+    fn row_ink(&self) -> PenSlot {
+        if self.goodnotes {
+            self.tool_bar.pen()
+        } else {
+            PenSlot {
+                w: self.width(),
+                dash: if self.hl() { 0 } else { self.pen_dash },
+            }
+        }
+    }
+
+    fn set_row_ink(&mut self, ink: PenSlot) {
+        if self.goodnotes {
+            self.tool_bar.set_pen_width(ink.w);
+            self.tool_bar.set_pen_dash(ink.dash);
+            self.apply_tool_bar();
+        } else {
+            self.keep_pen_before_shape();
+            if self.hl() {
+                self.hl_w = ink.w;
+            } else {
+                self.pen_w = ink.w;
+                self.pen_dash = ink.dash;
+            }
+        }
+    }
+
+    /// Changes in the shape row are for the shapes: the pen gets its own look back when the tool changes
+    /// (`select_tool`). "Werkzeugzeile oben" shares one look for pens and shapes, as before.
+    fn keep_pen_before_shape(&mut self) {
+        if self.tool == Tool::Shape && !self.goodnotes && self.pen_before_shape.is_none() {
+            self.pen_before_shape = Some(self.pen_look());
+        }
+    }
+
+    /// The look of the pens in use now.
+    fn pen_look(&self) -> PenLook {
+        PenLook {
+            width: self.pen_w,
+            dash: self.pen_dash,
+            color: self.pen_color,
+            marker_width: self.hl_w,
+            marker_color: self.hl_color,
+        }
+    }
+
+    /// The pens' own look, also while the shapes are drawn with another one: this is what the settings keep.
+    pub(super) fn own_pen_look(&self) -> PenLook {
+        self.pen_before_shape.unwrap_or_else(|| self.pen_look())
+    }
+
+    /// Leaving the shape tool: the pens look as before.
+    pub(super) fn restore_pen_look(&mut self) {
+        if let Some(look) = self.pen_before_shape.take() {
+            self.pen_w = look.width;
+            self.pen_dash = look.dash;
+            self.pen_color = look.color;
+            self.hl_w = look.marker_width;
+            self.hl_color = look.marker_color;
+        }
     }
 
     /// Draws the row centered below the header bar over `canvas`, and its menus.
     pub(super) fn tool_row(&mut self, ui: &Ui, th: &Theme, icons: &mut Icons, canvas: Rect) {
         let study_bar = self.study.covering || self.study.state.active;
-        let Some(row) = self.row_kind().filter(|row| {
-            self.goodnotes
-                && !self.input_blocked
+        let Some(row) = self.shown_row().filter(|row| {
+            !self.input_blocked
                 // The tape and study bars take this place (user report 2026-11-30: both overlapped).
                 && !study_bar
                 // An open text box has its own bar.
@@ -291,13 +405,22 @@ impl Editor {
                 Row::Pen => pens + sep + 3.0 * slot + sep + palette,
                 Row::Marker => mode + sep + 3.0 * slot + sep + palette,
                 Row::Eraser => 156.0 + BTN + sep + 3.0 * slot,
-                Row::Shape if fold >= 1 => COMPACT_W + BTN + sep + 78.0,
-                // The shapes with a line between them, the math signs, the look.
-                Row::Shape => (ShapeChoice::ALL.len() + 1) as f32 * BTN + 2.0 * sep + 78.0,
+                Row::Shape if fold >= 2 => COMPACT_W + BTN + sep + 78.0 + sep + BTN,
+                // The shapes with a line between them, the math signs, the look, back to the pen.
+                Row::Shape => {
+                    let math = if fold >= 1 { BTN } else { MATH_W };
+                    ShapeChoice::ALL.len() as f32 * BTN + math + 3.0 * sep + 78.0 + BTN
+                }
                 Row::Lasso => 128.0 + BTN + sep + 144.0,
                 // Exactly the buttons: the ends then follow the panel's round ends (`tile_corners`).
                 Row::Text => 240.0,
-                Row::Laser => 196.0,
+                // Dot, line and the colors (the colors used to stick out of the row, user report 2026-12-30).
+                Row::Laser => {
+                    let kind = if fold >= 1 { BTN } else { LASER_W };
+                    2.0 * (kind + 4.0)
+                        + 8.0
+                        + kritzl_core::settings::LASER_COLORS.len() as f32 * 32.0
+                }
                 Row::Bucket => 360.0,
             }
         };
@@ -310,10 +433,14 @@ impl Editor {
             .x
             .max(left + width / 2.0)
             .min((right - 8.0 - width / 2.0).max(left + width / 2.0));
-        let rect = Rect::from_center_size(
-            pos2(cx, canvas.top() + 10.0 + row_h / 2.0),
+        let mut rect = Rect::from_center_size(
+            pos2(cx, canvas.top() + self.inset_top + 10.0 + row_h / 2.0),
             vec2(width, row_h),
         );
+        // The expanded tools of the classic header float at the same height.
+        if let Some(tools) = self.tools_panel_rect.filter(|tools| tools.intersects(rect)) {
+            rect = rect.translate(vec2(0.0, tools.bottom() + 8.0 - rect.top()));
+        }
         self.tool_row_rect = Some(rect);
         // The row is an Area over the canvas: it takes its clicks itself and lies below its menus.
         egui::Area::new(egui::Id::unique("kritzl_tool_row_area"))
@@ -545,9 +672,10 @@ impl Editor {
                         Row::Eraser => self.tool_bar.eraser_slot = slot,
                     }
                     self.row_menu = None;
-                    self.apply_tool_bar();
                     if row == Row::Eraser {
-                        self.sync_eraser_from_bar();
+                        self.apply_eraser_size();
+                    } else {
+                        self.apply_tool_bar();
                     }
                 }
             }
@@ -850,6 +978,7 @@ impl Editor {
             // A menu closed by its own button or a tool change: its area must not keep blocking the pen
             // (user report 2026-12-11: an invisible spot below the row where no stroke could start).
             self.row_menu_rect = None;
+            self.row_menu_from = None;
             return;
         };
         let modern = self.row_modern;
@@ -933,6 +1062,7 @@ impl Editor {
                 && i.pointer.interact_pos().is_some_and(|q| {
                     !area.response.rect.contains(q)
                         && !self.tool_row_rect.is_some_and(|r| r.contains(q))
+                        && !self.row_menu_from.is_some_and(|r| r.contains(q))
                 })
         });
         if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -955,7 +1085,7 @@ impl Editor {
         };
         let value = match row {
             Row::Pen | Row::Shape | Row::Lasso | Row::Text | Row::Laser | Row::Bucket => {
-                self.tool_bar.pen().w
+                self.row_ink().w
             }
             Row::Marker => self.tool_bar.marker(),
             Row::Eraser => self.tool_bar.eraser(),
@@ -983,14 +1113,17 @@ impl Editor {
             if (w - value).abs() > 1e-9 {
                 match row {
                     Row::Pen | Row::Shape | Row::Lasso | Row::Text | Row::Laser | Row::Bucket => {
-                        self.tool_bar.set_pen_width(w)
+                        let dash = self.row_ink().dash;
+                        self.set_row_ink(PenSlot { w, dash });
                     }
-                    Row::Marker => self.tool_bar.set_marker_width(w),
-                    Row::Eraser => self.tool_bar.set_eraser_size(w),
-                }
-                self.apply_tool_bar();
-                if row == Row::Eraser {
-                    self.sync_eraser_from_bar();
+                    Row::Marker => {
+                        self.tool_bar.set_marker_width(w);
+                        self.apply_tool_bar();
+                    }
+                    Row::Eraser => {
+                        self.tool_bar.set_eraser_size(w);
+                        self.apply_eraser_size();
+                    }
                 }
             }
         }
@@ -1001,7 +1134,7 @@ impl Editor {
                     .font(font(13.0, W::Semi))
                     .color(th.ink),
             );
-            let dash = self.tool_bar.pen().dash;
+            let dash = self.row_ink().dash;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for (k, name) in DASH_NAMES.iter().enumerate() {
@@ -1025,8 +1158,8 @@ impl Editor {
                         if on { th.acc } else { th.ink },
                     );
                     if resp.on_hover_text(crate::i18n::tx(name)).clicked() && !on {
-                        self.tool_bar.set_pen_dash(k as i64);
-                        self.apply_tool_bar();
+                        let w = self.row_ink().w;
+                        self.set_row_ink(PenSlot { w, dash: k as i64 });
                     }
                 }
             });
@@ -1131,6 +1264,10 @@ impl Editor {
 
     fn eraser_mode_menu(&mut self, ui: &mut Ui, th: &Theme, icons: &mut Icons) {
         ui.set_width(200.0);
+        self.eraser_modes(ui, th, icons);
+    }
+
+    fn eraser_modes(&mut self, ui: &mut Ui, th: &Theme, icons: &mut Icons) {
         ui.spacing_mut().item_spacing.y = 0.0;
         for mode in ERASER_MODES {
             if super::pointer::menu_choice(
@@ -1148,16 +1285,20 @@ impl Editor {
         }
     }
 
-    /// Eraser filter (like Goodnotes), auto-deselect and clearing the page.
+    /// Everything about the eraser in one window: mode, then size, filter, auto-deselect and clearing the page. The
+    /// row has the mode beside it and shows the rest ([`Self::eraser_advanced_menu`]).
+    pub(super) fn eraser_window(&mut self, ui: &mut Ui, th: &Theme, icons: &mut Icons) {
+        ui.set_width(300.0);
+        self.eraser_modes(ui, th, icons);
+        super::pointer::menu_separator(ui, th);
+        self.eraser_advanced_menu(ui, th, icons);
+    }
+
+    /// Eraser size without steps, filter (like Goodnotes), auto-deselect and clearing the page.
     fn eraser_advanced_menu(&mut self, ui: &mut Ui, th: &Theme, icons: &mut Icons) {
-        ui.set_width(280.0);
+        self.slot_menu(ui, th, Row::Eraser);
+        ui.add_space(8.0);
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(
-            egui::RichText::new(crate::i18n::t("Erweiterte Einstellungen"))
-                .font(font(15.0, W::Semi))
-                .color(th.ink),
-        );
-        ui.add_space(6.0);
         super::pointer::menu_caption(ui, th, "RADIERER-FILTER");
         let mut filter = self.erase_filter;
         let mut tape = self.eraser_erases_tape;
@@ -1201,6 +1342,7 @@ impl Editor {
         if super::pointer::menu_row(ui, icons, th, "r_del", "Seite leeren …", "", true).clicked()
         {
             self.row_menu = None;
+            self.width_menu = false;
             self.clear_page_confirm = true;
         }
     }
@@ -1303,7 +1445,7 @@ impl Editor {
             } else if self.row_modern {
                 p.rect_filled(r, self.tile_corners(r, 12), th.surface2);
             }
-            if let Some(element) = choice.preview(ink) {
+            if let Some(element) = self.shape_preview(choice, ink) {
                 let origin = r.center() - vec2(16.0, 18.0);
                 p.add(render::element(
                     &element,
@@ -1354,7 +1496,7 @@ impl Editor {
         } else {
             self.shape_choice
         };
-        if let Some(element) = shown.preview(ink) {
+        if let Some(element) = self.shape_preview(shown, ink) {
             let origin = pos2(r.left() + 20.0, cy) - vec2(16.0, 18.0);
             p.add(render::element(
                 &element,
@@ -1387,13 +1529,14 @@ impl Editor {
         mut x: f32,
         cy: f32,
     ) -> f32 {
-        x = if self.row_fold >= 1 {
+        x = if self.row_fold >= 2 {
             self.row_shape_button(ui, p, th, icons, x, cy)
         } else {
             self.row_shape_buttons(ui, p, th, x, cy)
         };
-        // Math signs: the tiles of the shape menu.
-        let r = Rect::from_center_size(pos2(x + BTN / 2.0, cy), vec2(BTN, BTN));
+        // Math signs and symbols: tiles in a window. With room the button says so (GitHub #2: nobody found them).
+        let math_w = if self.row_fold >= 1 { BTN } else { MATH_W };
+        let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(math_w, BTN));
         let resp = ui
             .interact(r, egui::Id::unique("row_shape_math"), Sense::click())
             .on_hover_text(crate::i18n::t("Mathe-Zeichen"));
@@ -1406,23 +1549,47 @@ impl Editor {
         } else if self.row_modern {
             p.rect_filled(r, self.tile_corners(r, 12), th.surface2);
         }
+        let math_ink = if math { th.acc } else { th.ink };
         p.text(
-            r.center(),
+            pos2(
+                if self.row_fold >= 1 {
+                    r.center().x
+                } else {
+                    r.left() + 19.0
+                },
+                cy,
+            ),
             Align2::CENTER_CENTER,
             "∑",
             font(19.0, W::Medium),
-            if math { th.acc } else { th.ink },
+            math_ink,
         );
+        if self.row_fold == 0 {
+            p.text(
+                pos2(r.left() + 33.0, cy),
+                Align2::LEFT_CENTER,
+                crate::i18n::tx("Mathe"),
+                font(13.0, W::Semi),
+                math_ink,
+            );
+            icons.paint(
+                p,
+                pos2(r.right() - 11.0, cy),
+                16.0,
+                "a_arrowDropDown",
+                th.muted,
+            );
+        }
         if resp.clicked() {
             self.shape_menu = !self.shape_menu;
         }
         self.shape_popup(&resp, th);
-        x = row_separator(p, th, x + BTN, cy);
+        x = row_separator(p, th, x + math_w, cy);
         // One button for thickness, stroke type and color (no presets for shapes).
         let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(78.0, BTN));
         let resp = ui
             .interact(r, egui::Id::unique("row_shape_style"), Sense::click())
-            .on_hover_text(crate::i18n::t("Dicke, Strichart und Farbe"));
+            .on_hover_text(crate::i18n::t("Aussehen, Dicke, Strichart und Farbe"));
         let open = self.row_menu == Some(RowMenu::ShapeStyle);
         p.rect_filled(
             r,
@@ -1435,7 +1602,7 @@ impl Editor {
                 th.surface
             },
         );
-        let PenSlot { w, dash } = self.tool_bar.pen();
+        let PenSlot { w, dash } = self.row_ink();
         line_preview(
             p,
             pos2(r.left() + 10.0, cy),
@@ -1444,14 +1611,14 @@ impl Editor {
             dash,
             th.ink,
         );
-        p.circle_filled(pos2(r.right() - 22.0, cy), 10.0, argb(self.pen_color));
+        p.circle_filled(pos2(r.right() - 22.0, cy), 10.0, argb(self.color()));
         p.circle_stroke(pos2(r.right() - 22.0, cy), 10.0, Stroke::new(0.5, th.line2));
         icons.paint(
             p,
             pos2(r.right() - 22.0, cy),
             13.0,
             "a_arrowDropDown",
-            contrast_ink(self.pen_color),
+            contrast_ink(self.color()),
         );
         if resp.clicked() {
             self.row_menu = if open {
@@ -1461,7 +1628,20 @@ impl Editor {
             };
             self.row_menu_anchor = r.center_bottom();
         }
-        x + 78.0
+        x = row_separator(p, th, x + 78.0, cy);
+        // The way back, right where the hand is.
+        let r = self.tile_gap(Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(BTN, BTN)));
+        let resp = ui
+            .interact(r, egui::Id::unique("row_shape_done"), Sense::click())
+            .on_hover_text(crate::i18n::t("Zurück zum Stift"));
+        if resp.hovered() {
+            p.rect_filled(r, self.tile_corners(r, 10), th.hover());
+        }
+        icons.paint(p, r.center(), 20.0, "r_close", th.ink);
+        if resp.clicked() {
+            self.toggle_tool(Tool::Shape);
+        }
+        x + BTN
     }
 
     /// A button with an icon, a label and a dropdown arrow that opens `menu`.
@@ -1940,7 +2120,9 @@ impl Editor {
     fn row_laser(&mut self, ui: &mut Ui, p: &egui::Painter, th: &Theme, mut x: f32, cy: f32) {
         let red = super::laser::laser_rgb(self.laser_color);
         for (line, label) in [(false, "Punkt"), (true, "Linie")] {
-            let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(96.0, BTN));
+            let named = self.row_fold == 0;
+            let w = if named { LASER_W } else { BTN };
+            let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(w, BTN));
             let on = self.laser_line == line;
             let resp = ui.interact(r, egui::Id::unique(("row_laser", line)), Sense::click());
             if on {
@@ -1950,7 +2132,7 @@ impl Editor {
             } else if self.row_modern {
                 p.rect_filled(r, self.tile_corners(r, 12), th.surface2);
             }
-            let icon = pos2(r.left() + 22.0, cy);
+            let icon = pos2(r.left() + if named { 22.0 } else { BTN / 2.0 }, cy);
             if line {
                 let pts: Vec<Pos2> = (0..12)
                     .map(|i| {
@@ -1963,18 +2145,20 @@ impl Editor {
                 p.circle_filled(icon, 7.0, red.gamma_multiply(0.3));
                 p.circle_filled(icon, 3.5, red);
             }
-            p.text(
-                pos2(r.left() + 42.0, cy),
-                Align2::LEFT_CENTER,
-                crate::i18n::tx(label),
-                font(13.0, W::Semi),
-                if on { th.acc } else { th.ink },
-            );
+            if named {
+                p.text(
+                    pos2(r.left() + 42.0, cy),
+                    Align2::LEFT_CENTER,
+                    crate::i18n::tx(label),
+                    font(13.0, W::Semi),
+                    if on { th.acc } else { th.ink },
+                );
+            }
             if resp.clicked() && !on {
                 self.laser_line = line;
                 self.lasso_prefs_changed = true;
             }
-            x += 100.0;
+            x += w + 4.0;
         }
         // Colors for online teaching (GitHub #2), swatches like the pen colors.
         x += 8.0;
@@ -2001,8 +2185,16 @@ impl Editor {
         }
     }
 
-    /// Thickness, stroke type and color of the shapes in one menu.
+    /// Look, thickness, stroke type and color of the shapes in one menu.
     fn shape_style_menu(&mut self, ui: &mut Ui, th: &Theme) {
+        ui.set_width(300.0);
+        ui.label(
+            egui::RichText::new(crate::i18n::t("Aussehen"))
+                .font(font(13.0, W::Semi))
+                .color(th.ink),
+        );
+        self.shape_look_chips(ui, th);
+        ui.add_space(8.0);
         self.slot_menu(ui, th, Row::Pen);
         ui.add_space(8.0);
         ui.label(
@@ -2011,17 +2203,25 @@ impl Editor {
                 .color(th.ink),
         );
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            // The nine colors of the standard palette fit in one line.
+            ui.spacing_mut().item_spacing = vec2(3.0, 4.0);
             // The pens' palette, as in the pen row; new colors are added in the palette.
-            for c in self.palette.clone() {
+            for c in self.tool_palette(self.hl()).to_vec() {
                 let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
                 ui.painter().circle_filled(r.center(), 11.0, argb(c));
-                if (self.pen_color | 0xFF00_0000) == (c | 0xFF00_0000) {
+                ui.painter()
+                    .circle_stroke(r.center(), 11.0, Stroke::new(0.5, th.line2));
+                if (self.color() | 0xFF00_0000) == (c | 0xFF00_0000) {
                     ui.painter()
                         .circle_stroke(r.center(), 14.0, Stroke::new(2.5, th.acc));
                 }
                 if resp.clicked() {
-                    self.pen_color = c;
+                    self.keep_pen_before_shape();
+                    if self.hl() {
+                        self.hl_color = c;
+                    } else {
+                        self.pen_color = c;
+                    }
                 }
             }
         });
@@ -2533,6 +2733,270 @@ mod tests {
         assert!(!ed.mouse_selects(crate::pen::Source::Maus));
         ed.select_tool(Tool::Lasso);
         assert!(ed.mouse_selects(crate::pen::Source::Maus));
+    }
+
+    /// A dashed red shape must not leave a dashed red pen behind, neither in the tool nor in the settings.
+    #[test]
+    fn the_look_of_the_shapes_leaves_the_pen_alone_outside_the_top_tool_row() {
+        let mut ed = editor_with(serde_json::json!([]), Tool::Pen("FOUNTAIN"));
+        ed.one_note_layout = true;
+        let pen = ed.pen_look();
+        ed.select_tool(Tool::Shape);
+        ed.set_row_ink(PenSlot { w: 7.0, dash: 2 });
+        assert_eq!((ed.row_ink().w, ed.row_ink().dash), (7.0, 2));
+        assert_eq!(ed.own_pen_look(), pen, "the settings keep the pen's look");
+        ed.toggle_tool(Tool::Shape);
+        assert!(ed.tool == Tool::Pen("FOUNTAIN"));
+        assert_eq!(ed.pen_look(), pen);
+        // "Werkzeugzeile oben" shares the chosen preset between pens and shapes.
+        ed.one_note_layout = false;
+        ed.goodnotes = true;
+        ed.select_tool(Tool::Shape);
+        ed.set_row_ink(PenSlot { w: 6.0, dash: 1 });
+        ed.toggle_tool(Tool::Shape);
+        assert_eq!((ed.pen_w, ed.pen_dash), (6.0, 1));
+    }
+
+    /// The row makes way for the expanded tools of the classic header.
+    #[test]
+    fn the_row_stays_clear_of_the_expanded_header_tools() {
+        let mut ed = editor_with(serde_json::json!([]), Tool::Shape);
+        ed.tools_open = true;
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut icons = Icons::default();
+        for i in 0..3 {
+            let mut output = ctx.run_ui(crate::qa_render::input(1280.0, 640.0, i), |ui| {
+                ed.editor_ui(
+                    ui,
+                    &Theme::LIGHT,
+                    &mut icons,
+                    &PenFrame {
+                        samples: vec![],
+                        near: false,
+                    },
+                    false,
+                );
+            });
+            output.textures_delta.clear();
+        }
+        let (row, tools) = (ed.tool_row_rect.unwrap(), ed.tools_panel_rect.unwrap());
+        assert!(!row.intersects(tools), "{row:?} {tools:?}");
+    }
+
+    /// The eraser's sizes in the row must not touch the widths of pen and marker in the other layouts.
+    #[test]
+    fn an_eraser_size_from_the_row_keeps_the_pen_widths() {
+        let mut ed = editor_with(serde_json::json!([]), Tool::Eraser);
+        ed.one_note_layout = true;
+        ed.pen_w = 1.25;
+        ed.hl_w = 9.5;
+        ed.tool_bar.eraser_slot = 2;
+        ed.apply_eraser_size();
+        assert_eq!(ed.eraser_radius, ed.tool_bar.eraser());
+        assert_eq!((ed.pen_w, ed.hl_w), (1.25, 9.5));
+    }
+
+    /// Shapes and eraser in every layout, as a row and as a window (user wish 2026-12-30):
+    /// `cargo test -p kritzl-desktop --lib tool_options_snapshot -- --ignored`, images `target/onenote-qa/optionen-*.png`.
+    #[test]
+    #[ignore]
+    fn tool_options_snapshot() {
+        use crate::qa_render;
+        #[derive(Clone, Copy, PartialEq)]
+        enum Open {
+            Nothing,
+            Row(RowMenu),
+            Shapes,
+            Eraser,
+        }
+        let style = Open::Row(RowMenu::ShapeStyle);
+        let more = Open::Row(RowMenu::EraserAdvanced);
+        for (name, layout, row, tool, open, w, dark) in [
+            (
+                "ribbon-formen",
+                0,
+                true,
+                Tool::Shape,
+                Open::Nothing,
+                1280.0,
+                false,
+            ),
+            (
+                "ribbon-formen-aussehen",
+                0,
+                true,
+                Tool::Shape,
+                style,
+                1280.0,
+                false,
+            ),
+            (
+                "ribbon-formen-mathe",
+                0,
+                true,
+                Tool::Shape,
+                Open::Shapes,
+                1280.0,
+                false,
+            ),
+            (
+                "ribbon-formen-dunkel",
+                0,
+                true,
+                Tool::Shape,
+                style,
+                1280.0,
+                true,
+            ),
+            (
+                "ribbon-formen-schmal",
+                0,
+                true,
+                Tool::Shape,
+                Open::Nothing,
+                640.0,
+                false,
+            ),
+            (
+                "ribbon-formen-telefon",
+                0,
+                true,
+                Tool::Shape,
+                Open::Nothing,
+                384.0,
+                false,
+            ),
+            (
+                "ribbon-radierer",
+                0,
+                true,
+                Tool::Eraser,
+                more,
+                1280.0,
+                false,
+            ),
+            (
+                "ribbon-radierer-telefon",
+                0,
+                true,
+                Tool::Eraser,
+                Open::Nothing,
+                384.0,
+                false,
+            ),
+            (
+                "ribbon-fenster-formen",
+                0,
+                false,
+                Tool::Shape,
+                Open::Shapes,
+                1280.0,
+                false,
+            ),
+            (
+                "ribbon-fenster-radierer",
+                0,
+                false,
+                Tool::Eraser,
+                Open::Eraser,
+                1280.0,
+                false,
+            ),
+            (
+                "vereinfacht-formen",
+                1,
+                true,
+                Tool::Shape,
+                Open::Nothing,
+                1280.0,
+                false,
+            ),
+            (
+                "vereinfacht-radierer",
+                1,
+                true,
+                Tool::Eraser,
+                Open::Nothing,
+                1280.0,
+                true,
+            ),
+            (
+                "klassisch-formen",
+                2,
+                true,
+                Tool::Shape,
+                Open::Nothing,
+                1280.0,
+                false,
+            ),
+            (
+                "klassisch-radierer",
+                2,
+                true,
+                Tool::Eraser,
+                more,
+                1280.0,
+                false,
+            ),
+            (
+                "zeile-formen-mathe",
+                3,
+                true,
+                Tool::Shape,
+                Open::Shapes,
+                1280.0,
+                false,
+            ),
+        ] {
+            let mut ed = editor_with(serde_json::json!([]), tool);
+            ed.sync_favorites(&kritzl_core::settings::Settings::default());
+            ed.one_note_layout = layout < 2;
+            ed.simplified_ui = layout == 1;
+            ed.goodnotes = layout == 3;
+            ed.show_pages = false;
+            ed.tools_open = true;
+            ed.tool_options_row = row;
+            let th = if dark { Theme::DARK } else { Theme::LIGHT };
+            let ctx = egui::Context::default();
+            crate::theme::install_fonts(&ctx);
+            th.apply(&ctx);
+            let mut icons = Icons::default();
+            let mut output: Option<egui::FullOutput> = None;
+            for i in 0..6 {
+                if let Some(out) = output.as_mut() {
+                    qa_render::upload(out);
+                }
+                if i == 2 {
+                    match open {
+                        Open::Nothing => {}
+                        Open::Row(menu) => {
+                            let row = ed.tool_row_rect.expect("the row is shown");
+                            ed.row_menu = Some(menu);
+                            ed.row_menu_anchor = row.center_bottom();
+                        }
+                        Open::Shapes => ed.shape_menu = true,
+                        Open::Eraser => {
+                            ed.width_menu = true;
+                            ed.width_anchor = pos2(210.0, 50.0);
+                        }
+                    }
+                }
+                output = Some(ctx.run_ui(qa_render::input(w, 640.0, i), |ui| {
+                    ed.editor_ui(
+                        ui,
+                        &th,
+                        &mut icons,
+                        &PenFrame {
+                            samples: vec![],
+                            near: false,
+                        },
+                        false,
+                    );
+                }));
+            }
+            qa_render::save(&ctx, output.unwrap(), w, 640.0, &format!("optionen-{name}"));
+        }
     }
 
     /// Visual check of the Goodnotes-style row: `cargo test -p kritzl-desktop --lib tool_row_snapshot -- --ignored`,

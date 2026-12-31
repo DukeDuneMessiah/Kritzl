@@ -47,7 +47,7 @@ impl Editor {
         };
         self.tool_bar = s.tool_bar.clone();
         self.tool_bar.sanitize();
-        self.goodnotes = s.goodnotes_style && !s.one_note_layout;
+        self.goodnotes = s.classic_tool_row();
         if self.goodnotes {
             self.apply_tool_bar();
             self.sync_eraser_from_bar();
@@ -362,9 +362,11 @@ impl Editor {
             changed = true;
         }
         s.fav_hint_seen = self.fav_hint_seen;
-        changed |= s.last_color != self.pen_color as i32
-            || s.last_width != self.pen_w
-            || s.last_dash != self.pen_dash
+        // Not a look chosen for shapes only.
+        let look = self.own_pen_look();
+        changed |= s.last_color != look.color as i32
+            || s.last_width != look.width
+            || s.last_dash != look.dash
             || s.eraser_radius != self.eraser_radius
             || s.preset_set != self.preset_set as i32;
         if s.eraser_mode() != self.eraser_mode {
@@ -393,9 +395,9 @@ impl Editor {
             s.last_pen.push_str(pen);
             changed = true;
         }
-        s.last_color = self.pen_color as i32;
-        s.last_width = self.pen_w;
-        s.last_dash = self.pen_dash;
+        s.last_color = look.color as i32;
+        s.last_width = look.width;
+        s.last_dash = look.dash;
         s.eraser_radius = self.eraser_radius;
         s.preset_set = self.preset_set as i32;
         if self.presets_changed {

@@ -2,7 +2,7 @@
 use super::{EdAction, Editor, Tool};
 use crate::{host, render, theme::Theme};
 use eframe::egui::{self, Color32, Rect, Ui, vec2};
-use kritzl_core::{assets, geom::Bounds, model::PageRef, pdf};
+use kritzl_core::{assets, geom::Bounds, model::PageRef, paper_look::PaperLook, pdf};
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, mpsc},
@@ -24,10 +24,10 @@ pub(super) struct Media {
     pub overview: bool,
     /// Open "Seitenhintergrund" (page background) dialog: choice (template, spacing, paper color) and scope
     /// (0 this page, 1 from this one on, 2 all).
-    pub bg_dialog: Option<(crate::paper_picker::Choice, u8)>,
+    pub bg_dialog: Option<(PaperLook, u8)>,
     /// Open "Seite einfügen" (insert page) dialog: choice and format (0 = like the current page, otherwise
     /// `paper_picker::FORMATS[i - 1]`).
-    pub insert_dialog: Option<(crate::paper_picker::Choice, usize)>,
+    pub insert_dialog: Option<(PaperLook, usize)>,
     /// Slot (page index, navigation depth) chosen in a page menu for the insert dialog or a saved template
     /// (`editor_page_list`); `None`: right after the current page.
     pub insert_place: Option<(usize, usize)>,
@@ -1804,19 +1804,15 @@ impl Editor {
                 Some("In diesem Heft können keine Papierseiten eingefügt werden.".into());
             return;
         }
-        let mut choice = crate::paper_picker::Choice::of(self.page_ref());
+        let mut choice = crate::paper_picker::look_of(self.page_ref());
         let default_format = if self.page_ref().endless == Some(true) {
-            if let Some(cfg) = &self.endless_config {
-                choice.tpl = cfg.bg.clone();
-                choice.paper = cfg.paper;
-            }
+            choice = self.endless_look();
             1
         } else {
             if self.page_ref().extra.contains_key("src") {
-                choice = crate::paper_picker::Choice {
+                choice = PaperLook {
                     tpl: "BLANK".into(),
-                    mm: 0.0,
-                    paper: None,
+                    ..Default::default()
                 };
             }
             0
@@ -1828,18 +1824,14 @@ impl Editor {
     /// points.
     pub(super) fn insert_page_from(
         &mut self,
-        choice: &crate::paper_picker::Choice,
+        choice: &PaperLook,
         w: f64,
         h: f64,
     ) -> Result<usize, String> {
-        let like = kritzl_core::page_template::paper_page(
-            "vorbild",
-            w,
-            h,
-            &choice.tpl,
-            choice.spacing_pt(),
-            choice.paper,
-        )?;
+        choice.check()?;
+        let mut like =
+            kritzl_core::page_template::paper_page("vorbild", w, h, &choice.tpl, 0.0, None)?;
+        choice.write(&mut like);
         let (index, depth) = self.take_insert_place();
         let at = self
             .insert_page_like(index, &like)
@@ -1882,7 +1874,8 @@ impl Editor {
                     th,
                     &mut choice,
                     [w as f32, h as f32],
-                    (screen - 440.0).clamp(180.0, 440.0),
+                    false,
+                    (screen - 510.0).clamp(150.0, 440.0),
                 );
                 ui.add_space(10.0);
                 ui.label(
@@ -1927,9 +1920,13 @@ impl Editor {
         None
     }
 
-    /// Opens "Seitenhintergrund" (page background) with the template, spacing and paper color of the current page.
+    /// Opens "Seitenhintergrund" (page background) with the look of the current page or endless canvas.
     pub(super) fn open_background_dialog(&mut self) {
-        let choice = crate::paper_picker::Choice::of(self.page_ref());
+        let choice = if self.is_endless_page() {
+            self.endless_look()
+        } else {
+            crate::paper_picker::look_of(self.page_ref())
+        };
         self.media.bg_dialog = Some((choice, 0));
     }
 
@@ -1981,6 +1978,8 @@ impl Editor {
             let selected = self.media.bg_pages.len();
             // A comment's writing sheet (user wish 2026-12-12): one page, so no "Anwenden auf".
             let sheet = self.view_locked;
+            // An endless canvas is changed on its own; paper pages of a mixed notebook keep theirs.
+            let canvas = self.is_endless_page();
             let mut pressed = None;
             let modal = crate::material::dialog(
                 ui.ctx(),
@@ -1997,6 +1996,8 @@ impl Editor {
                         th,
                         if sheet {
                             "Hintergrund des Kommentars"
+                        } else if canvas {
+                            "Hintergrund des Endlosblatts"
                         } else {
                             "Seitenhintergrund"
                         },
@@ -2006,11 +2007,12 @@ impl Editor {
                         ui,
                         th,
                         &mut choice,
-                        size,
-                        (screen - 420.0).clamp(200.0, 460.0),
+                        if canvas { [595.0, 842.0] } else { size },
+                        canvas,
+                        (screen - 490.0).clamp(150.0, 460.0),
                     );
                     ui.add_space(10.0);
-                    if !sheet {
+                    if !sheet && !canvas {
                         ui.label(
                             egui::RichText::new(crate::i18n::t("Anwenden auf"))
                                 .font(crate::theme::font(13.0, crate::theme::W::Semi))
@@ -2049,7 +2051,12 @@ impl Editor {
                     pressed = crate::material::buttons(ui, th, &["Abbrechen", "Übernehmen"]);
                 },
             );
-            if pressed == Some(1) {
+            if pressed == Some(1) && canvas {
+                self.media.bg_dialog = None;
+                if let Err(error) = self.set_endless_look(&choice) {
+                    return Some(EdAction::Toast(error));
+                }
+            } else if pressed == Some(1) {
                 let ranges: Vec<(usize, usize)> = match scope {
                     0 => vec![(self.page, self.page)],
                     1 => vec![(self.page, usize::MAX)],
@@ -2061,22 +2068,13 @@ impl Editor {
                 let mut result = Ok(0);
                 for (first, last) in ranges {
                     result = result.and_then(|before| {
-                        kritzl_core::page_template::set_range_spaced(
+                        kritzl_core::paper_look::set_range(
                             &mut self.file.meta,
                             first,
                             last,
-                            &choice.tpl,
-                            Some(choice.spacing_pt()),
+                            &choice,
                         )
-                        .and_then(|n| {
-                            kritzl_core::page_template::set_range_paper(
-                                &mut self.file.meta,
-                                first,
-                                last,
-                                choice.paper,
-                            )
-                            .map(|m| before + n + m)
-                        })
+                        .map(|n| before + n)
                     });
                 }
                 match result {
@@ -2658,7 +2656,8 @@ mod menu_number_tests {
 #[cfg(test)]
 mod insert_page_tests {
     use super::super::Tool;
-    use crate::paper_picker::{Choice, FORMATS};
+    use crate::paper_picker::FORMATS;
+    use kritzl_core::paper_look::PaperLook;
 
     #[test]
     fn a_page_from_a_template_lands_after_the_current_one_and_undo_removes_it() {
@@ -2671,18 +2670,24 @@ mod insert_page_tests {
         assert_eq!(choice.tpl, ed.page_ref().tpl);
         // Music staff lines in landscape on cream, custom spacing.
         let (_, w, h) = FORMATS[1];
-        let music = Choice {
+        let music = PaperLook {
             tpl: "MUSIC".into(),
-            mm: 2.5,
             paper: Some(0xFBF6E9),
-        };
+            line: Some(0x7FA8E0),
+            ..Default::default()
+        }
+        .with_mm(2.5);
         let at = ed.insert_page_from(&music, w, h).unwrap();
         assert_eq!(at, 1);
         assert_eq!(ed.page, 1, "springt zur neuen Seite");
         let page = &ed.file.meta.pages[1];
         assert_eq!((page.tpl.as_str(), page.w, page.h), ("MUSIC", 842.0, 595.0));
         assert_eq!(kritzl_core::page_template::paper(page), Some(0xFBF6E9));
-        assert!((kritzl_core::page_template::spacing(page) - music.spacing_pt()).abs() < 1e-9);
+        assert_eq!(
+            PaperLook::of(page),
+            music,
+            "spacing and line color come along"
+        );
         assert_eq!(ed.file.meta.pages.len(), pages + 1);
         assert!(ed.dirty);
         // The remaining pages keep their format.
@@ -2693,10 +2698,9 @@ mod insert_page_tests {
         assert!(ed.undo_pages());
         assert_eq!(ed.file.meta.pages.len(), pages);
         // An invalid choice changes nothing.
-        let bad = Choice {
+        let bad = PaperLook {
             tpl: "UNBEKANNT".into(),
-            mm: 0.0,
-            paper: None,
+            ..Default::default()
         };
         assert!(ed.insert_page_from(&bad, w, h).is_err());
         assert_eq!(ed.file.meta.pages.len(), pages);

@@ -2,6 +2,7 @@
 //! The continuous view (scroll mode) also belongs here in the future.
 use super::*;
 use kritzl_core::endless::{self, CanvasEdge, CanvasMode};
+use kritzl_core::paper_look::PaperLook;
 
 /// Camera of a frame: page origin on screen and zoom. Copyable, so that input and drawing
 /// use the same transform without borrowing `self`.
@@ -74,7 +75,7 @@ impl Editor {
             .is_some_and(|page| page.endless == Some(true))
     }
 
-    pub(super) fn is_endless_page(&self) -> bool {
+    pub(crate) fn is_endless_page(&self) -> bool {
         self.page_ref().endless == Some(true)
     }
 
@@ -135,11 +136,8 @@ impl Editor {
         let mut mode = None;
         let mut fit = false;
         let mut frames = false;
-        let (bg, paper) = {
-            let config = self.active_mut().endless_config();
-            (config.bg.clone(), config.paper)
-        };
-        let mut paper_change: Option<(Option<&str>, Option<Option<u32>>)> = None;
+        let mut look = self.active_mut().endless_look();
+        let mut look_changed = false;
         let frame = egui::Frame::popup(&response.ctx.global_style())
             .fill(th.surface)
             .stroke(egui::Stroke::new(1.0, th.line2))
@@ -184,7 +182,7 @@ impl Editor {
                     ui.close();
                 }
                 menu_separator(ui, th);
-                paper_change = endless_paper_picker(ui, th, &bg, paper);
+                look_changed = endless_paper_picker(ui, th, &mut look);
             });
         if let Some(mode) = mode {
             self.active_mut().set_canvas_override(mode);
@@ -195,9 +193,7 @@ impl Editor {
         if frames {
             self.active_mut().toggle_frame_edit();
         }
-        if let Some((bg, paper)) = paper_change
-            && let Err(error) = self.active_mut().set_endless_paper(bg, paper)
-        {
+        if look_changed && let Err(error) = self.active_mut().set_endless_look(&look) {
             self.pending_toast = Some(error);
         }
     }
@@ -263,19 +259,24 @@ impl Editor {
             .expect("Endlosblatt-Konfiguration wurde geladen")
     }
 
-    /// Change the template (`bg`) and paper color of the endless canvas; `None` leaves the value as is.
-    pub(super) fn set_endless_paper(
-        &mut self,
-        bg: Option<&str>,
-        paper: Option<Option<u32>>,
-    ) -> Result<(), String> {
+    /// Template, spacing, paper and line color of the current sheet, page or endless canvas.
+    pub(crate) fn paper_look(&mut self) -> PaperLook {
+        if self.is_endless_page() {
+            self.endless_look()
+        } else {
+            PaperLook::of(self.page_ref())
+        }
+    }
+
+    pub(super) fn endless_look(&mut self) -> PaperLook {
+        PaperLook::of_canvas(self.endless_config())
+    }
+
+    /// Change template, spacing, paper and line color of the endless canvas.
+    pub(super) fn set_endless_look(&mut self, look: &PaperLook) -> Result<(), String> {
         let id = self.page_ref().id.clone();
         let current = self.endless_config().clone();
-        let next = kritzl_core::endless::with_paper(
-            current.clone(),
-            bg.unwrap_or(&current.bg),
-            paper.unwrap_or(current.paper),
-        )?;
+        let next = look.on_canvas(current.clone())?;
         if next == current {
             return Ok(());
         }
@@ -928,42 +929,48 @@ fn chip_width(ui: &Ui, label: &str) -> f32 {
 }
 
 /// Template chips and paper color swatches of an endless canvas, shared by the "Endlosblatt" menu of the classic
-/// header bar and the canvas menu. Returns the chosen change for [`Editor::set_endless_paper`].
-pub(super) fn endless_paper_picker(
-    ui: &mut Ui,
-    th: &Theme,
-    bg: &str,
-    paper: Option<u32>,
-) -> Option<(Option<&'static str>, Option<Option<u32>>)> {
+/// header bar and the canvas menu: templates, spacing, line and paper color. Returns whether `look` changed
+/// (for [`Editor::set_endless_look`]).
+pub(super) fn endless_paper_picker(ui: &mut Ui, th: &Theme, look: &mut PaperLook) -> bool {
     use super::pointer::menu_caption;
-    let mut change = None;
+    let before = look.clone();
     menu_caption(ui, th, "Hintergrund");
     ui.add_space(2.0);
     ui.horizontal(|ui| {
         ui.add_space(8.0);
         ui.spacing_mut().item_spacing.x = 4.0;
         for tpl in kritzl_core::page_template::TEMPLATES {
-            if menu_chip(ui, th, kritzl_core::page_template::label(tpl), bg == tpl).clicked() {
-                change = Some((Some(tpl), None));
+            let on = look.tpl == tpl;
+            if menu_chip(ui, th, kritzl_core::page_template::label(tpl), on).clicked() && !on {
+                look.tpl = tpl.into();
+                look.spacing = 0.0;
             }
         }
     });
+    if look.tpl != "BLANK" {
+        ui.add_space(6.0);
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(8, 0))
+            .show(ui, |ui| {
+                crate::paper_picker::lines(ui, th, look, [595.0, 842.0]);
+            });
+    }
     ui.add_space(6.0);
     menu_caption(ui, th, "Papierfarbe");
     ui.horizontal_wrapped(|ui| {
         ui.add_space(6.0);
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         for (color, name) in kritzl_core::endless::PAPER_COLORS {
-            if paper_swatch(ui, color, paper.unwrap_or(0xFFFFFF) == color)
+            if paper_swatch(ui, color, look.paper.unwrap_or(0xFFFFFF) == color)
                 .on_hover_text(crate::i18n::tx(name))
                 .clicked()
             {
-                change = Some((None, Some(Some(color))));
+                look.paper = (color != 0xFFFFFF).then_some(color);
             }
         }
     });
     ui.add_space(4.0);
-    change
+    *look != before
 }
 
 /// Small chip of a choice in a menu row (background template): filled in the accent color when chosen.

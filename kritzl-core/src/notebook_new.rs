@@ -106,11 +106,7 @@ pub fn last_paper<'a>(
         })
         .max_by_key(|(rank, _)| *rank)?;
     let mut extra = Extra::default();
-    for key in ["sp", "paper"] {
-        if let Some(value) = page.extra.get(key) {
-            extra.insert(key.into(), value.clone());
-        }
-    }
+    crate::paper_look::copy_keys(&page.extra, &mut extra);
     Some(PageRef {
         id,
         w: page.w,

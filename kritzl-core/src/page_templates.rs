@@ -4,20 +4,19 @@
 
 use crate::archive::KritzlFile;
 use crate::model::{Extra, Page, PageRef};
+use crate::paper_look::{color_value, parse_color, PaperLook};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
-const HEAD: [&str; 5] = ["name", "w", "h", "tpl", "sp"];
+const HEAD: [&str; 7] = ["name", "w", "h", "tpl", "sp", "paper", "line"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageTemplate {
     pub name: String,
     pub width: f64,
     pub height: f64,
-    /// BLANK, LINED, GRID or DOTS.
-    pub tpl: String,
-    /// Line spacing in points (0 = blank).
-    pub spacing: f64,
+    /// Template, spacing, paper and line color.
+    pub look: PaperLook,
     pub page: Page,
     /// Image files of the elements: name → bytes (`images/<name>` in the template folder).
     pub images: BTreeMap<String, Vec<u8>>,
@@ -73,12 +72,7 @@ impl PageTemplate {
             name: name.to_string(),
             width: page_ref.w,
             height: page_ref.h,
-            tpl: page_ref.tpl.clone(),
-            spacing: page_ref
-                .extra
-                .get("sp")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0),
+            look: PaperLook::of(page_ref),
             page,
             images,
         })
@@ -93,8 +87,13 @@ impl PageTemplate {
         map.insert("name".into(), self.name.clone().into());
         map.insert("w".into(), self.width.into());
         map.insert("h".into(), self.height.into());
-        map.insert("tpl".into(), self.tpl.clone().into());
-        map.insert("sp".into(), self.spacing.into());
+        map.insert("tpl".into(), self.look.tpl.clone().into());
+        map.insert("sp".into(), self.look.spacing.into());
+        for (key, color) in [("paper", self.look.paper), ("line", self.look.line)] {
+            if let Some(color) = color {
+                map.insert(key.into(), color_value(color));
+            }
+        }
         serde_json::to_string(&Value::Object(map)).map_err(|e| e.to_string())
     }
 
@@ -124,14 +123,20 @@ impl PageTemplate {
             .and_then(|v| v.as_f64())
             .filter(|s| s.is_finite() && *s >= 0.0)
             .unwrap_or(0.0);
+        let mut color = |key: &str| take(&mut map, key).as_ref().and_then(parse_color);
+        let (paper, line) = (color("paper"), color("line"));
         debug_assert!(HEAD.iter().all(|k| !map.contains_key(*k)));
         let page: Page = serde_json::from_value(Value::Object(map)).map_err(|e| e.to_string())?;
         Ok(PageTemplate {
             name,
             width,
             height,
-            tpl,
-            spacing,
+            look: PaperLook {
+                tpl,
+                spacing,
+                paper,
+                line,
+            },
             page,
             images,
         })
@@ -152,18 +157,15 @@ impl PageTemplate {
         {
             return Err("Ungültige oder bereits verwendete Seitenkennung.".into());
         }
-        let mut extra = Extra::default();
-        if self.spacing > 0.0 {
-            extra.insert("sp".into(), self.spacing.into());
-        }
-        let page_ref = PageRef {
+        let mut page_ref = PageRef {
             id: new_id.into(),
             w: self.width,
             h: self.height,
-            tpl: self.tpl.clone(),
+            tpl: self.look.tpl.clone(),
             endless: None,
-            extra,
+            extra: Extra::default(),
         };
+        self.look.write(&mut page_ref);
         for (name, bytes) in &self.images {
             if !name.is_empty() && !name.contains(['/', '\\']) && name != ".." {
                 let entry = format!("images/{name}");
@@ -216,7 +218,7 @@ mod tests {
         let f = book();
         let t = PageTemplate::capture(&f, "p1", "  Kopf  ").unwrap();
         assert_eq!(
-            (t.name.as_str(), t.tpl.as_str(), t.spacing),
+            (t.name.as_str(), t.look.tpl.as_str(), t.look.spacing),
             ("Kopf", "GRID", 14.2)
         );
         assert_eq!(t.images["a.png"], vec![1, 2, 3]);
@@ -267,7 +269,7 @@ mod tests {
             Default::default(),
         )
         .unwrap();
-        assert_eq!((odd.tpl.as_str(), odd.spacing), ("BLANK", 0.0));
+        assert_eq!((odd.look.tpl.as_str(), odd.look.spacing), ("BLANK", 0.0));
         let mut canvas = KritzlFile::new(
             serde_json::from_value(serde_json::json!({"id": "c", "pages": [
                 {"id": "e", "w": 1, "h": 1, "tpl": "BLANK", "endless": true}]}))

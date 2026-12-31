@@ -217,6 +217,7 @@ impl Reader<'_, '_> {
                         template: template.into(),
                         spacing,
                         color: (paper != 0xFF_FFFF).then_some(paper),
+                        line: None,
                     },
                 );
             }

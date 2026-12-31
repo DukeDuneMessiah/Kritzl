@@ -1134,14 +1134,9 @@ impl Editor {
         }
         let (screen, x, y, background) = (menu.screen, menu.x, menu.y, menu.background);
         let endless = self.is_endless_page();
-        let paper = if background && endless {
-            let config = self.endless_config();
-            Some((config.bg.clone(), config.paper))
-        } else {
-            None
-        };
+        let mut look = (background && endless).then(|| self.endless_look());
         let mut open = true;
-        let mut paper_change = None;
+        let mut look_changed = false;
         let mut back = false;
         let choice = egui::Popup::new(
             ui.scope_id().with("canvas_menu"),
@@ -1155,7 +1150,7 @@ impl Editor {
         .app_menu()
         .frame(menu_frame(ui, th))
         .show(|ui| {
-            if let Some((bg, paper)) = &paper {
+            if let Some(look) = &mut look {
                 // "Hintergrund …" on an endless canvas: its templates and paper colors right here (as in the
                 // header bar's "Endlosblatt" menu), with a row back to the entries.
                 ui.set_width(super::view::paper_picker_width(ui));
@@ -1169,15 +1164,16 @@ impl Editor {
                 )
                 .clicked();
                 menu_separator(ui, th);
-                paper_change = super::view::endless_paper_picker(ui, th, bg, *paper);
+                look_changed = super::view::endless_paper_picker(ui, th, look);
                 return None;
             }
             new_menu::scrolling(ui, 256.0, |ui| self.canvas_menu_items(ui, th))
         })
         .and_then(|response| response.inner);
         let mut act = None;
-        if let Some((bg, paper)) = paper_change
-            && let Err(error) = self.set_endless_paper(bg, paper)
+        if look_changed
+            && let Some(look) = &look
+            && let Err(error) = self.set_endless_look(look)
         {
             act = Some(EdAction::Toast(error));
         }

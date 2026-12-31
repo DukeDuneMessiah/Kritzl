@@ -107,6 +107,7 @@ mod screen_clip;
 mod settings_preview;
 mod settings_ui;
 mod setup;
+mod setup_pictures;
 mod tasks_host;
 mod text_render;
 mod theme;
@@ -121,6 +122,7 @@ use editor::{EdAction, Editor};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Rect, Stroke, StrokeKind, pos2, vec2};
 use kritzl_core::KritzlFile;
 use kritzl_core::model::{DocMeta, PageRef};
+use kritzl_core::settings::Layout;
 use library::{Action, Library, now_ms};
 use markdown_app::Opened;
 use pen::PenInput;
@@ -712,8 +714,19 @@ impl App {
         }
     }
 
+    /// The tabs show the notebooks opened (setting `notebookSwitching`), in whatever layout.
+    fn open_tabs(&self) -> bool {
+        self.cfg.settings.switching() == kritzl_core::settings::Switching::Open
+    }
+
+    /// The header above a document is the one with subject and notebooks (`notebook_tabs`): always in the Ribbon and
+    /// simplified layout, in the classic one unless its tabs are the opened notebooks (`classic_tabs`).
+    fn uses_notebook_head(&self) -> bool {
+        self.cfg.settings.one_note_layout || !self.open_tabs()
+    }
+
     fn ribbon_transitioning(&self) -> bool {
-        self.cfg.settings.one_note_layout
+        self.uses_notebook_head()
             && (self.pending_subject_open || (self.opening_in_ribbon && self.opening.is_some()))
     }
 
@@ -1219,7 +1232,7 @@ impl App {
             && !self.document_open()
             && !self.ribbon_transitioning()
             && title_bar::shown(ctx, &self.cfg.settings)
-            && (self.cfg.settings.one_note_layout || self.classic_tab_paths().is_empty())
+            && (!self.open_tabs() || self.classic_tab_paths().is_empty())
     }
 
     fn location_dialog_open(&self) -> bool {
@@ -1234,6 +1247,25 @@ impl App {
     }
 
     /// Writes the open notebook and all notes and waits for it.
+    /// "Systemrahmen verwenden" (use system frame) applies immediately.
+    fn sync_window_frame(&mut self, ctx: &egui::Context) {
+        let decorated = !title_bar::custom_frame(&self.cfg.settings);
+        if cfg!(any(windows, target_os = "linux")) && self.frame_decorated != decorated {
+            self.frame_decorated = decorated;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(decorated));
+        }
+    }
+
+    /// Saves everything when the window is about to close; if that fails, the window stays open.
+    fn save_before_close(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return Ok(());
+        }
+        self.save_documents().inspect_err(|_| {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        })
+    }
+
     fn save_documents(&mut self) -> Result<(), String> {
         if let Some(ed) = &mut self.editor {
             ed.save()?;
@@ -1275,7 +1307,7 @@ impl App {
             self.subject_switch_since = None;
             self.editor = Some(ed);
             // Its tab may have been closed meanwhile (closed with ×, or left unused): it gets one again.
-            if !self.cfg.settings.one_note_layout {
+            if self.open_tabs() {
                 self.classic_tab_opened(path);
             }
             return;
@@ -1288,7 +1320,7 @@ impl App {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 self.lib.mark_opened(name);
             }
-            if !self.cfg.settings.one_note_layout && path.parent() == self.lib.data_dir() {
+            if self.open_tabs() && path.parent() == self.lib.data_dir() {
                 self.classic_tab_opened(path);
             }
             return;
@@ -1448,7 +1480,7 @@ impl App {
                     self.reading_views.restore(&mut ed);
                 }
                 self.notebook_tabs.remember(self.lib.data_dir(), &ed);
-                if !self.cfg.settings.one_note_layout {
+                if self.open_tabs() {
                     self.classic_tab_opened(path);
                 }
                 // "Zuletzt geöffnet" (recently opened) on this device (the new app does not write `opened` into the
@@ -1611,7 +1643,7 @@ impl App {
         }
         self.pen_router.cancel();
         if let Some(folder) = self.note_folder() {
-            if self.cfg.settings.one_note_layout {
+            if self.uses_notebook_head() {
                 self.lib.browse_folder(&folder);
             }
             self.retire_note();
@@ -1627,7 +1659,7 @@ impl App {
             }
             self.park_alongside_pdf(&mut ed);
             self.reading_views.remember(&ed, false);
-            if self.cfg.settings.one_note_layout {
+            if self.uses_notebook_head() {
                 self.notebook_tabs.remember(self.lib.data_dir(), &ed);
                 self.lib.browse_folder(&ed.file.meta.folder);
             }
@@ -1653,7 +1685,7 @@ impl App {
             self.pen_router.cancel();
             editor.release_pen_hold();
             self.reading_views.remember(&editor, false);
-            if self.cfg.settings.one_note_layout {
+            if self.uses_notebook_head() {
                 self.notebook_tabs.remember(self.lib.data_dir(), &editor);
             }
             self.park_alongside_pdf(&mut editor);
@@ -1733,6 +1765,8 @@ impl App {
             extra.insert("quick".into(), now_ms().into());
         }
         let endless = !quick && endless.unwrap_or(self.cfg.settings.new_notes_endless);
+        let look = self.cfg.settings.paper_of_new(endless);
+        let page_id = format!("{id}p1");
         let meta = DocMeta {
             id: id.clone(),
             title: if quick {
@@ -1751,25 +1785,35 @@ impl App {
             modified: now_ms(),
             sources: vec![],
             pages: vec![if quick {
-                self.cfg.settings.quick_page(format!("{id}p1"))
+                self.cfg.settings.quick_page(page_id.clone())
             } else if endless {
-                kritzl_core::endless::new_page(format!("{id}p1"))
-            } else if let Some(page) = self.last_paper(folder, format!("{id}p1")) {
+                kritzl_core::endless::new_page(page_id.clone())
+            } else if let Some(page) = self.last_paper(folder, page_id.clone()) {
                 page
             } else {
-                PageRef {
-                    id: format!("{id}p1"),
+                let mut page = PageRef {
+                    id: page_id.clone(),
                     w: 595.0,
                     h: 842.0,
-                    tpl: "LINED".into(),
+                    tpl: look.tpl.clone(),
                     endless: None,
                     extra: Default::default(),
-                }
+                };
+                look.write(&mut page);
+                page
             }],
             extra,
         };
         let path = self.new_notebook_path(&data, &meta);
-        let f = KritzlFile::new(meta);
+        let mut f = KritzlFile::new(meta);
+        if endless
+            && self.cfg.settings.new_paper.is_some()
+            && let Err(error) = look
+                .on_canvas(Default::default())
+                .and_then(|config| f.set_endless(&page_id, config))
+        {
+            self.toast(error);
+        }
         match host::save_notebook(&f, &path) {
             Ok(()) => {
                 if quick {
@@ -2125,7 +2169,30 @@ impl eframe::App for App {
             }
             #[cfg(not(target_arch = "wasm32"))]
             self.autosave(&ctx, false);
+            // The window keeps its frame: move, resize, minimize and close work while the guide asks.
+            let framed = title_bar::shown(&ctx, &self.cfg.settings);
+            if framed {
+                title_bar::begin_resize_edges(&ctx, false);
+            } else {
+                title_bar::clear_resize_edges();
+            }
+            title_bar::begin_frame();
             self.setup_ui(&ctx, &th);
+            if framed {
+                title_bar::bar_over_dialog(&ctx, &th);
+            }
+            title_bar::commit_caption_rects(framed);
+            self.sync_window_frame(&ctx);
+            if let Err(error) = self.save_before_close(&ctx)
+                && let Some(setup) = &mut self.setup
+            {
+                setup.error = Some(error);
+            }
+            let hover_dot = self.cfg.settings.hover_dot;
+            self.pen.paint_cursor(&ctx, |_| hover_dot.then_some(th.ink));
+            if framed {
+                title_bar::paint_resize_cursor(&ctx, false);
+            }
             #[cfg(target_arch = "wasm32")]
             crate::web::end_frame(self);
             return;
@@ -2432,7 +2499,7 @@ impl eframe::App for App {
             self.set_full_view(&ctx, false);
         }
         let mut tabbed_body;
-        let ui = if self.cfg.settings.one_note_layout
+        let ui = if self.uses_notebook_head()
             && (self.document_open() || self.ribbon_transitioning())
             && self.full_view.is_none()
         {
@@ -2445,7 +2512,7 @@ impl eframe::App for App {
             // Own window frame: library and classic view get the title bar with logo and window buttons too; the
             // classic view shows its tabs there. With the system frame the classic tabs get their own row.
             let frame = title_bar::shown(&ctx, &self.cfg.settings);
-            let classic = !self.cfg.settings.one_note_layout;
+            let classic = self.open_tabs();
             let mut tab_action = None;
             let tab_theme = th;
             let (body, action) = title_bar::plain_bar(
@@ -2478,7 +2545,12 @@ impl eframe::App for App {
             ui.disable();
         }
         let navigation_was_modal = self.navigation.modal_open();
-        let history_in_head = self.uses_notebook_navigation();
+        // The classic header has undo and redo itself.
+        let history_in_head = match self.cfg.settings.layout() {
+            Layout::Simplified => self.full_view.is_none(),
+            Layout::Ribbon => self.uses_notebook_navigation(),
+            Layout::Classic => false,
+        };
         if let Some(ed) = &mut self.editor {
             ed.history_in_head = history_in_head;
         }
@@ -2488,10 +2560,10 @@ impl eframe::App for App {
             &mut navigation_body
         } else {
             if let Some(ed) = &mut self.editor {
-                // The simplified layout always uses the sections-and-pages navigation; hiding it leaves the page
-                // full width without falling back to the separate page sidebar.
-                ed.navigation_pages =
-                    self.cfg.settings.one_note_layout && self.cfg.settings.simplified_ui;
+                // With the floating tools a hidden list of sections and pages leaves the page its full width instead
+                // of falling back to the separate page sidebar.
+                ed.navigation_pages = self.cfg.settings.layout() == Layout::Simplified
+                    && self.cfg.settings.notebook_navigation();
             }
             self.navigation.dismiss_modal();
             ui
@@ -2550,10 +2622,15 @@ impl eframe::App for App {
             ed.scribble_erase = self.cfg.settings.scribble_erase;
             ed.scribble_erase_turns = self.cfg.settings.scribble_erase_turns;
             ed.math_mode = self.cfg.settings.math_mode;
+            if let Some(off) = ed.take_math_off() {
+                self.cfg.settings.math_off = off;
+                let _ = self.cfg.save();
+            }
+            ed.sync_math_off(&self.cfg.settings.math_off);
             ed.sync_templates(&self.cfg.settings.math_templates);
             ed.schematic_mode = self.cfg.settings.schematic_mode;
             // Top tool row (classic view): the tool row takes the top, so the selection bar sits at the selection.
-            let goodnotes = self.cfg.settings.goodnotes_style && !self.cfg.settings.one_note_layout;
+            let goodnotes = self.cfg.settings.classic_tool_row();
             if goodnotes && !ed.goodnotes {
                 ed.apply_tool_bar();
                 ed.sync_eraser_from_bar();
@@ -2615,6 +2692,7 @@ impl eframe::App for App {
             ed.pen_wheel_delay = self.cfg.settings.pen_wheel_delay;
             ed.pen_hold_lasso = self.cfg.settings.pen_hold_lasso;
             ed.edge_pen = self.cfg.settings.edge_pen;
+            ed.tool_options_row = self.cfg.settings.tool_row();
             ed.double_tip = self.cfg.settings.double_tip_toggle;
             ed.hover_marker = self.cfg.settings.hover_marker;
             ed.hover_dot = self.cfg.settings.hover_dot;
@@ -3598,12 +3676,7 @@ impl eframe::App for App {
             && !self.location_dialog_open()
             && !egui::Popup::is_any_open(&ctx);
         title_bar::commit_caption_rects(allow_caption);
-        // "Systemrahmen verwenden" (use system frame) applies immediately.
-        let decorated = !title_bar::custom_frame(&self.cfg.settings);
-        if cfg!(any(windows, target_os = "linux")) && self.frame_decorated != decorated {
-            self.frame_decorated = decorated;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(decorated));
-        }
+        self.sync_window_frame(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         {
             let busy = pen.near
@@ -3611,10 +3684,7 @@ impl eframe::App for App {
             self.autosave(&ctx, busy);
             self.pdf_inbox_step(&ctx, busy);
         }
-        if ctx.input(|i| i.viewport().close_requested())
-            && let Err(error) = self.save_documents()
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if let Err(error) = self.save_before_close(&ctx) {
             self.toast(error);
         }
 

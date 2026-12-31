@@ -3,6 +3,38 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## v0.8.4
+
+### New
+
+- **Put the window together yourself:** Settings › Appearance › Layout now asks four questions, and you can combine the answers
+  freely: where the tools are, where the options of a tool appear, how you switch notebooks (tabs of open notebooks, tabs of
+  the whole folder, side list, or only the name) and where Draw, Insert, Page and Learn stand. The floating layout can have
+  tabs now, too.
+- **A guide you can follow:** the first start asks one question at a time, with one large picture that shows each answer.
+- **Paper for new notebooks:** choose ruling, line spacing in millimeters, line color and paper color once, in the guide or under
+  Settings › Pages and notebooks. It applies to pages and to the endless page.
+- **Spacing and line color on the endless page:** lined, squared and dotted endless pages can have any spacing (for example 5 mm)
+  and a line color. Ordinary pages have the line color, too.
+
+### Improved
+
+- **Shapes and eraser the same everywhere:** one row with all options in every layout, or a window at the button.
+- **"Simplified" is now called "Floating".** Your setting stays.
+- **A calmer header:** the name of the folder is shown only when you have several. With a single one the Kritzl logo takes you to
+  the library. Beside the open side list, folder and notebook are no longer named a second time.
+- **The window stays yours during the guide:** move, minimize, enlarge and close it at any time. Closed without an answer, the
+  guide comes back at the next start.
+
+### Fixed
+
+- **Eraser settings closed at once** when they were tapped with the pen and "back to the pen" was on, and the tap erased on the
+  page below.
+- **Look of shapes** (clean, hand-drawn, sketchy) had no effect while drawing circuits was on.
+- **Paper color got lost** on comment pages, in saved page templates and on a page added after an endless page.
+- **Switched-off math functions stay off:** what you deselect under "Math functions …" now applies to every notebook and
+  is still off after a restart.
+
 ## v0.8.3
 
 ### New

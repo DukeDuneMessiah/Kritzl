@@ -90,6 +90,7 @@ pub mod page_template;
 pub mod page_templates;
 pub mod palette;
 pub mod paper;
+pub mod paper_look;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod pdf_export;
@@ -126,7 +127,6 @@ pub mod search;
 pub mod selection;
 pub mod selection_bar;
 pub mod settings;
-pub mod setup;
 pub mod shape_colors;
 pub mod shape_hold;
 pub mod shape_recognition;

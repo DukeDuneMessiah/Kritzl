@@ -79,7 +79,7 @@ impl App {
                     self.toast(error);
                 }
             }
-            if !self.cfg.settings.one_note_layout {
+            if self.open_tabs() {
                 self.classic_tab_opened(&note.path);
             }
             self.lib.mark_opened(&name);

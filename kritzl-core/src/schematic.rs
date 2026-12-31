@@ -980,7 +980,7 @@ pub fn slide_axis(elements: &[Element], moving: &HashSet<String>) -> Option<usiz
 }
 
 /// A wire: a plain line that belongs to no component.
-fn wire_ends(e: &Element) -> Option<[[f64; 2]; 2]> {
+pub fn wire_ends(e: &Element) -> Option<[[f64; 2]; 2]> {
     let Element::Shape(s) = e else {
         return None;
     };

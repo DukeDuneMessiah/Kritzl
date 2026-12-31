@@ -429,17 +429,206 @@ fn new_and_quick_note_work_from_the_tool_row() {
     assert!(b.app.editor.is_some(), "quick note opens");
 }
 
+/// A second subject beside the main folder.
+fn add_subject(b: &mut Bench, name: &str) {
+    let subject = serde_json::from_value(serde_json::json!({
+        "id": name, "name": name, "parent": b.root, "subdirectory": "other"
+    }))
+    .unwrap();
+    b.app.cfg.locations.entries.push(subject);
+}
+
+/// The header says each thing once (user report 2026-12-30): the subject only when there are several, folder and
+/// notebook not beside the side list that shows both, the notebook not beside its tab. The way to the library and
+/// "new notebook" are there in every combination.
+#[test]
+fn the_header_names_folder_and_notebook_only_where_it_helps() {
+    use kritzl_core::settings::{Layout, Switching};
+    const SUBJECT: &str = "Fach wechseln, Bibliothek, neues Heft";
+    const NOTEBOOK: &str = "Notizbuch wechseln";
+    for several in [false, true] {
+        for layout in [Layout::Ribbon, Layout::Classic, Layout::Simplified] {
+            for (switching, list_open) in [
+                (Switching::Open, false),
+                (Switching::Folder, false),
+                (Switching::Sections, true),
+                (Switching::Sections, false),
+                (Switching::Hidden, false),
+            ] {
+                let mut b = first_start("start-kopf");
+                add_notebook(&b, "calc", "Calculus I", "");
+                b.app.lib.scan();
+                if several {
+                    add_subject(&mut b, "Physics");
+                }
+                b.size.x = 1280.0;
+                b.app.cfg.settings.set_layout(layout);
+                b.app.cfg.settings.set_switching(switching);
+                b.app.open_wait(&b.data.join("calc.kritzel"));
+                b.settle();
+                b.rest();
+                if switching == Switching::Sections && !list_open {
+                    b.click("Navigation ausblenden");
+                    b.rest();
+                }
+                let case = format!("{layout:?} {switching:?} list {list_open} several {several}");
+                let has = |label: &str| b.find(label).is_some();
+                // The classic layout with tabs of opened notebooks has a bar of its own with the logo.
+                let own_bar = !b.app.uses_notebook_head();
+                assert_eq!(
+                    has(SUBJECT),
+                    several && !list_open && !own_bar,
+                    "subject: {case}"
+                );
+                let named = !list_open
+                    && matches!(switching, Switching::Sections | Switching::Hidden)
+                    && !own_bar;
+                assert_eq!(has(NOTEBOOK), named, "notebook: {case}");
+                let list = has("Kritzl") || b.painted().iter().any(|(t, _)| t == "Kritzl");
+                assert!(
+                    has("Zurück") || has("Zur Bibliothek") || has(SUBJECT) || list_open,
+                    "way to the library: {case}"
+                );
+                if list_open {
+                    assert_eq!(list, !several, "side list: {case}");
+                }
+                if named && !several {
+                    b.click(NOTEBOOK);
+                    b.rest();
+                    b.text_at("Endlosheft");
+                } else if !several && has("Zur Bibliothek") {
+                    b.click("Zur Bibliothek");
+                    b.rest();
+                    assert!(b.app.editor.is_none(), "logo leads to the library: {case}");
+                }
+            }
+        }
+    }
+}
+
+/// Pictures of the header with one and with several subjects: `cargo test -p kritzl-desktop --lib
+/// header_name_snapshots -- --ignored`, images `kopfname-*.png` in `qa_render::dir()`.
+#[test]
+#[ignore = "explicit GPU snapshot check"]
+fn header_name_snapshots() {
+    use kritzl_core::settings::{Layout, Switching};
+    for (name, layout, switching, several) in [
+        ("ribbon-tabs-1", Layout::Ribbon, Switching::Folder, false),
+        ("ribbon-tabs-2", Layout::Ribbon, Switching::Folder, true),
+        ("ribbon-liste-1", Layout::Ribbon, Switching::Sections, false),
+        (
+            "schwebend-name-1",
+            Layout::Simplified,
+            Switching::Hidden,
+            false,
+        ),
+        (
+            "schwebend-name-2",
+            Layout::Simplified,
+            Switching::Hidden,
+            true,
+        ),
+        (
+            "schwebend-liste-2",
+            Layout::Simplified,
+            Switching::Sections,
+            true,
+        ),
+    ] {
+        let mut b = first_start("start-kopfname");
+        b.capture = true;
+        add_notebook(&b, "calc", "Calculus I", "");
+        add_notebook(&b, "phys", "Mechanics", "");
+        b.app.lib.scan();
+        if several {
+            add_subject(&mut b, "Physics");
+        }
+        b.size = vec2(1280.0, 256.0);
+        b.app.cfg.settings.set_layout(layout);
+        b.app.cfg.settings.set_switching(switching);
+        b.app.open_wait(&b.data.join("calc.kritzel"));
+        b.settle();
+        b.picture(&format!("kopfname-{name}"), None);
+    }
+}
+
+/// While the guide asks, the window can still be moved, minimized, enlarged and closed (user report 2026-12-30).
+#[test]
+fn the_guide_leaves_the_window_buttons_usable() {
+    use egui::ViewportCommand as C;
+    let mut b = first_start("start-einrichtung-fenster");
+    b.size = vec2(1280.0, 800.0);
+    b.app.setup = Some(crate::setup::Setup::new(&b.app.cfg.settings));
+    b.rest();
+    b.text_at("Wo sind die Werkzeuge?");
+    if !cfg!(any(windows, target_os = "linux")) {
+        return;
+    }
+    let mut asked = |label: &str| {
+        let pos = b.at(label);
+        let mut all = Vec::new();
+        for pressed in [true, false] {
+            b.run(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+            all.append(&mut b.commands);
+        }
+        all
+    };
+    assert!(asked("Minimieren").contains(&C::Minimized(true)));
+    assert!(asked("Maximieren").contains(&C::Maximized(true)));
+    assert!(asked("Schliessen").contains(&C::Close));
+    assert!(b.app.setup.is_some(), "closing answers nothing");
+    // Dragging the empty bar moves the window.
+    let mut moved = Vec::new();
+    for (i, x) in [500.0, 500.0, 520.0, 560.0].into_iter().enumerate() {
+        let mut events = vec![egui::Event::PointerMoved(pos2(x, 20.0))];
+        if i == 1 {
+            events.push(egui::Event::PointerButton {
+                pos: pos2(x, 20.0),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        b.run(events);
+        moved.append(&mut b.commands);
+    }
+    assert!(moved.contains(&C::StartDrag), "{moved:?}");
+    // The dialog keeps clear of the bar in every window size.
+    for size in [
+        vec2(1280.0, 800.0),
+        vec2(1920.0, 1080.0),
+        vec2(800.0, 560.0),
+    ] {
+        b.size = size;
+        b.rest();
+        let title = b.text_at("Wo sind die Werkzeuge?");
+        assert!(title.top() > 48.0, "{size:?}: {title:?}");
+    }
+}
+
 /// The simplified layout is chosen in the layout settings; its reduced header (back, familiar folder button,
 /// notebook button, section tabs, actions) shows the notebook, and the subject menu keeps its usual entries instead
 /// of another layout switch.
 #[test]
 fn simplified_interface_keeps_the_familiar_subject_menu() {
     let mut b = first_start("start-vereinfacht");
+    add_subject(&mut b, "Physics");
     add_notebook(&b, "simp", "Calculus I", "Studies");
     b.app.lib.scan();
     b.app.cfg.settings.simplified_ui = true;
     b.app.open_wait(&b.data.join("simp.kritzel"));
     b.settle();
+    b.rest();
+    // The open side list names both; hidden, the header does.
+    b.click("Navigation ausblenden");
     b.rest();
     // Simplified header: back, the familiar subject button, the notebook button and the centered section tabs.
     assert!(
@@ -708,6 +897,171 @@ mod clickable {
                         out.lock()
                             .unwrap()
                             .extend(r.unwrap_or_else(|_| vec!["PANIC".into()]));
+                    }
+                });
+            }
+        });
+        let mut out = out.into_inner().unwrap();
+        out.sort();
+        std::fs::write(std::env::var("AUDIT_OUT").unwrap(), out.join("\n")).unwrap();
+    }
+
+    /// Presses every button of the bars with the pen, in every combination of the layout choices (user wish
+    /// 2026-12-30: "click every button in every combination"). A press on a button must neither draw nor erase on
+    /// the sheet below, and it must do something. Writes the findings to `AUDIT_OUT`.
+    #[test]
+    #[ignore = "audit, needs AUDIT_OUT"]
+    fn every_button_in_every_combination() {
+        use crate::pen::{Phase, Sample, Source};
+        use kritzl_core::settings::{Layout, SectionTabs, Switching};
+        // These open a window of the system or leave the notebook on purpose.
+        const SKIP: [&str; 22] = [
+            "caption", "image", "Image", "PDF", "Export", "back", "Back", "close", "Close", "logo",
+            "drag", "tab_bg", "Print", "print", "GIF", "File", "file", "ideo", "Record", "canvas",
+            "icture", "resize",
+        ];
+        type Combination = (Layout, Switching, SectionTabs, bool, bool, &'static str);
+        fn start(name: &str, c: Combination) -> Bench {
+            let (layout, switching, sections, row, modern, tool) = c;
+            let mut b = english(name, 0, vec2(1366.0, 768.0));
+            let s = &mut b.app.cfg.settings;
+            s.set_layout(layout);
+            s.set_switching(switching);
+            s.section_tabs = Some(sections);
+            s.set_tool_row(row);
+            s.tool_row_modern = modern;
+            s.eraser_auto_deselect = true;
+            b.rest();
+            b.app.editor.as_mut().unwrap().choose_tool_for_test(tool);
+            b.rest();
+            b
+        }
+        fn walk(name: &str, c: Combination) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut b = start(name, c);
+            let first = b.app.cfg.settings.clone();
+            let list = buttons(&b);
+            let ids: Vec<egui::Id> = list.iter().map(|w| w.0).collect();
+            for (id, label, rect, hit, _) in &list {
+                let text = format!("{id:?} {label}");
+                if SKIP.iter().any(|k| text.contains(k))
+                    || hit.width() < 3.0
+                    || hit.height() < 3.0
+                    || rect.height() > 200.0
+                {
+                    continue;
+                }
+                let at = hit.center();
+                b.run(vec![egui::Event::PointerMoved(at)]);
+                b.run(vec![]);
+                let seen = |b: &Bench| {
+                    let mut v: Vec<String> =
+                        b.shapes.iter().map(|s| format!("{:?}", s.shape)).collect();
+                    v.sort();
+                    v
+                };
+                let before = seen(&b);
+                let mut drew = false;
+                for pressed in [true, false] {
+                    let sample = Sample {
+                        time_ms: None,
+                        captured_at: None,
+                        src: Source::Stift,
+                        phase: if pressed { Phase::Down } else { Phase::Up },
+                        pos: at,
+                        pressure: 0.5,
+                    };
+                    b.app.pen.inject(vec![sample], true);
+                    b.run(vec![egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    }]);
+                    drew |= b.app.editor.as_ref().is_some_and(|e| e.drawing_for_test());
+                }
+                for _ in 0..3 {
+                    b.run(vec![]);
+                }
+                if drew {
+                    out.push(format!("DRAWS BELOW {text} {at:?} {c:?}"));
+                }
+                if seen(&b) == before {
+                    out.push(format!("NOTHING {text} {at:?} {c:?}"));
+                }
+                // Back to the start; a new window where that is not enough.
+                egui::Popup::close_all(&b.ctx);
+                b.app.settings_open = false;
+                b.app.cfg.settings = first.clone();
+                if let Some(ed) = b.app.editor.as_mut() {
+                    ed.choose_tool_for_test(c.5);
+                }
+                b.run(vec![egui::Event::PointerGone]);
+                b.run(vec![]);
+                let now: Vec<egui::Id> = buttons(&b).iter().map(|w| w.0).collect();
+                if now != ids {
+                    b = start(name, c);
+                }
+            }
+            out
+        }
+        let mut jobs: Vec<Combination> = Vec::new();
+        for layout in [Layout::Ribbon, Layout::Classic, Layout::Simplified] {
+            for switching in [
+                Switching::Open,
+                Switching::Folder,
+                Switching::Sections,
+                Switching::Hidden,
+            ] {
+                for sections in [SectionTabs::Left, SectionTabs::Center, SectionTabs::Right] {
+                    if layout == Layout::Classic && sections != SectionTabs::Right {
+                        continue;
+                    }
+                    for row in [true, false] {
+                        for modern in [false, true] {
+                            for tool in ["eraser", "shape", "pen"] {
+                                jobs.push((layout, switching, sections, row, modern, tool));
+                            }
+                        }
+                    }
+                }
+            }
+            for row in [true, false] {
+                for tool in ["marker", "lasso", "text", "laser", "bucket"] {
+                    jobs.push((
+                        layout,
+                        Switching::Folder,
+                        SectionTabs::Right,
+                        row,
+                        false,
+                        tool,
+                    ));
+                }
+            }
+        }
+        // `AUDIT_PART=1/4`: only a part, so several can run side by side.
+        if let Ok(part) = std::env::var("AUDIT_PART") {
+            let (at, of) = part.split_once('/').unwrap();
+            let (at, of): (usize, usize) = (at.parse().unwrap(), of.parse().unwrap());
+            let mut i = 0;
+            jobs.retain(|_| {
+                i += 1;
+                i % of == at % of
+            });
+        }
+        let count = jobs.len();
+        let queue = std::sync::Mutex::new(jobs.into_iter().enumerate().collect::<Vec<_>>());
+        let out = std::sync::Mutex::new(vec![format!("COMBINATIONS {count}")]);
+        std::thread::scope(|s| {
+            for _ in 0..16 {
+                s.spawn(|| {
+                    loop {
+                        let Some((i, c)) = queue.lock().unwrap().pop() else {
+                            return;
+                        };
+                        let found = std::panic::catch_unwind(|| walk(&format!("walk-{i}"), c))
+                            .unwrap_or_else(|_| vec![format!("PANIC {c:?}")]);
+                        out.lock().unwrap().extend(found);
                     }
                 });
             }

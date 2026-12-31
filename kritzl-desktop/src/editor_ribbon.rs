@@ -9,6 +9,7 @@
 use super::*;
 use crate::pen_art::{PenArt, PenKind};
 use crate::theme::AppMenu;
+use kritzl_core::paper_look::PaperLook;
 use kritzl_core::pen_presets::{Command, Preset};
 
 /// Button and menu entry for the template picker (`paper_picker`).
@@ -1177,56 +1178,6 @@ impl Editor {
         }
     }
 
-    /// Shapes in the overflow menu: choice rows with a check mark, grouped by captions (like "Endlos-Modus").
-    fn shape_items(&mut self, ui: &mut Ui, th: &Theme) {
-        use super::pointer::{menu_caption, menu_choice, menu_separator, menu_width};
-        // As wide as the longest entry (rows fill the available width, which in a popup is the whole screen).
-        let labels: Vec<String> = ShapeChoice::ALL
-            .iter()
-            .map(|(choice, label)| choice.shown(label, self.sine_periods))
-            .chain(ShapeChoice::symbols().map(|(_, name)| name.to_string()))
-            .chain(ShapeChoice::math().map(|(_, name)| name.to_string()))
-            .collect();
-        ui.set_width(menu_width(ui, labels.iter().map(|l| (l.as_str(), ""))));
-        let mut icons = std::mem::take(&mut self.text_icons);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let chosen =
-            |ed: &Self, choice: ShapeChoice| ed.tool == Tool::Shape && ed.shape_choice == choice;
-        menu_caption(ui, th, "Formen");
-        for (choice, label) in ShapeChoice::ALL {
-            let label = choice.shown(label, self.sine_periods);
-            if menu_choice(ui, &mut icons, th, &label, chosen(self, choice)).clicked() {
-                self.cycle_sine_again(choice);
-                self.select_tool(Tool::Shape);
-                self.shape_choice = choice;
-                ui.close();
-            }
-        }
-        menu_separator(ui, th);
-        menu_caption(ui, th, "Symbole");
-        for (choice, name) in ShapeChoice::symbols() {
-            if menu_choice(ui, &mut icons, th, name, chosen(self, choice)).clicked() {
-                self.select_tool(Tool::Shape);
-                self.shape_choice = choice;
-                ui.close();
-            }
-        }
-        menu_separator(ui, th);
-        menu_caption(ui, th, "Mathe");
-        for (choice, name) in ShapeChoice::math() {
-            if menu_choice(ui, &mut icons, th, name, chosen(self, choice))
-                .on_hover_text(crate::i18n::t("Rahmen ziehen; das Zeichen füllt ihn aus."))
-                .clicked()
-            {
-                self.select_tool(Tool::Shape);
-                self.shape_choice = choice;
-                ui.close();
-            }
-        }
-        self.text_icons = icons;
-    }
-
-    /// Current template: on endless canvases from `endless.json`, otherwise from the paper page.
     fn current_template(&mut self) -> String {
         let a = self.sheet_or_active();
         if a.is_endless_page() {
@@ -1238,7 +1189,13 @@ impl Editor {
 
     fn switch_template(&mut self, tpl: &str) -> Result<(), String> {
         if self.sheet_or_active().is_endless_page() {
-            self.sheet_or_active().set_endless_paper(Some(tpl), None)
+            let a = self.sheet_or_active();
+            let mut look = a.endless_look();
+            if look.tpl != tpl {
+                look.tpl = tpl.into();
+                look.spacing = 0.0;
+            }
+            a.set_endless_look(&look)
         } else {
             self.set_page_template(tpl)
         }
@@ -1279,15 +1236,8 @@ impl Editor {
     }
 
     fn paper_items(&mut self, ui: &mut Ui, th: &Theme) -> Option<EdAction> {
-        let current = {
-            let a = self.sheet_or_active();
-            if a.is_endless_page() {
-                a.endless_config().paper
-            } else {
-                kritzl_core::page_template::paper(a.page_ref())
-            }
-        }
-        .unwrap_or(0xFF_FFFF);
+        let look = self.sheet_or_active().paper_look();
+        let current = look.paper.unwrap_or(0xFF_FFFF);
         let mut chosen = None;
         ui.label(
             egui::RichText::new(crate::i18n::t("Papierfarbe"))
@@ -1316,7 +1266,10 @@ impl Editor {
         chosen.and_then(|color| {
             let a = self.sheet_or_active();
             let result = if a.is_endless_page() {
-                a.set_endless_paper(None, Some(Some(color)))
+                a.set_endless_look(&PaperLook {
+                    paper: Some(color),
+                    ..look
+                })
             } else {
                 a.set_page_paper(color)
             };
@@ -1570,11 +1523,18 @@ impl Editor {
         match cmd {
             Cmd::Shapes => {
                 if resp.clicked() {
-                    let open = !self.shape_menu;
-                    self.select_tool(Tool::Shape);
-                    self.shape_menu = open;
+                    if self.tool_options_row {
+                        // The row below stays as long as shapes are drawn; a second tap brings the pen back.
+                        self.toggle_tool(Tool::Shape);
+                    } else {
+                        let open = !self.shape_menu;
+                        self.select_tool(Tool::Shape);
+                        self.shape_menu = open;
+                    }
                 }
-                self.shape_popup(&resp, th);
+                if !self.tool_options_row {
+                    self.shape_popup(&resp, th);
+                }
             }
             Cmd::Split => {
                 egui::Popup::menu(&resp)
@@ -1898,12 +1858,6 @@ impl Editor {
 
     /// Opens the template picker for the current page. Endless canvases only know the four basic templates.
     fn open_more_backgrounds(&mut self) -> Option<EdAction> {
-        if self.sheet_or_active().is_endless_page() {
-            return Some(EdAction::Toast(
-                "Weitere Vorlagen gibt es für Papierseiten. Endlosflächen haben Leer, Liniert, Kariert und Gepunktet."
-                    .into(),
-            ));
-        }
         self.sheet_or_active().open_background_dialog();
         None
     }
@@ -2062,7 +2016,11 @@ impl Editor {
         let tip = format!(
             "{}. {}",
             crate::i18n::tx(eraser_mode_label(self.eraser_mode)),
-            crate::i18n::tx("Nochmal tippen öffnet Modus und Grösse.")
+            crate::i18n::tx(if self.tool_row_open() {
+                "Nochmal tippen bringt den Stift zurück."
+            } else {
+                "Nochmal tippen öffnet Modus und Grösse."
+            })
         );
         let resp = Self::pen_cell(
             ui,
@@ -2080,7 +2038,9 @@ impl Editor {
             Sense::click(),
         );
         if resp.clicked() {
-            if on {
+            if on && self.tool_row_open() {
+                self.toggle_tool(Tool::Eraser);
+            } else if on {
                 self.width_anchor = cell.left_bottom();
                 self.width_menu = !self.width_menu;
             } else {
@@ -2323,6 +2283,7 @@ impl Editor {
         );
         if resp.clicked() {
             match self.tool {
+                Tool::Eraser if self.tool_row_open() => self.open_eraser_row_menu(pill),
                 Tool::Eraser | Tool::Text => {
                     self.width_anchor = pill.left_bottom();
                     self.width_menu = !self.width_menu;
@@ -3775,8 +3736,26 @@ impl Editor {
         let mut act = None;
         match cmd {
             Cmd::Shapes => {
-                let row = self.overflow_submenu(ui, th, info.icon, info.label);
-                Self::overflow_items(ui, &row, |ui| self.shape_items(ui, th));
+                let row = if self.tool_options_row {
+                    // The shape row opens below the bar.
+                    let row = crate::new_menu::row(
+                        ui,
+                        th,
+                        &mut self.text_icons,
+                        info.icon,
+                        &crate::i18n::tx(info.label),
+                        Default::default(),
+                    );
+                    if row.clicked() {
+                        self.toggle_tool(Tool::Shape);
+                        ui.close();
+                    }
+                    row
+                } else {
+                    let row = self.overflow_submenu(ui, th, info.icon, info.label);
+                    Self::overflow_items(ui, &row, |ui| self.shape_tiles(ui, th));
+                    row
+                };
                 if row
                     .interact(Sense::drag())
                     .drag_started_by(egui::PointerButton::Primary)
@@ -4106,6 +4085,7 @@ mod tests {
     #[test]
     fn pinned_draw_tools_open_shapes_and_toggle_snap_on_click() {
         let (mut ed, ctx) = onenote_editor();
+        ed.tool_options_row = false;
         let width = 1400.0;
         let (_, _, ribbon_id) = frame_with_output(&mut ed, &ctx, width, vec![]);
         let snap = ribbon_button(&ctx, ribbon_id.with(("ribbon", Cmd::Snap)));
@@ -4479,6 +4459,7 @@ mod tests {
             ("endlos-tafel", "DOTS", 0x1F3A2E),
             ("endlos-creme", "LINED", 0xFBF6E9),
             ("endlos-schwarz", "GRID", 0x111214),
+            ("endlos-dialog", "LINED", 0xFFFFFF),
         ] {
             let meta: kritzl_core::DocMeta = serde_json::from_value(serde_json::json!({
                 "id": "e", "title": "Endlos", "pages": [kritzl_core::endless::new_page("ep".into())]
@@ -4489,7 +4470,22 @@ mod tests {
             ed.one_note_layout = true;
             ed.ribbon = Ribbon::Page;
             ed.switch_template(tpl).unwrap();
-            ed.set_endless_paper(None, Some(Some(paper))).unwrap();
+            let look = PaperLook {
+                paper: Some(paper),
+                ..ed.endless_look()
+            };
+            ed.set_endless_look(&look).unwrap();
+            let dialog = name == "endlos-dialog";
+            if dialog {
+                let look = PaperLook {
+                    line: Some(0x7FA8E0),
+                    ..ed.endless_look()
+                }
+                .with_mm(5.0);
+                ed.set_endless_look(&look).unwrap();
+                ed.open_background_dialog();
+            }
+            let height = if dialog { 832.0 } else { 360.0 };
             let th = Theme::DARK;
             let ctx = egui::Context::default();
             crate::theme::install_fonts(&ctx);
@@ -4500,7 +4496,7 @@ mod tests {
                 if let Some(out) = output.as_mut() {
                     qa_render::upload(out);
                 }
-                output = Some(ctx.run_ui(qa_render::input(1440.0, 360.0, frame), |ui| {
+                output = Some(ctx.run_ui(qa_render::input(1440.0, height, frame), |ui| {
                     ed.editor_ui(
                         ui,
                         &th,
@@ -4513,7 +4509,7 @@ mod tests {
                     );
                 }));
             }
-            qa_render::save(&ctx, output.unwrap(), 1440.0, 360.0, name);
+            qa_render::save(&ctx, output.unwrap(), 1440.0, height, name);
         }
     }
 
@@ -4529,10 +4525,29 @@ mod tests {
         ed.switch_template("DOTS").unwrap();
         assert_eq!(ed.current_template(), "DOTS");
         assert_eq!(ed.file.endless_data().unwrap().config("ep").bg, "DOTS");
-        ed.set_endless_paper(None, Some(Some(0x1F3A2E))).unwrap();
+        let look = PaperLook {
+            paper: Some(0x1F3A2E),
+            ..ed.endless_look()
+        };
+        ed.set_endless_look(&look).unwrap();
         let stored = ed.file.endless_data().unwrap().config("ep");
         assert_eq!((stored.bg.as_str(), stored.paper), ("DOTS", Some(0x1F3A2E)));
         assert!(ed.dirty);
+        // Spacing and line color: the squares to snap to follow, another template starts with its own spacing.
+        let look = PaperLook {
+            line: Some(0x7FA8E0),
+            ..ed.endless_look()
+        }
+        .with_mm(7.0);
+        ed.set_endless_look(&look).unwrap();
+        assert_eq!(ed.endless_look(), look);
+        assert!((ed.paper_lattice().unwrap().0 - look.spacing).abs() < 1e-6);
+        ed.switch_template("LINED").unwrap();
+        assert_eq!(ed.endless_look().spacing, 0.0);
+        assert_eq!(ed.endless_look().line, Some(0x7FA8E0));
+        // The dialog with all of it opens for the canvas, too.
+        assert!(ed.open_more_backgrounds().is_none());
+        assert!(ed.media.bg_dialog.take().is_some());
         assert!(ed.switch_template("MUSIC").is_err());
         // Paper pages are unaffected by the endless setting.
         assert!(ed.file.meta.pages[0].endless == Some(true));
@@ -4965,7 +4980,7 @@ mod tests {
                                     let _ = ed.split_items(ui, &th);
                                 }
                                 1 => ed.table_items(ui, &th),
-                                2 => ed.shape_items(ui, &th),
+                                2 => ed.shape_tiles(ui, &th),
                                 3 => {
                                     let _ = ed.background_items(ui, &th);
                                 }
