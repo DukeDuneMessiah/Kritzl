@@ -23,6 +23,9 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **"Simplified" is now called "Floating".** Your setting stays.
 - **A calmer header:** the name of the folder is shown only when you have several. With a single one the Kritzl logo takes you to
   the library. Beside the open side list, folder and notebook are no longer named a second time.
+- **Math mode recognizes far more of what you write:** a root drawn first keeps its length while you write under it, roots around
+  a fraction and roots with a long line are found, short fraction bars in small writing count too, and a fraction bar reaches to
+  the end of a long denominator.
 - **The window stays yours during the guide:** move, minimize, enlarge and close it at any time. Closed without an answer, the
   guide comes back at the next start.
 
@@ -35,6 +38,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   page below.
 - **Look of shapes** (clean, hand-drawn, sketchy) had no effect while drawing circuits was on.
 - **Paper color got lost** on comment pages, in saved page templates and on a page added after an endless page.
+- **Math mode mixed up signs:** a 7 or a slanted 1 over a fraction bar no longer turns into ≥, E, F and ± no longer into an
+  equals sign, and an underlined 5 no longer into ≥. For ≥, write a clear ">" with its tip in the middle.
 - **Switched-off math functions stay off:** what you deselect under "Math functions …" now applies to every notebook and
   is still off after a restart.
 
