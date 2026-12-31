@@ -12,8 +12,8 @@ use crate::stroke_template::{Sample, TemplateSet};
 use std::collections::HashSet;
 
 const ON_AXIS: f32 = 5.5; // minus-like strokes this close to the fraction bar lie on the math axis
-const MIN_BAR: f32 = 10.0;
-const BAR_FLAT: f32 = 0.14; // height/width of the bounding box
+const MIN_BAR: f32 = 4.0; // a bar between two small digits is only about 5 points long
+const BAR_FLAT: f32 = 0.17; // height/width of the bounding box
 const BAR_PATH: f32 = 1.3; // path length/width
 const BAR_MAX_OVER: f32 = 2.6; // drawn stroke at most this much longer than the writing
 const BAR_MAX_ADJ: f32 = 10.0; // the same when the writing sits right at the stroke
@@ -26,9 +26,17 @@ const CROSS_SHARE: f32 = 0.25;
 const CROSS_MIN: f32 = 2.0;
 /// A flat stroke beside a fraction bar and at most this far from its height is an operator (=, -), not its writing.
 const BESIDE_AXIS: f32 = 10.0;
+/// The same relative to its own length: in small writing a minus in the denominator is close to the bar too.
+const BESIDE_SHARE: f32 = 0.9;
 /// An upright stroke of at least this height (page points) and at most this width relative to it closes a fraction.
 const WALL_MIN: f32 = 12.0;
 const WALL_SLIM: f32 = 0.4;
+/// Largest bow of the rising stroke of a root relative to its length. Fast writing rounds the peak.
+const RISE_BOW: f32 = 0.18;
+/// Overbar of a root relative to its height: from here on it is one, whatever stands around it.
+const OVERBAR_MIN: f32 = 0.45;
+/// With writing under it a shorter one will do: the root around a fraction is tall and narrow.
+const OVERBAR_SHORT: f32 = 0.25;
 /// Distance the bar keeps from it.
 const WALL_GAP: f32 = 1.5;
 /// Share of the height of a root that writing must start above its baseline to belong under it.
@@ -36,8 +44,8 @@ const ROOT_LINE: f32 = 0.2;
 /// Largest extent (page points) of an i/j dot.
 const TINY_DOT: f32 = 4.0;
 const UL_MIN_GAP: f32 = 1.5; // minimum distance between the two lines
-const UL_MAX_TILT: f64 = 5.0; // each line inclined at most this much (degrees)
-const UL_MAX_DIFF: f64 = 3.0; // the two lines' inclinations differ at most this much (degrees)
+const UL_MAX_TILT: f64 = 9.0; // each line inclined at most this much (degrees)
+const UL_MAX_DIFF: f64 = 6.0; // the two lines' inclinations differ at most this much (degrees)
 
 // Clean root sign relative to the height h; origin = top corner, y down.
 const SIGN_X: [f32; 4] = [-0.46, -0.38, -0.27, 0.0];
@@ -182,6 +190,7 @@ pub fn process_with(
     known.extend(roots.iter().map(|r| r.id.as_str()));
     known.extend(locked.iter().map(String::as_str));
     let flat = straight_bar(&s.pts);
+    let mut hint = None;
 
     if let Some(flat) = flat {
         // 1. overbar of an already adjusted root extended
@@ -248,7 +257,7 @@ pub fn process_with(
         if let Some(cmp) = compare_sign(s, ink, &known) {
             return (Some(cmp), None);
         }
-        let gap = 60f32.min(22f32.max(0.6 * (flat[1] - flat[0])));
+        let gap = bar_gap(flat[1] - flat[0]);
         let up = side(flat[0], flat[1], flat[2], ink, &s.id, true, gap).is_some();
         let dn = side(flat[0], flat[1], flat[2], ink, &s.id, false, gap).is_some();
         let note = match (up, dn) {
@@ -257,11 +266,10 @@ pub fn process_with(
             (true, false) => "Mathe: Strich unter Schrift; ein zweiter Strich darunter ergibt Doppelunterstreichung",
             (true, true) => "Mathe: Strich ist viel länger als die Schrift, bleibt Linie",
         };
-        return (None, Some(note.into()));
-    }
-
-    // 3a. equals sign: also slanted, not exactly parallel strokes
-    if let Some(sf) = loose_bar(&s.pts) {
+        // Not a sign of its own: a minus is ordinary writing in a root or a fraction (step 5).
+        hint = Some(note.to_string());
+    } else if let Some(sf) = loose_bar(&s.pts) {
+        // 3a. equals sign: also slanted, not exactly parallel strokes
         if let Some(eq) = equals_sign(s, &sf, ink, &known) {
             return (Some(eq), None);
         }
@@ -272,7 +280,8 @@ pub fn process_with(
     }
 
     // 4. Wurzelzeichen
-    let sign = analyze_sign_with(&s.pts, templates);
+    let sign = analyze_sign_with(&s.pts, templates)
+        .or_else(|| short_root(s, ink, templates).map(|(sign, _)| sign));
     if let Some(sign) = sign.filter(|g| g.bar_end.is_none()) {
         // root sign after an existing long stroke: the stroke is its overbar
         for c in ink {
@@ -282,7 +291,7 @@ pub fn process_with(
             let Some(cf) = straight_bar(&c.pts) else {
                 continue;
             };
-            if !bar_fits(&cf, &sign) {
+            if !bar_fits(&bar_start(&cf, Some(c)), &sign) {
                 continue;
             }
             let end = cf[1];
@@ -339,16 +348,30 @@ pub fn process_with(
         if !rad.iter().any(|i| i.id == s.id) {
             continue;
         }
-        outs.push(root_out(
-            &src.pts,
-            r.tx,
-            r.top,
-            r.base,
-            r.end_x,
-            &rad,
-            Some(&r.id),
-        ));
+        outs.push(root_grown(&src.pts, r, &rad));
         used.insert(r.id.clone());
+    }
+    // A narrow root sign waits for the writing that goes under it.
+    for c in ink {
+        let around = c.l < s.l && c.r > s.cx() && c.t < s.cy() && c.b > s.cy();
+        if c.id == s.id || !around || known.contains(c.id.as_str()) {
+            continue;
+        }
+        let Some((sg, rad)) = short_root(c, ink, templates) else {
+            continue;
+        };
+        if let Some(end) = sg.bar_end.filter(|_| rad.iter().any(|i| i.id == s.id)) {
+            outs.push(root_out(
+                &c.pts,
+                sg.tx,
+                sg.ty,
+                sg.by,
+                end,
+                &rad,
+                Some(&c.id),
+            ));
+            used.insert(c.id.clone());
+        }
     }
     for b in bars {
         let Some(f) = fit_bar(&[b.x1, b.x2, b.y], ink, &b.id, false, s) else {
@@ -397,7 +420,7 @@ pub fn process_with(
         used.insert(c.id.clone());
     }
     if outs.is_empty() {
-        (None, None)
+        (None, hint)
     } else {
         (
             Some(Plan {
@@ -433,10 +456,21 @@ pub fn straight_bar(p: &[f32]) -> Option<[f32; 3]> {
         }
     }
     let w = r - l;
-    if w < MIN_BAR || b - t > 3.5f32.max(BAR_FLAT * w) || path > BAR_PATH * w {
+    if w < MIN_BAR || b - t > (0.35 * w).min(3.5).max(BAR_FLAT * w) || path > BAR_PATH * w {
         return None;
     }
     Some([l, r, sum_y / n as f32])
+}
+
+/// How far writing may lie from a horizontal stroke of this length to belong to it. A short stroke is mostly a
+/// minus: it must not reach the lines above and below.
+fn bar_gap(len: f32) -> f32 {
+    (1.6 * len).min(22.0).max(0.6 * len).min(60.0)
+}
+
+/// Is `c` a flat stroke at the height `y` of a bar, at most `reach` away: an operator on the math axis?
+fn on_axis(c: &Ink, y: f32, reach: f32) -> bool {
+    c.b - c.t <= 3.5 && (c.cy() - y).abs() <= reach.min(BESIDE_SHARE * (c.r - c.l))
 }
 
 /// Adjusts a fraction bar: horizontal, as long as the writing above and below. `bar` = x left, x right, y.
@@ -451,11 +485,16 @@ fn fit_bar(
 ) -> Option<[f32; 3]> {
     let len = bar[1] - bar[0];
     let y = bar[2];
-    // A stroke that other writing runs through is part of a sign (*, ≠, +), not a fraction bar.
-    if check_over && crossed(bar, ink, self_id) {
+    let gap = bar_gap(len);
+    // Writing in another line changes nothing here; most bars of a full page end at this comparison.
+    if must.id != self_id && (must.cy() - y).abs() > gap + (must.b - must.t) {
         return None;
     }
-    let gap = 60f32.min(22f32.max(0.6 * len));
+    // A stroke that other writing runs through is part of a sign (*, ≠, +), not a fraction bar. The top of a "5" is
+    // none either.
+    if check_over && (crossed(bar, ink, self_id) || caps_letter(bar, ink, self_id)) {
+        return None;
+    }
     // An evaluation line "|" or a bracket beside the fraction closes it: what stands behind belongs to that sign.
     let (from, to) = walls(bar, ink, self_id);
     let inside = |c: &Ink| c.cx() > from && c.cx() < to;
@@ -469,8 +508,7 @@ fn fit_bar(
             return false;
         }
         let under = c.r >= bar[0] && c.l <= bar[1];
-        let operator = c.b - c.t <= 3.5 && (c.cy() - y).abs() <= BESIDE_AXIS;
-        if operator || (c.t < y - CROSS_MIN && c.b > y + CROSS_MIN) {
+        if on_axis(c, y, BESIDE_AXIS) || (c.t < y - CROSS_MIN && c.b > y + CROSS_MIN) {
             return c.cx() >= bar[0] && c.cx() <= bar[1];
         }
         under || (c.id == must.id && must.id != self_id)
@@ -478,6 +516,16 @@ fn fit_bar(
     let ups = side_clusters(bar[0], bar[1], y, ink, self_id, true, gap, &keep);
     let dns = side_clusters(bar[0], bar[1], y, ink, self_id, false, gap, &keep);
     if ups.is_empty() || dns.is_empty() {
+        return None;
+    }
+    // The top of a "5" or "T" below another line: its own stem hangs on it, the line above is far off. Writing keeps
+    // a similar distance on both sides of a fraction bar.
+    if check_over
+        && ups.iter().all(|u| {
+            dns.iter()
+                .all(|d| len < 1.3 * d[3] && d[2] < 0.12 * d[3] && u[2] > 0.3 * d[3])
+        })
+    {
         return None;
     }
     // Choose the pair with the largest absolute horizontal overlap.
@@ -509,14 +557,10 @@ fn fit_bar(
     if check_over && len > (if adjacent { BAR_MAX_ADJ } else { BAR_MAX_OVER }) * (x2 - x1) {
         return None;
     }
-    if must.id != self_id
-        && (must.r < x1 - 1.0
-            || must.l > x2 + 1.0
-            || (must.cy() - y).abs() > gap + (must.b - must.t))
-    {
+    if must.id != self_id && (must.r < x1 - 1.0 || must.l > x2 + 1.0) {
         return None;
     }
-    let pad = (0.12 * (x2 - x1)).clamp(3.0, 8.0);
+    let pad = (0.12 * (x2 - x1)).clamp(3f32.min(0.3 * (x2 - x1)), 8.0);
     let (x1, x2) = (
         (x1 - pad).max(from + WALL_GAP),
         (x2 + pad).min(to - WALL_GAP),
@@ -589,7 +633,9 @@ fn crossed(bar: &[f32], ink: &[Ink], self_id: &str) -> bool {
         if c.id == self_id || c.r < x1 || c.l > x2 {
             return false;
         }
-        let reach = CROSS_MIN.max(CROSS_SHARE * (c.b - c.t));
+        let reach = CROSS_MIN
+            .min(0.15 * (x2 - x1))
+            .max(CROSS_SHARE * (c.b - c.t));
         if c.t > y - reach || c.b < y + reach {
             return false;
         }
@@ -602,6 +648,25 @@ fn crossed(bar: &[f32], ink: &[Ink], self_id: &str) -> bool {
             }
             let x = a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
             x >= x1 && x <= x2
+        })
+    })
+}
+
+/// Is the horizontal stroke `bar` the top of a letter or digit ("5", "F")? Then a taller stroke below it begins or
+/// ends exactly at one of its ends.
+fn caps_letter(bar: &[f32], ink: &[Ink], self_id: &str) -> bool {
+    let (x1, x2, y) = (bar[0], bar[1], bar[2]);
+    ink.iter().any(|c| {
+        let h = c.b - c.t;
+        let n = c.pts.len() / 3;
+        let under = c.cx() >= x1 && c.cx() <= x2 && c.cy() >= y;
+        if c.id == self_id || n < 2 || x2 - x1 > 1.1 * h || !under {
+            return false;
+        }
+        let near = 0.13 * h;
+        [0, n - 1].iter().any(|&i| {
+            let (x, dy) = (c.pts[i * 3], c.pts[i * 3 + 1] - y);
+            dy.abs() <= near && ((x - x1).abs() <= near || (x - x2).abs() <= near)
         })
     })
 }
@@ -622,6 +687,8 @@ fn side_clusters(
     // A "j" (or "i") next to the fraction: the dot sits in the numerator line, the stem starts at the fraction bar and
     // reaches into the denominator line (bug list 2026-11-12). Neither belongs to the numerator or denominator.
     let is_dot = |c: &Ink| c.r - c.l <= TINY_DOT && c.b - c.t <= TINY_DOT;
+    // In small writing a minus or the top of a "5" is no larger than a dot, but wide compared with the stem.
+    let dot_of = |d: &Ink, stem: &Ink| d.r - d.l <= 0.35 * (stem.b - stem.t);
     let j_part = |c: &Ink| -> bool {
         if is_dot(c) {
             // Dot above the line, directly below it a stem that starts at the line.
@@ -629,6 +696,7 @@ fn side_clusters(
                 && ink.iter().any(|k| {
                     k.id != c.id
                         && !is_dot(k)
+                        && dot_of(c, k)
                         && k.t >= y - 4.0
                         && k.t <= y + 0.5 * gap
                         && k.b - k.t >= 2.0 * TINY_DOT
@@ -644,6 +712,7 @@ fn side_clusters(
                 && ink.iter().any(|d| {
                     d.id != c.id
                         && is_dot(d)
+                        && dot_of(d, c)
                         && d.b <= y + 1.0
                         && (c.t - d.b) <= 3.0 * gap
                         && c.cx() >= d.l - 0.7 * (c.r - c.l) - 2.0
@@ -653,22 +722,26 @@ fn side_clusters(
     };
     let in_band = |c: &Ink| -> bool {
         // Thin horizontal stroke near the bar height: on the math axis, no writing above/below.
-        if c.b - c.t <= 3.5 && (c.cy() - y).abs() <= ON_AXIS && c.r - c.l >= 5.0 {
+        if on_axis(c, y, ON_AXIS) && c.r - c.l >= 3.0 {
             return false;
         }
-        if j_part(c) || !keep(c) {
-            return false;
-        }
-        if above {
+        // A stroke lies on one side only, wherever its middle is.
+        let beside = if above {
             c.b <= y + 4.0 && c.b >= y - gap && c.t >= y - 3.0 * gap
         } else {
             c.t >= y - 4.0 && c.t <= y + gap && c.b <= y + 3.0 * gap
-        }
+        };
+        // The search for the dot of a "j" goes through all strokes: last, for the few that are left.
+        beside && (c.cy() < y) == above && keep(c) && !j_part(c)
     };
+    let band: Vec<&Ink> = ink
+        .iter()
+        .filter(|c| c.id != self_id && in_band(c))
+        .collect();
     // Nearest writing that lies horizontally above/below the stroke
     let mut nearest: Option<&Ink> = None;
-    for c in ink {
-        if c.id == self_id || !in_band(c) || c.r <= bx1 || c.l >= bx2 {
+    for &c in &band {
+        if c.r <= bx1 || c.l >= bx2 {
             continue;
         }
         let better = match nearest {
@@ -688,6 +761,20 @@ fn side_clusters(
     let Some(first) = nearest else {
         return vec![];
     };
+    // An exponent or an operator nearest to the bar does not set the height of the line: the tallest stroke beside
+    // it does.
+    let nearest_h = (first.b - first.t).max(4.0);
+    let first = band
+        .iter()
+        .copied()
+        .filter(|c| c.r > bx1 && c.l < bx2)
+        .filter(|c| c.b - c.t <= 2.6 * nearest_h)
+        .filter(|c| c.b.min(first.b) - c.t.max(first.t) >= 0.5 * (first.b - first.t).min(c.b - c.t))
+        .fold(first, |a, c| if c.b - c.t > a.b - a.t { c } else { a });
+    // Nothing but a flat stroke is no numerator or denominator: a line of an "E" or "=", a minus before its number.
+    if first.b - first.t <= 0.3 * (first.r - first.l) {
+        return vec![];
+    }
     let row_h = (first.b - first.t).max(10.0);
     let first_h = (first.b - first.t).max(4.0); // actual height, without the minimum line
     let in_row = |c: &Ink| -> bool {
@@ -700,14 +787,8 @@ fn side_clusters(
     };
     let mut members: Vec<&Ink> = vec![first];
     let mut taken: HashSet<&str> = HashSet::from([first.id.as_str()]);
-    for c in ink {
-        if c.id == self_id
-            || taken.contains(c.id.as_str())
-            || !in_band(c)
-            || !in_row(c)
-            || c.r <= bx1
-            || c.l >= bx2
-        {
+    for &c in &band {
+        if taken.contains(c.id.as_str()) || !in_row(c) || c.r <= bx1 || c.l >= bx2 {
             continue;
         }
         members.push(c);
@@ -723,8 +804,8 @@ fn side_clusters(
     while grew && rounds < 4 {
         grew = false;
         rounds += 1;
-        for c in ink {
-            if c.id == self_id || taken.contains(c.id.as_str()) || !in_band(c) || !in_row(c) {
+        for &c in &band {
+            if taken.contains(c.id.as_str()) || !in_row(c) {
                 continue;
             }
             // Neighbors that are clearly larger or sit lower/higher are another line (e.g. the
@@ -974,10 +1055,17 @@ fn sign_under<'a>(
         if c.id == exclude || known.contains(c.id.as_str()) {
             continue;
         }
+        // Only a stroke that ends near the start of the bar can be its sign; reading the corners costs more.
+        let h = c.b - c.t;
+        let (side, over) = (0.3 * h + 1.0, 0.5 * h + 0.2 * (flat[1] - flat[0]) + 1.0);
+        if flat[0] < c.l - side || flat[0] > c.r + side || (flat[2] - c.t).abs() > over {
+            continue;
+        }
         let Some(sg) = analyze_sign_with(&c.pts, templates) else {
             continue;
         };
-        if sg.bar_end.is_some() || !bar_fits(flat, &sg) {
+        let drawn = ink.iter().find(|i| i.id == exclude);
+        if sg.bar_end.is_some() || !bar_fits(&bar_start(flat, drawn), &sg) {
             continue;
         }
         let d = (flat[2] - sg.ty).abs();
@@ -987,6 +1075,18 @@ fn sign_under<'a>(
         }
     }
     best
+}
+
+/// The overbar with the height at which it starts instead of its average height: a rising one leaves the peak.
+fn bar_start(flat: &[f32; 3], drawn: Option<&Ink>) -> [f32; 3] {
+    let left = drawn.and_then(|i| {
+        i.pts
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .min_by(|a, b| a[0].total_cmp(&b[0]))
+    });
+    [flat[0], flat[1], left.map_or(flat[2], |p| p[1])]
 }
 
 /// A separate overbar must start near the peak and extend clearly to the right.
@@ -1009,6 +1109,27 @@ pub struct Sign {
 
 pub fn analyze_sign(p: &[f32]) -> Option<Sign> {
     analyze_sign_why(p).ok()
+}
+
+/// A root whose overbar is too short for [`analyze_sign`], but which has writing under it: the sign and that writing.
+fn short_root<'a>(
+    c: &Ink,
+    ink: &'a [Ink],
+    templates: &TemplateSet,
+) -> Option<(Sign, Vec<&'a Ink>)> {
+    let sign = read_sign(&c.pts, OVERBAR_SHORT).ok()?;
+    let rad = radicand(
+        sign.tx,
+        sign.ty,
+        sign.by,
+        sign.bar_end?,
+        ink,
+        Some(&c.id),
+        None,
+    );
+    let tall = rad.iter().any(|i| i.b - i.t >= 0.25 * (sign.by - sign.ty));
+    let refused = !templates.is_empty() && templates.rejects(&Sample::from_xyp(&c.pts)?, "ROOT");
+    (tall && !refused).then_some((sign, rad))
 }
 
 /// [`analyze_sign`] with the user's examples. Without examples this is the same call. With them, a stroke the rules
@@ -1049,13 +1170,35 @@ fn lenient_sign(p: &[f32]) -> Option<Sign> {
 
 /// Like [`analyze_sign`], with the reason for the rejection.
 pub fn analyze_sign_why(p: &[f32]) -> Result<Sign, &'static str> {
+    read_sign(p, OVERBAR_MIN)
+}
+
+/// Reads the corners of the stroke coarsely first. A small sign with a long or rising overbar loses its corners that
+/// way, so finer readings follow; every one must pass the same rules.
+fn read_sign(p: &[f32], min_over: f32) -> Result<Sign, &'static str> {
+    let first = read_corners(p, min_over, 1.0);
+    if first.is_ok() {
+        return first;
+    }
+    [0.6, 0.35]
+        .iter()
+        .find_map(|fine| read_corners(p, min_over, *fine).ok())
+        .map_or(first, Ok)
+}
+
+/// One reading of [`read_sign`]: `min_over` = shortest overbar relative to the height, `fine` = share of the usual
+/// corner tolerance.
+fn read_corners(p: &[f32], min_over: f32, fine: f32) -> Result<Sign, &'static str> {
     let n = p.len() / 3;
     if n < 5 {
         return Err("zu wenige Punkte");
     }
     let mut xy = Vec::with_capacity(n * 2);
     let mut path = 0f32;
+    let (mut hi, mut lo) = (f32::MAX, -f32::MAX);
     for i in 0..n {
+        hi = hi.min(p[i * 3 + 1]);
+        lo = lo.max(p[i * 3 + 1]);
         xy.push(p[i * 3]);
         xy.push(p[i * 3 + 1]);
         if i > 0 {
@@ -1065,7 +1208,8 @@ pub fn analyze_sign_why(p: &[f32]) -> Result<Sign, &'static str> {
     if path < 6.0 {
         return Err("zu kurz");
     }
-    let keep = rdp(&xy, 0.5f32.max(0.035 * path));
+    // The tolerance follows the sign, not a long overbar behind it, which would swallow the corners of the sign.
+    let keep = rdp(&xy, 0.5f32.max(0.035 * path.min(3.2 * (lo - hi)) * fine));
     let k = keep.len() - 1;
     if k < 2 {
         return Err("zu wenige Ecken");
@@ -1134,7 +1278,7 @@ pub fn analyze_sign_why(p: &[f32]) -> Result<Sign, &'static str> {
 
     // Upstroke almost straight, the path does not cross itself
     for i in keep[bi]..=keep[ti] {
-        if dist_to_segment(xy[i * 2], xy[i * 2 + 1], bx, by, tx, ty) > 0.12 * up_len {
+        if dist_to_segment(xy[i * 2], xy[i * 2 + 1], bx, by, tx, ty) > RISE_BOW * up_len {
             return Err("Aufstrich gekrümmt");
         }
     }
@@ -1152,7 +1296,7 @@ pub fn analyze_sign_why(p: &[f32]) -> Result<Sign, &'static str> {
             }
         }
         let ex = vx(ei);
-        if ex - tx < 0.55 * h {
+        if ex - tx < min_over * h {
             return Err("Überstrich zu kurz");
         }
         for i in ti..=ei {
@@ -1193,12 +1337,30 @@ fn radicand<'a>(
     let skipped = |c: &Ink| Some(c.id.as_str()) == skip_a || Some(c.id.as_str()) == skip_b;
     ink.iter()
         .filter(|c| !skipped(c))
-        .filter(|c| c.l >= tx - 0.15 * h && c.cx() <= end_x + 0.1 * h)
+        // Right of the rising stroke at its own height, which leans: the first digit reaches under it. A factor
+        // before the sign ("2√3") lies left of it.
+        .filter(|c| {
+            let rise = tx - 0.3 * (c.cy() - top).clamp(0.0, h);
+            c.l >= tx - 0.15 * h || (c.l >= rise - 0.15 * h && c.cx() >= rise)
+        })
+        .filter(|c| c.cx() <= end_x + 0.1 * h)
         .filter(|c| c.cy() >= top - 0.1 * h && c.cy() <= base + 0.25 * h)
         // Writing that starts at the baseline or below is the next line: taking it in would make the root taller,
         // which lets it reach the line after that.
         .filter(|c| c.t <= base - ROOT_LINE * h)
         .collect()
+}
+
+/// An adjusted root that `rad` was written into: it follows the writing but keeps the end the user drew, because the
+/// rest of the writing is still to come. Shrinking to the first digit left all others outside.
+fn root_grown(src: &[f32], r: &RootRef, rad: &[&Ink]) -> Out {
+    let tight = root_out(src, r.tx, r.top, r.base, r.end_x, rad, Some(&r.id));
+    let end = tight.meta[3].max(r.end_x);
+    Out {
+        pts: warp_root(src, tight.meta[0], tight.meta[1], tight.meta[2], end),
+        meta: vec![tight.meta[0], tight.meta[1], tight.meta[2], end],
+        ..tight
+    }
 }
 
 /// Final geometry (with writing: tight around the writing, otherwise as drawn) and the polyline.
@@ -1604,6 +1766,8 @@ const EQ_MAX_DIFF: f64 = 18.0;
 /// The peak of the ">" of a double arrow lies at least this share of its height away from its upper and lower
 /// end. A "7" or a leaning "1" has its corner at the very top (0 to about 0.2).
 const ARROW_PEAK_MIN: f32 = 0.3;
+/// The same for ≥ and ≤, which are more often written with an uneven angle.
+const COMPARE_PEAK_MIN: f32 = 0.27;
 
 /// Like [`straight_bar`], but also for slanted strokes (up to about 22°): x left, x right, average height.
 fn loose_bar(p: &[f32]) -> Option<[f32; 3]> {
@@ -1670,7 +1834,17 @@ fn equals_sign(s: &Ink, sf: &[f32; 3], ink: &[Ink], known: &HashSet<&str>) -> Op
             .filter(|i| i.id != s.id && i.id != c.id)
             .cloned()
             .collect();
-        let near = (x2 - x1).max(10.0);
+        if stem_at(&rest, x1, x2, yu, yl) {
+            continue; // E, F, I, ±
+        }
+        let (from, to) = (sf[0].min(cf[0]), sf[1].max(cf[1]));
+        if rest
+            .iter()
+            .any(|i| i.cx() > from && i.cx() < to && i.t < yu && i.b > yu + 0.2 * gap_y)
+        {
+            continue; // a digit beside the upper line and over the lower one: "-5" above a fraction bar
+        }
+        let near = (x2 - x1).max(4.0);
         if side(x1, x2, yu, &rest, "", true, near).is_some_and(|a| a[2] <= near)
             || side(x1, x2, yl, &rest, "", false, near).is_some_and(|a| a[2] <= near)
         {
@@ -1697,6 +1871,21 @@ fn equals_sign(s: &Ink, sf: &[f32; 3], ink: &[Ink], known: &HashSet<&str>) -> Op
     None
 }
 
+/// Does an upright stroke hold the two lines at `yu` and `yl` together (E, F, I) or cut through one of them (±)?
+/// Then they are no equals sign.
+fn stem_at(ink: &[Ink], x1: f32, x2: f32, yu: f32, yl: f32) -> bool {
+    let (tol, side) = (0.4 * (yl - yu), 0.2 * (x2 - x1));
+    crossed(&[x1, x2, yu], ink, "")
+        || crossed(&[x1, x2, yl], ink, "")
+        || ink.iter().any(|c| {
+            c.t <= yu + tol
+                && c.b >= yl - tol
+                && c.r - c.l <= 0.6 * (c.b - c.t)
+                && c.cx() >= x1 - side
+                && c.cx() <= x2 + side
+        })
+}
+
 /// Angle sign "<" or ">" from one stroke: end points and peak.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chevron {
@@ -1721,6 +1910,12 @@ impl Chevron {
         (self.a[1] - self.b[1]).abs().max(1.0)
     }
 }
+
+/// How far the lower end of the ">" in "≥" lies left of its peak, relative to the distance of its ends. The foot of a
+/// leaning "1" over a fraction bar reaches 0.25.
+const FOOT_REACH: f32 = 0.3;
+/// Largest bow of a leg of "<" or ">" relative to the distance of its ends.
+const LEG_BOW: f32 = 0.2;
 
 /// Recognizes "<" and ">": a stroke of two straight legs, open side roughly vertical (up to 45° inclination), peak
 /// not far from the middle; hand-drawn legs may be crooked.
@@ -1759,7 +1954,7 @@ pub fn chevron(p: &[f32]) -> Option<Chevron> {
     if !(-0.1..=0.95).contains(&along) {
         return None;
     }
-    // Both legs straight (deviation at most 14 % of the chord).
+    // Both legs straight. The bow of a "5", "3" or ")" is not: under one of them a line is an underline.
     let dev = (0..n)
         .map(|i| {
             let q = pt(i);
@@ -1770,7 +1965,7 @@ pub fn chevron(p: &[f32]) -> Option<Chevron> {
             }
         })
         .fold(0f32, f32::max);
-    if dev > 0.3 * chord {
+    if dev > LEG_BOW * chord {
         return None;
     }
     // Both ends lie on the same side of the peak and each at least a fifth of the chord away from it. A "1"
@@ -1833,6 +2028,16 @@ fn chevron_points(c: &Chevron) -> Vec<f32> {
 fn compare_sign(s: &Ink, ink: &[Ink], known: &HashSet<&str>) -> Option<Plan> {
     let pair = |chev_ink: &Ink, bar_ink: &Ink| -> Option<Plan> {
         let raw = chevron(&chev_ink.pts)?;
+        // A "7" or "1" over a bar is the start of a fraction: its corner is at the top, that of ">" near the middle.
+        let peak = (raw.apex[1] - raw.a[1].min(raw.b[1])) / raw.height();
+        if !(COMPARE_PEAK_MIN..=1.0 - COMPARE_PEAK_MIN).contains(&peak) {
+            return None;
+        }
+        let low = if raw.a[1] > raw.b[1] { raw.a } else { raw.b };
+        let chord = hypot(raw.a[0] - raw.b[0], raw.a[1] - raw.b[1]);
+        if raw.right && raw.apex[0] - low[0] < FOOT_REACH * chord {
+            return None;
+        }
         let chev = clean_chevron(&raw, None, None);
         let bf = loose_bar(&bar_ink.pts)?;
         let width = raw.r() - raw.l();
@@ -1844,6 +2049,17 @@ fn compare_sign(s: &Ink, ink: &[Ink], known: &HashSet<&str>) -> Option<Plan> {
         // Bar just below the angle.
         let gap = bf[2] - chev.bottom();
         if gap < -0.15 * h || gap > 0.7 * h + 3.0 {
+            return None;
+        }
+        // Other writing on the same bar: it underlines a word, or is a fraction bar.
+        if ink.iter().any(|c| {
+            c.id != chev_ink.id
+                && c.id != bar_ink.id
+                && c.cx() >= bf[0]
+                && c.cx() <= bf[1]
+                && c.b - c.t >= 0.3 * h
+                && (c.b - raw.bottom()).abs() <= 0.5 * h
+        }) {
             return None;
         }
         let y = (chev.bottom() + 0.18 * h + 1.5).max(bf[2].min(chev.bottom() + 0.5 * h));
@@ -1886,7 +2102,7 @@ fn compare_sign(s: &Ink, ink: &[Ink], known: &HashSet<&str>) -> Option<Plan> {
 
 /// ">" directly right of two strokes one below the other: double arrow ⇒. The two strokes then reach up to the
 /// peak of the angle. A digit after an equals sign ("= 7", "= 1") is far more common than an arrow, so here,
-/// unlike for ≥, a ">" written like a "7" does not count.
+/// a ">" written like a "7" does not count.
 fn implies_sign(s: &Ink, ink: &[Ink]) -> Option<Plan> {
     let chev = chevron(&s.pts).filter(|c| c.right)?;
     let peak = (chev.apex[1] - chev.a[1].min(chev.b[1])) / chev.height();
@@ -2673,18 +2889,24 @@ mod tests {
     }
 
     #[test]
-    fn a_greater_sign_written_like_a_seven_is_recognized() {
+    fn a_seven_over_a_bar_starts_a_fraction_and_is_no_greater_or_equal_sign() {
         // As written by hand: short first leg, peak close to the start, long leg back to the left.
         let hook = poly("h", &[(130., 90.), (141., 92.), (129., 113.)]);
         assert!(chevron(&hook.pts).is_some_and(|c| c.right));
-        // ≥: the "7" with a bar below it. After an equals sign it stays a digit, see
-        // `a_seven_or_one_after_an_equals_sign_stays_a_digit`.
+        // The same strokes are the start of "7/2", which is far more common than such a "≥" (user report 2026-12-31).
         let bar = poly("b", &[(126., 118.), (142., 118.5)]);
         let all = vec![hook.clone(), bar.clone()];
         for last in [&bar, &hook] {
-            let (plan, _) = process(last, &all, &[], &[], &none());
-            assert_eq!(plan.expect("≥").sign, CompareSign::Compare);
+            assert!(process(last, &all, &[], &[], &none()).0.is_none());
         }
+        // With a "2" below, the bar becomes a fraction bar.
+        let two = poly(
+            "t",
+            &[(130., 124.), (139., 127.), (130., 140.), (140., 140.)],
+        );
+        let all = [hook, bar, two.clone()];
+        let plan = process(&two, &all, &[], &[], &none()).0.expect("7/2");
+        assert!(plan.sign == CompareSign::None && !plan.outs[0].is_root);
     }
 
     #[test]
@@ -2833,6 +3055,142 @@ mod tests {
             let (plan, _) = process(&c, &all, &[], &[], &none());
             assert_eq!(plan.expect("⇒").sign, CompareSign::Implies);
         }
+    }
+
+    #[test]
+    fn the_bar_between_two_small_digits_is_a_fraction_bar() {
+        // Digits 9 points high (3 mm), the bar only 7 points long.
+        let up = poly("u", &[(101., 88.), (105., 91.), (101., 94.), (105., 97.)]);
+        let bar = poly("b", &[(100., 100.), (107., 100.2)]);
+        let down = poly(
+            "d",
+            &[(101., 103.), (105., 106.), (101., 109.), (105., 112.)],
+        );
+        for last in [&bar, &down] {
+            let all = [up.clone(), bar.clone(), down.clone()];
+            let (plan, note) = process(last, &all, &[], &[], &none());
+            let plan = plan.unwrap_or_else(|| panic!("fraction bar: {note:?}"));
+            assert!(!plan.outs[0].is_root && !plan.outs[0].is_stroke);
+        }
+        // A minus between two lines of writing is as short, but the lines are further away.
+        let far = Ink::new(
+            "f",
+            down.pts
+                .chunks(3)
+                .flat_map(|p| [p[0], p[1] + 10., p[2]])
+                .collect(),
+        );
+        let all = [up, bar.clone(), far];
+        assert!(process(&bar, &all, &[], &[], &none()).0.is_none());
+    }
+
+    #[test]
+    fn a_root_drawn_first_keeps_its_length_while_the_radicand_is_written() {
+        let sign = poly(
+            "s",
+            &[
+                (100., 110.),
+                (104., 108.),
+                (108., 120.),
+                (114., 98.),
+                (160., 98.),
+            ],
+        );
+        let (plan, _) = process(&sign, std::slice::from_ref(&sign), &[], &[], &none());
+        let mut out = plan.expect("root").outs.remove(0);
+        let end = out.meta[3];
+        // Three digits one after the other: the first one must not pull the root together.
+        let mut ink = vec![Ink::new("r0", out.pts.clone())];
+        for (i, x) in [118., 131., 144.].into_iter().enumerate() {
+            let d = poly(
+                &format!("d{i}"),
+                &[(x, 104.), (x + 7., 108.), (x, 113.), (x + 7., 118.)],
+            );
+            ink.push(d.clone());
+            let id = ink[0].id.clone();
+            let root = RootRef {
+                id,
+                tx: out.meta[0],
+                top: out.meta[1],
+                base: out.meta[2],
+                end_x: out.meta[3],
+            };
+            let (plan, _) = process(&d, &ink, &[], &[root], &none());
+            out = plan
+                .unwrap_or_else(|| panic!("digit {i} belongs to the root"))
+                .outs
+                .remove(0);
+            assert!(out.meta[3] >= end, "end {} after digit {i}", out.meta[3]);
+            ink[0] = Ink::new(&format!("r{}", i + 1), out.pts.clone());
+        }
+    }
+
+    #[test]
+    fn a_tall_narrow_root_needs_writing_under_its_short_overbar() {
+        let sign = poly(
+            "s",
+            &[
+                (98., 118.),
+                (101., 116.),
+                (106., 130.),
+                (112., 90.),
+                (125., 90.),
+            ],
+        );
+        let digit = poly(
+            "d",
+            &[(113., 96.), (119., 104.), (113., 112.), (119., 124.)],
+        );
+        assert!(
+            process(&sign, std::slice::from_ref(&sign), &[], &[], &none())
+                .0
+                .is_none()
+        );
+        let all = [sign.clone(), digit.clone()];
+        for last in [&sign, &digit] {
+            let (plan, _) = process(last, &all, &[], &[], &none());
+            assert!(plan.expect("root").outs[0].is_root);
+        }
+    }
+
+    #[test]
+    fn lines_of_letters_and_plus_minus_are_no_equals_sign() {
+        let upper = poly("u", &[(100., 90.), (110., 90.)]);
+        let lower = poly("l", &[(100., 98.), (109., 98.)]);
+        let equals = |stem: &Ink| {
+            let all = [stem.clone(), upper.clone(), lower.clone()];
+            process(&lower, &all, &[], &[], &none())
+                .0
+                .is_some_and(|p| p.sign == CompareSign::Equals)
+        };
+        assert!(!equals(&poly("F", &[(100., 90.), (100., 107.)])));
+        assert!(!equals(&poly("I", &[(105., 90.), (105., 98.)])));
+        assert!(!equals(&poly("+", &[(105., 85.), (105., 95.)])));
+        assert!(equals(&poly("one", &[(90., 84.), (90., 104.)])));
+    }
+
+    #[test]
+    fn an_underlined_digit_is_no_compare_sign() {
+        let five = poly(
+            "five",
+            &[
+                (102., 90.),
+                (101., 96.),
+                (106., 96.),
+                (110., 100.),
+                (107., 105.),
+                (100., 104.),
+            ],
+        );
+        let line = poly("line", &[(99., 109.), (112., 109.)]);
+        let all = [five, line.clone()];
+        assert!(process(&line, &all, &[], &[], &none()).0.is_none());
+        // Nor is a word that contains an angle.
+        let angle = poly("v", &[(100., 90.), (110., 97.), (100., 104.)]);
+        let next = poly("n", &[(115., 90.), (120., 97.), (115., 104.), (121., 104.)]);
+        let line = poly("line", &[(99., 109.), (122., 109.)]);
+        let all = [angle, next, line.clone()];
+        assert!(process(&line, &all, &[], &[], &none()).0.is_none());
     }
 
     #[test]
