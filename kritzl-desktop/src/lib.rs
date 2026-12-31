@@ -3860,6 +3860,15 @@ impl eframe::App for App {
                 ..Default::default()
             });
         }
+        #[cfg(target_os = "android")]
+        {
+            let sample_ns = pen
+                .samples
+                .last()
+                .and_then(|sample| sample.time_ms)
+                .map_or(0, |ms| (ms * 1_000_000.0) as i64);
+            crate::native_latency::note_frame_sample(sample_ns);
+        }
         if self.show_stats {
             if self.frames.len() > 1 {
                 // Let the last measured frames age out when input stops.
@@ -4300,6 +4309,13 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
     }
     // Java helper for the system file picker (SAF), see kritzl-android/java.
     crate::dialoge::init_android_helper(app.vm_as_ptr(), app.activity_as_ptr());
+    winit::platform::android::set_frame_requester(std::sync::Arc::new(
+        crate::dialoge::request_frame,
+    ));
+    crate::native_latency::set_frame_log(crate::dialoge::frame_log_enabled());
+    // `boost_process` is Windows process-wide power/priority only; on Android thread priority is
+    // covered here by `boost_ui` (nice -4 on android_main, ordinary SCHED_OTHER).
+    crate::native_latency::boost_ui();
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log_crash(&format!(
@@ -4314,6 +4330,27 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
             wgpu_setup: eframe::egui_wgpu::WgpuSetup::CreateNew(
                 eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle(),
             ),
+            // Tablet pen: no frame queue like on desktop (docs/stift-latenz/PERFORMANCE_RULES.md). The default
+            // `AutoVsync` with two queued frames lets the stroke trail the pen by one to two display frames.
+            // The tablet GPU supports Mailbox, not Immediate. Two images limit the presented queue depth;
+            // Choreographer pacing in the patched winit releases at most one redraw per display vsync.
+            surface: eframe::SurfaceConfig {
+                present_mode: eframe::wgpu::PresentMode::AutoNoVsync,
+                desired_maximum_frame_latency: Some(1),
+            },
+            native_surface: eframe::egui_wgpu::NativeSurfaceOptions {
+                // Keep the present synchronous on the UI thread on Android: paced `present` takes
+                // 0.6–0.9 ms with two images (`desired_maximum_frame_latency = 1`, mailbox), while a
+                // surface worker adds a thread hand-off, a separate acquire wake-up and an unboosted
+                // thread (`SurfaceWorker::start` without `init_thread`).
+                worker: false,
+                timing: Some(std::sync::Arc::new(crate::native_latency::record)),
+                wants_image: Some(std::sync::Arc::new(crate::native_latency::wants_image)),
+                // Mobile GPUs pay heavily for full-window redraws: reuse the retained image and only
+                // redraw the changed region (falls back to a full frame if the surface lacks COPY_DST).
+                retained: std::env::var_os("KRITZL_FULL_FRAMES").is_none(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()
