@@ -109,7 +109,7 @@ fn writable(dir: &std::path::Path) -> bool {
 /// Path of a folder chosen in Android's picker: `provider` and folder `id` of the tree address (`primary:Notes`,
 /// `1A2B-3C4D:Notes` on a memory card, `raw:/storage/…` from Downloads), `storage` is the shared storage
 /// (`/storage/emulated/0`). `None` for folders without a path on the device (cloud apps).
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", all(test, unix)))]
 fn tree_path(provider: &str, id: &str, storage: &str) -> Option<PathBuf> {
     let storage = std::path::Path::new(storage);
     let path = match provider {
@@ -1215,10 +1215,14 @@ pub fn save_file(
 
 #[cfg(test)]
 mod tests {
-    use super::{mime_types, tree_path};
+    use super::mime_types;
+    #[cfg(unix)]
+    use super::tree_path;
+    #[cfg(unix)]
     use std::path::PathBuf;
 
     #[test]
+    #[cfg(unix)] // Android paths use Unix semantics, even when tested on a host.
     fn a_folder_from_the_android_picker_becomes_a_path() {
         let docs = "com.android.externalstorage.documents";
         let downloads = "com.android.providers.downloads.documents";
