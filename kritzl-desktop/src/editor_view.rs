@@ -226,8 +226,20 @@ impl Editor {
             let free = rect.width() - self.inset_left - self.inset_right;
             // Cards may sit on both page edges (comments can be dragged to the left).
             let (left, right) = self.margin_reserves(free);
-            self.zoom = ((free - left - right - 32.0) / page_w).max(0.1);
             let top = self.page_fit_top_margin();
+            let height_fit = self.pdf_fit_height && self.has_pdf_background();
+            let horizontal_space = free - left - right;
+            self.zoom = if height_fit {
+                let page_height = (self.page_ref().h as f32).max(1.0);
+                ((rect.height() - self.inset_bottom - top - 16.0) / page_height).clamp(0.1, 8.0)
+            } else {
+                ((horizontal_space - 32.0) / page_w).max(0.1)
+            };
+            let margin = if height_fit {
+                ((horizontal_space - page_w * self.zoom) / 2.0).max(16.0)
+            } else {
+                16.0
+            };
             // A page with comment pages: the whole row is fitted (`page_w` is its width), the current page may
             // be one to the right.
             let row_left = if self.scroll_mode() {
@@ -235,7 +247,7 @@ impl Editor {
             } else {
                 self.row_left()
             };
-            self.offset = vec2(self.inset_left + 16.0 + left + row_left * self.zoom, top);
+            self.offset = vec2(self.inset_left + margin + left + row_left * self.zoom, top);
         }
         self.fit_zoom = self.zoom;
         self.invalidate_shapes();

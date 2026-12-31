@@ -89,6 +89,10 @@ impl Editor {
         let Some(r) = self.zoom_rect(canvas) else {
             return;
         };
+        self.zoom_controls(ui, r, th, icons);
+    }
+
+    pub(super) fn zoom_controls(&mut self, ui: &mut Ui, r: Rect, th: &Theme, icons: &mut Icons) {
         let p = ui.painter().clone();
         let (bg, fg) = if th.dark {
             (Color32::from_rgb(0x3A, 0x3C, 0x42), Color32::WHITE)
@@ -157,26 +161,38 @@ impl Editor {
             let z = self.zoom_step(true);
             self.zoom_to(z);
         }
-        if fitted.clicked() {
+        let pdf = self.has_pdf_background();
+        let mut fit = None;
+        if pdf {
+            egui::Popup::menu(&fitted)
+                .app_menu()
+                .frame(pointer::menu_frame(ui, th))
+                .align(egui::RectAlign::TOP_END)
+                .show(|ui| fit = self.pdf_fit_menu(ui, th, icons));
+        } else if fitted.clicked() {
             self.fit_pending = true;
         }
         let mut chosen = None;
-        let mut fit_from_menu = false;
         egui::Popup::menu(&percent)
             .app_menu()
+            .frame(pointer::menu_frame(ui, th))
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(150.0);
                 for level in PRESETS.iter().rev() {
                     let on = ((self.zoom * 100.0).round() as u32) == *level;
-                    if ui.selectable_label(on, format!("{level} %")).clicked() {
+                    if pointer::menu_choice(ui, icons, th, &format!("{level} %"), on).clicked() {
                         chosen = Some(*level as f32 / 100.0);
                         ui.close();
                     }
                 }
                 ui.separator();
-                if ui.button(crate::i18n::t("Seite einpassen")).clicked() {
-                    fit_from_menu = true;
+                if pdf {
+                    fit = self.pdf_fit_menu(ui, th, icons);
+                } else if pointer::menu_row(ui, icons, th, "r_fit", "Seite einpassen", "", true)
+                    .clicked()
+                {
+                    fit = Some(false);
                     ui.close();
                 }
                 ui.separator();
@@ -209,9 +225,20 @@ impl Editor {
         if let Some(z) = chosen {
             self.zoom_to(z);
         }
-        if fit_from_menu {
+        if let Some(height) = fit {
+            self.pdf_fit_height = height;
             self.fit_pending = true;
         }
+    }
+
+    fn pdf_fit_menu(&self, ui: &mut Ui, th: &Theme, icons: &mut Icons) -> Option<bool> {
+        for (height, label) in [(false, "An Breite anpassen"), (true, "An Höhe anpassen")] {
+            if pointer::menu_choice(ui, icons, th, label, self.pdf_fit_height == height).clicked() {
+                ui.close();
+                return Some(height);
+            }
+        }
+        None
     }
 }
 
@@ -268,5 +295,49 @@ mod tests {
             ],
         );
         assert!(ed.elements().is_empty());
+    }
+
+    #[test]
+    fn pdf_fit_width_and_height_use_different_viewport_dimensions() {
+        let mut ed = editor_pages(1, Tool::Pen("BALLPOINT"));
+        ed.file.meta.pages[0]
+            .extra
+            .insert("src".into(), "sample.pdf".into());
+        let ctx = egui::Context::default();
+        frame_with(&mut ed, &ctx, vec![], vec![]);
+        let rect = ed.canvas_rect.unwrap();
+        let width = ed.zoom * ed.page_ref().w as f32;
+        assert!((width - (rect.width() - ed.inset_left - ed.inset_right - 32.0)).abs() < 0.01);
+
+        ed.pdf_fit_height = true;
+        ed.fit_pending = true;
+        frame_with(&mut ed, &ctx, vec![], vec![]);
+        let height = ed.zoom * ed.page_ref().h as f32;
+        let top = ed.page_fit_top_margin();
+        assert!((height - (rect.height() - ed.inset_bottom - top - 16.0)).abs() < 0.01);
+        assert!(ed.zoom * (ed.page_ref().w as f32) < width);
+    }
+
+    #[test]
+    fn pdf_controls_use_the_interface_pen_cursor_instead_of_the_sheet_cursor() {
+        let mut ed = editor_pages(2, Tool::Eraser);
+        ed.file.meta.pages[0]
+            .extra
+            .insert("src".into(), "sample.pdf".into());
+        ed.hover_dot = false;
+        let ctx = egui::Context::default();
+        frame_with(&mut ed, &ctx, vec![], vec![]);
+        let canvas = ed.canvas_rect.unwrap();
+        let color = Color32::from_rgb(1, 2, 3);
+        for at in [
+            Editor::nav_rect(canvas).center(),
+            ed.zoom_rect(canvas).unwrap().center(),
+        ] {
+            assert_eq!(ed.pen_cursor_color(&ctx, at, true, color), Some(color));
+        }
+        assert_eq!(
+            ed.pen_cursor_color(&ctx, canvas.center(), true, color),
+            None
+        );
     }
 }
