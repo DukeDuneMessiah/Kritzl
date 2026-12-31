@@ -5552,8 +5552,7 @@ impl Editor {
             .clicked()
             && let Some(prev) = prev
         {
-            self.save_or_toast_in_background();
-            self.go_aligned(prev, scroll::Align::Top);
+            self.navigate_to_page(prev);
         }
         if ui
             .interact(
@@ -5565,10 +5564,14 @@ impl Editor {
             .clicked()
             && let Some(next) = next
         {
-            self.save_or_toast_in_background();
-            self.go_aligned(next, scroll::Align::Top);
+            self.navigate_to_page(next);
         }
         self.page_list_popup(&list, th, icons, egui::RectAlign::TOP_END);
+    }
+
+    fn navigate_to_page(&mut self, page: usize) {
+        self.save_or_toast_in_background();
+        self.go_aligned(page, scroll::Align::Top);
     }
 
     /// Dropdown of the pill: colors and width (like ToolOptions in the app).
@@ -6751,6 +6754,28 @@ impl Editor {
         if self.dismiss_chart_actions(ctx) || ctx.egui_wants_keyboard_input() {
             return;
         }
+        if ctx.input(|i| {
+            i.modifiers.is_none()
+                && (i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowDown))
+        }) && self.has_pdf_background()
+            && !self.input_blocked
+            && self.presentation.is_none()
+            && self.changes.is_none()
+            && self.pointer.menu.is_none()
+            && !self.drawing()
+            && !self.erasing
+            && !self.has_open_popup(ctx)
+        {
+            let forward = ctx.input_mut(|i| {
+                let down = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+                down
+            });
+            if let Some(page) = self.step_page(forward) {
+                self.navigate_to_page(page);
+            }
+            return;
+        }
         // The open snippet bar closes itself on Escape; everything else (copy, cut, paste, undo) keeps working.
         if self.block_gallery.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -6857,6 +6882,57 @@ impl Editor {
                 .editor
                 .as_ref()
                 .is_some_and(|right| right.drawing())
+    }
+}
+
+#[cfg(test)]
+mod pdf_keyboard_tests {
+    use super::*;
+
+    #[test]
+    fn plain_arrows_turn_pdf_pages_without_taking_over_text_editing_or_paper() {
+        use egui::{Key, Modifiers};
+
+        let mut ed = test_util::editor_pages(3, Tool::Pen("BALLPOINT"));
+        let ctx = egui::Context::default();
+        let press = |ed: &mut Editor, key, modifiers, text_focus| {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![
+                        egui::Event::ModifiersChanged(modifiers),
+                        egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ui| {
+                    if text_focus {
+                        ui.memory_mut(|m| m.request_focus(egui::Id::unique("pdf_text_field")));
+                    }
+                    ed.shortcuts(ui.ctx());
+                },
+            );
+        };
+        press(&mut ed, Key::ArrowDown, Modifiers::NONE, false);
+        assert_eq!(ed.page, 0, "paper keeps its existing bindings");
+        for page in &mut ed.file.meta.pages {
+            page.extra.insert("src".into(), "sample.pdf".into());
+        }
+        press(&mut ed, Key::ArrowUp, Modifiers::NONE, false);
+        assert_eq!(ed.page, 0, "the first page has no previous page");
+        press(&mut ed, Key::ArrowDown, Modifiers::SHIFT, false);
+        assert_eq!(ed.page, 0, "modified arrows are left to other actions");
+        press(&mut ed, Key::ArrowDown, Modifiers::NONE, false);
+        assert_eq!(ed.page, 1);
+        press(&mut ed, Key::ArrowUp, Modifiers::NONE, false);
+        assert_eq!(ed.page, 0);
+        press(&mut ed, Key::ArrowDown, Modifiers::NONE, true);
+        assert_eq!(ed.page, 0, "the focused field owns the arrow keys");
     }
 }
 
