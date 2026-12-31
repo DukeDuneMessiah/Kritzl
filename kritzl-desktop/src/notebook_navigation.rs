@@ -584,6 +584,21 @@ impl Navigation {
         ed: &mut Editor,
         icons: &mut icons::Icons,
     ) -> Option<String> {
+        let mut list;
+        let ui = if ed.pdf_footer_fits(ui.max_rect()) {
+            let mut bounds = ui.max_rect();
+            bounds.max.y = ed.pdf_sidebar_controls(ui, bounds, th, icons);
+            ed.pdf_navigation_docked = true;
+            list = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("pdf_page_list")
+                    .max_rect(bounds),
+            );
+            list.set_clip_rect(ui.clip_rect().intersect(bounds));
+            &mut list
+        } else {
+            ui
+        };
         let mut action = add_page_split_button(ui, th, height, ed, icons);
         ui.add_space(4.0);
         let (active_row, pages) = ed.navigation_page_indices();
@@ -1494,12 +1509,16 @@ impl App {
             (full.width() * 0.2).clamp(170.0, 220.0)
         }
         .clamp(120.0, 320.0);
+        let page_list_min = self
+            .editor
+            .as_ref()
+            .map_or(130.0, Editor::navigation_page_list_min_width);
         let mut pag_w = if self.cfg.settings.navigation_pages_width > 0.0 {
             self.cfg.settings.navigation_pages_width
         } else {
             (full.width() * 0.16).clamp(140.0, 190.0)
         }
-        .clamp(130.0, 320.0);
+        .clamp(page_list_min, 320.0);
         if compact {
             area.max.y = area.top() + area.height() * 0.36;
             body.min.y = area.bottom();
@@ -1645,7 +1664,8 @@ impl App {
                 let (dx, done) = column_divider(ui, th, area.right(), y, "nav_split_right");
                 if dx != 0.0 {
                     if pages {
-                        self.cfg.settings.navigation_pages_width = (pag_w + dx).clamp(130.0, 320.0);
+                        self.cfg.settings.navigation_pages_width =
+                            (pag_w + dx).clamp(page_list_min, 320.0);
                     } else {
                         self.cfg.settings.navigation_sections_width =
                             (sec_w + dx).clamp(120.0, 320.0);

@@ -2558,6 +2558,7 @@ impl eframe::App for App {
         };
         if let Some(ed) = &mut self.editor {
             ed.history_in_head = history_in_head;
+            ed.pdf_navigation_docked = false;
         }
         let mut navigation_body;
         let ui = if self.uses_notebook_navigation() && self.navigation.is_expanded() {

@@ -187,6 +187,7 @@ impl Editor {
         ratio: f32,
     ) {
         let mut right = Editor::new(file, None);
+        right.show_pages = false;
         right.pdf_direct = Some(pdf);
         self.split.pdf = true;
         self.split.open = true;
@@ -558,6 +559,7 @@ impl Split {
     }
     fn install(&mut self, file: KritzlFile, path: Option<PathBuf>, tools: Tools) {
         let mut editor = Editor::new(file, path);
+        editor.show_pages = false;
         tools.apply(&mut editor);
         self.editor = Some(Box::new(editor));
         self.pdf = false;
