@@ -21,7 +21,20 @@ pub(super) struct MathState {
     pub(super) no_compare: bool,
     pub(super) no_implies: bool,
     pub(super) no_brackets: bool,
+    /// The choice in the menu changed; the host puts it into the settings ([`Editor::take_math_off`]).
+    off_changed: bool,
 }
+
+/// Names of the functions in the setting `mathOff`, in the order of [`Editor::math_off`].
+const OFF_NAMES: [&str; 7] = [
+    "root",
+    "bar",
+    "underline",
+    "equals",
+    "compare",
+    "implies",
+    "brackets",
+];
 
 fn pts_f32(p: &[f64]) -> Vec<f32> {
     p.iter().map(|v| *v as f32).collect()
@@ -123,6 +136,50 @@ fn math_ink(stroke: &kritzl_core::model::Stroke) -> bool {
 }
 
 impl Editor {
+    /// The switched-off functions, in the order of [`OFF_NAMES`].
+    pub(super) fn math_off(&self) -> [bool; 7] {
+        let m = &self.math;
+        [
+            m.no_root,
+            m.no_bar,
+            m.no_underline,
+            m.no_equals,
+            m.no_compare,
+            m.no_implies,
+            m.no_brackets,
+        ]
+    }
+
+    pub(super) fn set_math_off(&mut self, off: [bool; 7]) {
+        let m = &mut self.math;
+        [
+            m.no_root,
+            m.no_bar,
+            m.no_underline,
+            m.no_equals,
+            m.no_compare,
+            m.no_implies,
+            m.no_brackets,
+        ] = off;
+    }
+
+    /// Takes over the switched-off functions from the settings (runs per frame: a few short comparisons, no copy).
+    pub fn sync_math_off(&mut self, names: &[String]) {
+        self.set_math_off(OFF_NAMES.map(|name| names.iter().any(|n| n == name)));
+    }
+
+    /// A new choice from the menu, once, for the settings: it applies to every notebook and after a restart.
+    pub fn take_math_off(&mut self) -> Option<Vec<String>> {
+        std::mem::take(&mut self.math.off_changed).then(|| {
+            OFF_NAMES
+                .iter()
+                .zip(self.math_off())
+                .filter(|(_, off)| *off)
+                .map(|(name, _)| name.to_string())
+                .collect()
+        })
+    }
+
     /// Takes over the taught examples from the settings text. Reads only when the text changed (cheap per frame).
     pub fn sync_templates(&mut self, text: &str) {
         if self.templates_src != text {
@@ -220,6 +277,7 @@ impl Editor {
 
     /// Menu on long press (or right-click) on "Mathe": switch functions on and off individually.
     pub(super) fn math_menu_items(&mut self, ui: &mut Ui, th: &Theme) {
+        let before = self.math_off();
         ui.label(crate::i18n::t("Mathe-Modus: Das wird angepasst"));
         let (mut root, mut bar, mut under) = (
             !self.math.no_root,
@@ -257,6 +315,7 @@ impl Editor {
         self.math.no_compare = !cmp;
         self.math.no_implies = !imp;
         self.math.no_brackets = !br;
+        self.math.off_changed |= self.math_off() != before;
         pointer::menu_separator(ui, th);
         if pointer::menu_row(
             ui,
@@ -626,6 +685,57 @@ mod tests {
         assert!(!ed.try_math(&b), "Bruchstriche aus: Strich bleibt Schrift");
         ed.math.no_bar = false;
         assert!(ed.try_math(&b));
+    }
+
+    #[test]
+    fn switched_off_math_functions_carry_over_to_the_next_notebook() {
+        let mut ed = editor();
+        ed.sync_math_off(&[]);
+        assert_eq!(ed.take_math_off(), None, "nothing chosen, nothing to save");
+
+        // Click the first checkbox of the real menu ("Bruchstriche").
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let th = Theme::LIGHT;
+        let frame = |ed: &mut Editor, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| ed.math_menu_items(ui, &th));
+            out.textures_delta.clear();
+            out.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text() == crate::i18n::t("Bruchstriche") => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+        };
+        frame(&mut ed, vec![]);
+        let pos = frame(&mut ed, vec![]).expect("checkbox");
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut ed, vec![egui::Event::PointerMoved(pos), button(true)]);
+        frame(&mut ed, vec![button(false)]);
+        let saved = ed.take_math_off().expect("the choice goes to the settings");
+        assert_eq!(saved, ["bar"]);
+        assert_eq!(ed.take_math_off(), None, "saved once");
+
+        // Another notebook is a new editor that reads the settings.
+        let mut next = editor();
+        next.append_element(digit("z1", 100.0, 100.0, 118.0, 130.0));
+        next.append_element(digit("n1", 100.0, 160.0, 118.0, 190.0));
+        next.math_mode = true;
+        next.sync_math_off(&saved);
+        let b = bar("b", 80.0, 140.0, 145.0);
+        assert!(!next.try_math(&b), "still switched off");
+        next.sync_math_off(&[]);
+        assert!(next.try_math(&b));
     }
 
     #[test]

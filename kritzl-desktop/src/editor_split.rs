@@ -1123,6 +1123,7 @@ impl Split {
             ed.scribble_erase = primary.scribble_erase;
             ed.scribble_erase_turns = primary.scribble_erase_turns;
             ed.math_mode = primary.math_mode;
+            ed.set_math_off(primary.math_off());
             ed.templates = primary.templates.clone();
             ed.templates_src.clone_from(&primary.templates_src);
             ed.schematic_mode = primary.schematic_mode;

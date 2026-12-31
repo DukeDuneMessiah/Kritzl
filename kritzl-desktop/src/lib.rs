@@ -2622,6 +2622,11 @@ impl eframe::App for App {
             ed.scribble_erase = self.cfg.settings.scribble_erase;
             ed.scribble_erase_turns = self.cfg.settings.scribble_erase_turns;
             ed.math_mode = self.cfg.settings.math_mode;
+            if let Some(off) = ed.take_math_off() {
+                self.cfg.settings.math_off = off;
+                let _ = self.cfg.save();
+            }
+            ed.sync_math_off(&self.cfg.settings.math_off);
             ed.sync_templates(&self.cfg.settings.math_templates);
             ed.schematic_mode = self.cfg.settings.schematic_mode;
             // Top tool row (classic view): the tool row takes the top, so the selection bar sits at the selection.

@@ -214,6 +214,10 @@ pub struct Settings {
     /// the legacy Android app does not know it and keeps it as an unknown field).
     #[serde(rename = "mathMode")]
     pub math_mode: bool,
+    /// Single functions of math mode that are switched off, by name (`bar`, `root`, `underline`, `equals`, `compare`,
+    /// `implies`, `brackets`). Empty: all on.
+    #[serde(rename = "mathOff")]
+    pub math_off: Vec<String>,
     /// The user's own examples of math signs, as written by `stroke_template::TemplateSet::to_json` (empty: none
     /// taught). Local to the device; "Transfer settings" carries them along.
     #[serde(rename = "mathTemplates")]
@@ -723,6 +727,7 @@ impl Default for Settings {
             scribble_erase: false,
             scribble_erase_turns: crate::scribble_erase::DEFAULT_TURNS,
             math_mode: false,
+            math_off: Vec::new(),
             math_templates: String::new(),
             schematic_mode: false,
             side_button_eraser: true,

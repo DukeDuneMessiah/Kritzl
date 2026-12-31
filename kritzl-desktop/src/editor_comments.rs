@@ -982,15 +982,7 @@ impl Editor {
             self.hover_dot,
             self.hover_opacity,
         );
-        let math_off = [
-            self.math.no_root,
-            self.math.no_bar,
-            self.math.no_underline,
-            self.math.no_equals,
-            self.math.no_compare,
-            self.math.no_implies,
-            self.math.no_brackets,
-        ];
+        let math_off = self.math_off();
         let Some(draft) = &mut self.comment else {
             return;
         };
@@ -1017,15 +1009,7 @@ impl Editor {
             ink.hover_dot,
             ink.hover_opacity,
         ) = drawing;
-        [
-            ink.math.no_root,
-            ink.math.no_bar,
-            ink.math.no_underline,
-            ink.math.no_equals,
-            ink.math.no_compare,
-            ink.math.no_implies,
-            ink.math.no_brackets,
-        ] = math_off;
+        ink.set_math_off(math_off);
         if draft.seen_tool.as_ref() != Some(&(tool, preset.clone())) {
             draft.seen_tool = Some((tool, preset.clone()));
             draft.ink.held_tool = None;

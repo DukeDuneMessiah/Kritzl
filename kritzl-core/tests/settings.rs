@@ -134,6 +134,7 @@ fn simplified_interface_is_off_by_default_and_roundtrips() {
 fn math_mode_is_off_by_default_and_roundtrips_with_future_fields() {
     let defaults = Settings::default();
     assert!(!defaults.math_mode);
+    assert!(defaults.math_off.is_empty(), "all functions on");
     let old: Settings = serde_json::from_value(json!({"shapeRecog": false})).unwrap();
     assert!(!old.math_mode, "ältere Dateien ohne das Feld");
     let mut on: Settings = serde_json::from_value(json!({"mathMode": true, "future": 1})).unwrap();

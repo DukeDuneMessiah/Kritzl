@@ -32,6 +32,8 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
   page below.
 - **Look of shapes** (clean, hand-drawn, sketchy) had no effect while drawing circuits was on.
 - **Paper color got lost** on comment pages, in saved page templates and on a page added after an endless page.
+- **Switched-off math functions stay off:** what you deselect under "Math functions …" now applies to every notebook and
+  is still off after a restart.
 
 ## v0.8.3
 
