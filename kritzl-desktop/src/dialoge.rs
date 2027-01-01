@@ -58,8 +58,14 @@ pub fn pick_folder(_title: &str) -> Option<PathBuf> {
         return None;
     }
     let mut lines = picked.lines();
-    let folder = lines
-        .next()
+    let provider = lines.next();
+    if provider == Some(GOOGLE_DRIVE_DOCUMENTS) {
+        show_note(
+            "Google Drive ist noch nicht als Notizbuchordner verfügbar. Wähle einen lokalen Ordner.",
+        );
+        return None;
+    }
+    let folder = provider
         .zip(lines.next())
         .zip(lines.next())
         .and_then(|((provider, id), storage)| tree_path(provider, id, storage))
@@ -71,6 +77,9 @@ pub fn pick_folder(_title: &str) -> Option<PathBuf> {
     }
     folder
 }
+
+#[cfg(any(target_os = "android", all(test, unix)))]
+const GOOGLE_DRIVE_DOCUMENTS: &str = "com.google.android.apps.docs.storage";
 
 /// Android: a short system message in the app's language (also above the system's own pages).
 #[cfg(target_os = "android")]
@@ -1262,7 +1271,7 @@ mod tests {
             path("/storage/emulated/0/Download")
         );
         // Cloud apps and media ids have no path; nothing leads out of the chosen storage.
-        assert_eq!(at("com.google.android.apps.docs.storage", "acc=1"), None);
+        assert_eq!(at(super::GOOGLE_DRIVE_DOCUMENTS, "acc=1"), None);
         assert_eq!(at(downloads, "msd:42"), None);
         assert_eq!(at(docs, "primary:../../data"), None);
     }

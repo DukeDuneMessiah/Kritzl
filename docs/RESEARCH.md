@@ -98,6 +98,17 @@ findable:
 | Reference apps | EMR Scribe, Hougaard Whiteboard, DotNetCampus.InkCanvas, InkCanvasForClass, Openote, Xournal++: compare concrete input/render paths instead of blanket performance promises |
 | Measurement | ETW/WPA, GPUView, PresentMon and external input-to-photon measurement; app trace and predictor replay alone do not measure physical total latency |
 
+## Google Drive folder sync
+
+- [Android Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files) returns a
+  provider URI from the folder picker. Persisting the permission allows the Android app to reuse that URI after a restart.
+- [Drive API scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) and the
+  [native Google Picker](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker) describe per-file
+  grants. The native picker is limited to `drive.file`. Access to existing and newly added children of a linked folder needs
+  testing with the app's registered OAuth clients on both platforms.
+- [Drive file creation](https://developers.google.com/workspace/drive/api/guides/create-file) supports preallocated file IDs
+  for idempotent retries. Verify conditional replacement and trash against Drive's actual behavior before enabling write sync.
+
 ## Next technical step
 
 Reproduce the active Rust predictor and its desktop use with the earlier recordings. Investigate time assumptions, short
