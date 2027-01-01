@@ -6,6 +6,7 @@
 use super::*;
 use kritzl_core::angle_shape::{self, Angle, Mark};
 use kritzl_core::signal_domain;
+use kritzl_core::sketch::{self, Sketch};
 use kritzl_core::wave::{MM_PER_POINT, Wave};
 
 /// Room around an angle's value for a tap, in screen points: the pen is precise, mouse and finger get more.
@@ -273,41 +274,66 @@ impl Editor {
         }
     }
 
-    /// "Handgezeichnet" in the selection bar when shapes are selected: switches the hand-drawn look (like Excalidraw)
-    /// on or off for all of them, as one undo step. Lit when all of them are hand-drawn.
-    pub(super) fn sketch_button(&mut self, ui: &mut Ui, lk: sel_bar::Look) {
-        let (mut any, mut all) = (false, true);
-        for element in self.elements() {
-            if let Element::Shape(shape) = element
-                && !element.locked()
-                && kritzl_core::sketch::can_sketch(shape)
-                && self.sel.contains(&shape.id)
+    /// Shows the selected shapes' common look and lets the user choose any of the three styles.
+    pub(super) fn sketch_button(&mut self, ui: &mut Ui, lk: sel_bar::Look, th: &Theme) {
+        let options = [
+            (None, "Glatt"),
+            (Some(sketch::HAND), "Handgezeichnet"),
+            (Some(sketch::SKETCHY), "Skizze"),
+        ];
+        let mut looks = self.elements().iter().filter_map(|element| match element {
+            Element::Shape(shape)
+                if !element.locked()
+                    && self.sel.contains(&shape.id)
+                    && sketch::can_sketch(shape) =>
             {
-                any = true;
-                all &= kritzl_core::sketch::Sketch::of(shape).is_some();
+                Some(Sketch::of(shape).map_or(0, |look| {
+                    if look.roughness < sketch::SKETCHY {
+                        1
+                    } else {
+                        2
+                    }
+                }))
             }
-        }
-        if !any {
+            _ => None,
+        });
+        let Some(first) = looks.next() else {
             return;
-        }
+        };
+        let selected = looks.all(|look| look == first).then_some(first);
+        let label = selected.map_or("Aussehen", |index| options[index].1);
         sel_bar::separator(ui, lk);
         let resp = sel_bar::text_button(
             ui,
             0.0,
-            egui::RichText::new(crate::i18n::t("Handgezeichnet")),
-            all,
+            egui::RichText::new(crate::i18n::tx(label)),
+            selected.is_some_and(|index| index != 0),
             lk,
-            "Formen wie von Hand gezeichnet oder glatt",
+            "Aussehen der Formen",
         );
-        if resp.clicked() {
-            self.set_selection_sketch(!all);
-        }
+        egui::Popup::menu(&resp)
+            .app_menu()
+            .frame(pointer::menu_frame(ui, th))
+            .show(|ui| {
+                for (index, (roughness, label)) in options.into_iter().enumerate() {
+                    if pointer::menu_choice(
+                        ui,
+                        &mut self.text_icons,
+                        th,
+                        label,
+                        selected == Some(index),
+                    )
+                    .clicked()
+                    {
+                        self.set_selection_sketch(roughness);
+                        ui.close();
+                    }
+                }
+            });
     }
 
-    /// Hand-drawn look on (shapes without one get a new seed and the look of the setting, else "Handgezeichnet") or
-    /// off for the selected shapes, one undo step.
-    pub(super) fn set_selection_sketch(&mut self, on: bool) {
-        let roughness = self.sketch_roughness().unwrap_or(kritzl_core::sketch::HAND);
+    /// Changes the selected shapes as one undo step. Keep the seed and fill when switching between sketch styles.
+    fn set_selection_sketch(&mut self, roughness: Option<f64>) {
         let mut counter = self.next_id;
         let mut after = self.elements().to_vec();
         for element in &mut after {
@@ -317,15 +343,22 @@ impl Editor {
             let Element::Shape(shape) = element else {
                 continue;
             };
-            if !self.sel.contains(&shape.id) || !kritzl_core::sketch::can_sketch(shape) {
+            if !self.sel.contains(&shape.id) || !sketch::can_sketch(shape) {
                 continue;
             }
-            if !on {
-                kritzl_core::sketch::clear(shape);
-            } else if kritzl_core::sketch::Sketch::of(shape).is_none() {
-                counter += 1;
-                let seed = kritzl_core::sketch::seed(now_ms(), counter);
-                kritzl_core::sketch::Sketch::new(seed, roughness).store(shape);
+            if let Some(roughness) = roughness {
+                let look = if let Some(old) = Sketch::of(shape) {
+                    if old.roughness == roughness {
+                        continue;
+                    }
+                    Sketch::new(old.seed, roughness).with_fill(old.fill)
+                } else {
+                    counter += 1;
+                    Sketch::new(sketch::seed(now_ms(), counter), roughness)
+                };
+                look.store(shape);
+            } else {
+                sketch::clear(shape);
             }
         }
         if after == self.elements() {
@@ -838,13 +871,11 @@ mod tests {
         assert!(ed.undo.is_empty());
     }
 
-    /// User wish 2026-12-13: "Handgezeichnet" in the selection bar turns the look of the selected shapes on and off,
-    /// one undo step each; highlighters and math signs are left as they are.
     #[test]
-    fn the_selection_switches_shapes_between_clean_and_hand_drawn() {
+    fn the_selection_switches_between_all_three_shape_styles() {
         let mut ed = editor_with(
             serde_json::json!([
-                {"t":"f","id":"r","k":"RECT","pen":"BALLPOINT","c":0,"w":2,"p":[10,10,200,120]},
+                {"t":"f","id":"r","k":"RECT","pen":"BALLPOINT","c":0,"w":2,"p":[10,10,200,120],"sketch":{"seed":123,"rough":1,"fill":"cross"}},
                 {"t":"f","id":"e","k":"ELLIPSE","pen":"BALLPOINT","c":0,"w":2,"p":[300,300,360,300,300,340]},
                 {"t":"f","id":"m","k":"RECT","pen":"HIGHLIGHTER","c":0,"w":8,"p":[10,200,100,240]},
                 {"t":"f","id":"other","k":"LINE","pen":"BALLPOINT","c":0,"w":2,"p":[0,500,100,500]}
@@ -852,31 +883,40 @@ mod tests {
             Tool::Lasso,
         );
         ed.sel = ["r", "e", "m"].map(str::to_owned).to_vec();
-        let looks = |ed: &Editor| -> Vec<bool> {
+        let looks = |ed: &Editor| -> Vec<Option<Sketch>> {
             ed.elements()
                 .iter()
-                .map(|e| matches!(e, Element::Shape(s) if kritzl_core::sketch::Sketch::of(s).is_some()))
+                .map(|e| match e {
+                    Element::Shape(shape) => Sketch::of(shape),
+                    _ => None,
+                })
                 .collect()
         };
-        ed.set_selection_sketch(true);
-        assert_eq!(looks(&ed), [true, true, false, false]);
+        let original = looks(&ed);
+        ed.set_selection_sketch(Some(sketch::SKETCHY));
+        let sketchy = looks(&ed);
+        assert_eq!(
+            sketchy[0].unwrap(),
+            Sketch {
+                roughness: sketch::SKETCHY,
+                ..original[0].unwrap()
+            }
+        );
+        assert_eq!(sketchy[1].unwrap().roughness, sketch::SKETCHY);
+        assert_ne!(sketchy[0].unwrap().seed, sketchy[1].unwrap().seed);
+        assert_eq!(sketchy[2..], [None, None]);
         assert_eq!(ed.undo.len(), 1);
-        let seeds: Vec<_> = ed
-            .elements()
-            .iter()
-            .filter_map(|e| match e {
-                Element::Shape(s) => kritzl_core::sketch::Sketch::of(s).map(|k| k.seed),
-                _ => None,
-            })
-            .collect();
-        assert_ne!(seeds[0], seeds[1], "every shape wobbles its own way");
-        // On again changes nothing (no empty undo step).
-        ed.set_selection_sketch(true);
-        assert_eq!(ed.undo.len(), 1);
-        ed.set_selection_sketch(false);
-        assert_eq!(looks(&ed), [false; 4]);
+        ed.set_selection_sketch(Some(sketch::SKETCHY));
+        assert_eq!(ed.undo.len(), 1, "choosing the same look adds no undo step");
+        ed.set_selection_sketch(Some(sketch::HAND));
+        assert_eq!(looks(&ed)[0], original[0]);
+        assert_eq!(looks(&ed)[1].unwrap().roughness, sketch::HAND);
+        ed.set_selection_sketch(None);
+        let hand_drawn = ed.undo.len();
+        assert_eq!(looks(&ed), [None; 4]);
         ed.do_undo();
-        assert_eq!(looks(&ed), [true, true, false, false]);
+        assert_eq!(ed.undo.len(), hand_drawn - 1);
+        assert_eq!(looks(&ed)[0], original[0]);
     }
 
     #[test]

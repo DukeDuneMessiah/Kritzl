@@ -782,7 +782,7 @@ impl Editor {
                         }
                         self.geometry_buttons(ui, lk, th);
                         self.signal_buttons(ui, lk, th);
-                        self.sketch_button(ui, lk);
+                        self.sketch_button(ui, lk, th);
                         separator(ui, lk);
                         for entry in layout.common {
                             if common_button(ui, &mut self.text_icons, entry, lk) {
