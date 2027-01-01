@@ -3109,7 +3109,7 @@ impl Library {
                     .hint_text(crate::i18n::t("Zusammengefügt"))
                     .desired_width(f32::INFINITY),
             );
-            field.request_focus();
+            crate::screen_keyboard::focus_on_open(&field);
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.add_space(12.0);
             ui.horizontal(|ui| {

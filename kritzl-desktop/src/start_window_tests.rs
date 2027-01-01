@@ -1175,22 +1175,21 @@ mod clickable {
         for layout in [0usize, 3] {
             let size = vec2(800.0, 560.0);
             let mut b = with_notebook(first_start(&format!("overflow-{layout}")), layout, size);
+            let label = crate::i18n::t("Weitere Befehle");
+            let (_, bounds) = b
+                .labels
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap_or_else(|| panic!("layout {layout}: overflow button"));
             let more = buttons(&b)
                 .into_iter()
-                .find(|x| format!("{:?}", x.0).contains("ribbon_more"))
-                .expect("overflow button");
+                .find(|x| x.2 == *bounds && x.3.contains(bounds.center()))
+                .expect("overflow hit target");
+            let response = b.ctx.read_response(more.0).expect("overflow response");
+            let popup_id = egui::Popup::default_response_id(&response);
             b.press(more.3.center(), egui::PointerButton::Primary);
             b.rest();
-            let menu = b
-                .ctx
-                .memory(|m| m.layer_ids().collect::<Vec<_>>())
-                .into_iter()
-                .filter(|l| l.order == egui::Order::Foreground)
-                .find_map(|l| {
-                    let open = format!("{:?}", l.id).contains("ribbon_more");
-                    open.then(|| b.ctx.memory(|m| m.area_rect(l.id)))?
-                })
-                .expect("menu");
+            let menu = b.ctx.memory(|m| m.area_rect(popup_id)).expect("menu");
             let screen = Rect::from_min_size(egui::Pos2::ZERO, size);
             assert!(screen.contains_rect(menu), "layout {layout}: {menu:?}");
         }

@@ -245,7 +245,7 @@ impl MarkerLayer {
     ) -> Option<Shape> {
         GPU.get()?;
         let ppp = ctx.pixels_per_point();
-        let content = ctx.content_rect().size() * ppp;
+        let content = ctx.viewport_rect().size() * ppp;
         let size = [content.x.round() as u32, content.y.round() as u32];
         let bounds = mesh.calc_bounds().expand(2.0).intersect(clip);
         self.layer.draw_incremental(
@@ -316,7 +316,7 @@ impl WetLayer {
             return None;
         }
         let ppp = ctx.pixels_per_point();
-        let content = ctx.content_rect().size() * ppp;
+        let content = ctx.viewport_rect().size() * ppp;
         let size = [content.x.round() as u32, content.y.round() as u32];
         let mut key = std::collections::hash_map::DefaultHasher::new();
         (

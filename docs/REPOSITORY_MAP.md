@@ -124,6 +124,7 @@ provide compatibility cases.
 | File/model/settings | core `format`, `storage`, `settings`, `sidecars`, archive tests; unknown-data round trips |
 | Input/gestures | `pen.rs`, `editor_input`, `editor_pointer`, `editor_object_touch`, `editor_gestures`; real device reproduction |
 | Rendering/latency | retained/wet GPU tests, `write_bench`, `app_write_bench`, platform recordings |
+| Math mode | `kritzl-core/tests/math_bench.rs`: whole calculations written in many generated hands; `cargo test -p kritzl-core --test math_bench -- --nocapture` prints the hit rate per calculation |
 | Shared controls | `cargo test -p kritzl-desktop --test ui_style`; both Ribbon and classic entry points |
 | Browser | locked WASM build, `kritzl-desktop/web` smoke tests and folder write behavior |
 | FFI | `cargo test -p kritzl-ffi`; regenerate bindings after interface/doc-comment changes |

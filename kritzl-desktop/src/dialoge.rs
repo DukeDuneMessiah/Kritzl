@@ -58,8 +58,14 @@ pub fn pick_folder(_title: &str) -> Option<PathBuf> {
         return None;
     }
     let mut lines = picked.lines();
-    let folder = lines
-        .next()
+    let provider = lines.next();
+    if provider == Some(GOOGLE_DRIVE_DOCUMENTS) {
+        show_note(
+            "Google Drive ist noch nicht als Notizbuchordner verfügbar. Wähle einen lokalen Ordner.",
+        );
+        return None;
+    }
+    let folder = provider
         .zip(lines.next())
         .zip(lines.next())
         .and_then(|((provider, id), storage)| tree_path(provider, id, storage))
@@ -71,6 +77,9 @@ pub fn pick_folder(_title: &str) -> Option<PathBuf> {
     }
     folder
 }
+
+#[cfg(any(target_os = "android", all(test, unix)))]
+const GOOGLE_DRIVE_DOCUMENTS: &str = "com.google.android.apps.docs.storage";
 
 /// Android: a short system message in the app's language (also above the system's own pages).
 #[cfg(target_os = "android")]
@@ -599,6 +608,18 @@ pub fn take_typed_text() -> Option<String> {
         .ok()?
         .into();
     Some(text)
+}
+
+/// Android: height in pixels at the lower edge of the window that the on-screen keyboard covers (0: closed or floating).
+#[cfg(target_os = "android")]
+pub fn keyboard_height() -> Option<i32> {
+    let helper = JAVA_HELPER.get()?;
+    let mut env = helper.vm.attach_current_thread().ok()?;
+    let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+    env.call_static_method(&class, "keyboardHeight", "()I", &[])
+        .ok()?
+        .i()
+        .ok()
 }
 
 /// Android: time stamp of the current system clipboard content (`ClipDescription.getTimestamp`, API 26). Reads only
@@ -1250,7 +1271,7 @@ mod tests {
             path("/storage/emulated/0/Download")
         );
         // Cloud apps and media ids have no path; nothing leads out of the chosen storage.
-        assert_eq!(at("com.google.android.apps.docs.storage", "acc=1"), None);
+        assert_eq!(at(super::GOOGLE_DRIVE_DOCUMENTS, "acc=1"), None);
         assert_eq!(at(downloads, "msd:42"), None);
         assert_eq!(at(docs, "primary:../../data"), None);
     }

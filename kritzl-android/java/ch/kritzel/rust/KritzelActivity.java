@@ -40,6 +40,46 @@ public class KritzelActivity extends NativeActivity {
         rememberRequest(getIntent());
         super.onCreate(savedInstanceState);
         instance = this;
+        watchKeyboard();
+    }
+
+    /** Height in pixels that the on-screen keyboard covers at the bottom of the window; read by Rust. */
+    private static volatile int keyboardHeight;
+
+    /** Called from Rust (UI thread) while a text field has the focus. */
+    public static int keyboardHeight() {
+        return keyboardHeight;
+    }
+
+    private void watchKeyboard() {
+        final android.view.View decor = getWindow().getDecorView();
+        keyboardHeight = 0;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            decor.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {
+                @Override
+                public android.view.WindowInsets onApplyWindowInsets(android.view.View view,
+                        android.view.WindowInsets insets) {
+                    int ime = android.view.WindowInsets.Type.ime();
+                    keyboardHeight = insets.isVisible(ime) ? insets.getInsets(ime).bottom : 0;
+                    return view.onApplyWindowInsets(insets);
+                }
+            });
+            return;
+        }
+        // Before Android 11 there are no keyboard insets: compare the window with its visible part.
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                android.graphics.Rect visible = new android.graphics.Rect();
+                decor.getWindowVisibleDisplayFrame(visible);
+                int[] at = new int[2];
+                decor.getLocationOnScreen(at);
+                int hidden = at[1] + decor.getHeight() - visible.bottom;
+                // Less than that is the navigation bar.
+                keyboardHeight = hidden > decor.getHeight() / 6 ? hidden : 0;
+            }
+        });
     }
 
     @Override

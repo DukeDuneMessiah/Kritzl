@@ -1698,13 +1698,14 @@ fn pen_group_ui(
             if advanced {
                 ui.horizontal(|ui| {
                     ui.add_space(54.);
-                    ui.add(
+                    let field = ui.add(
                         egui::TextEdit::singleline(&mut b.signal)
                             .desired_width(240.)
                             .font(egui::TextStyle::Monospace)
                             .hint_text(crate::i18n::t("Signal oder A>B")),
-                    )
-                    .on_hover_text(crate::i18n::t(
+                    );
+                    crate::screen_keyboard::reveal(&field);
+                    field.on_hover_text(crate::i18n::t(
                         "Signalname; zwei Signale mit > ergeben eine Kombination.",
                     ));
                 });
@@ -3071,11 +3072,12 @@ fn render_section(
                             "Wird im gewählten Fachordner angelegt und nimmt die Hefte auf, z. B. 00_Kritzel.",
                         )),
                         |ui| {
-                            ui.add(
+                            let field = ui.add(
                                 egui::TextEdit::singleline(&mut s.notebook_subfolder)
                                     .hint_text(crate::i18n::t("00_Kritzel"))
                                     .desired_width(160.),
                             );
+                            crate::screen_keyboard::reveal(&field);
                         },
                     );
                     c.switch(
@@ -3604,6 +3606,7 @@ fn palette_section(
                     .char_limit(40)
                     .margin(egui::Margin::symmetric(10, 6)),
             );
+            crate::screen_keyboard::reveal(&field);
             if field.lost_focus() {
                 rename = Some((*of, text.clone()));
             }

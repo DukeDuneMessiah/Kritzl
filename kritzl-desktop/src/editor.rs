@@ -878,6 +878,7 @@ pub struct Editor {
     pub eraser_erases_text: bool,
     eraser_dynamics: kritzl_core::eraser_dynamics::EraserDynamics,
     fit_zoom: f32,
+    pdf_fit_height: bool,
     pan_from: Option<Pos2>,
     pan_touch: bool,
     /// Page, view offset and zoom when the last touch contact went down. A contact that turns out to be the palm
@@ -980,11 +981,18 @@ pub struct Editor {
     /// The same on the right (favorites column on the right) and at the bottom (favorites row).
     pub(super) inset_right: f32,
     pub(super) inset_bottom: f32,
+    /// Height of the canvas under the on-screen keyboard while writing on the page (`keep_caret_visible`).
+    pub(super) keyboard_cover: f32,
+    /// Covered height and caret line on the page for which the view was last moved.
+    pub(super) keyboard_caret: Option<(i32, i32)>,
     /// The same at the top: the compact tool bar of the simplified layout.
     pub(super) inset_top: f32,
     inset_seen: bool,
     show_pages: bool,
     pub(super) navigation_pages: bool,
+    pdf_sidebar_width: f32,
+    pdf_sidebar_rect: Option<Rect>,
+    pub(super) pdf_navigation_docked: bool,
     /// Undo and redo sit in the app header (navigation layout), so the ribbon leaves them out.
     pub(crate) history_in_head: bool,
     /// Page bar: scroll position of the previews and the running press (scroll, reorder or tap).
@@ -1525,6 +1533,7 @@ impl Editor {
             zoom: 1.0,
             offset: Vec2::ZERO,
             fit_pending: true,
+            pdf_fit_height: false,
             live: None,
             live_src: None,
             finger_stroke_at: None,
@@ -1614,10 +1623,15 @@ impl Editor {
             inset_left: 0.0,
             inset_right: 0.0,
             inset_bottom: 0.0,
+            keyboard_cover: 0.0,
+            keyboard_caret: None,
             inset_top: 0.0,
             inset_seen: false,
             show_pages: true,
             navigation_pages: false,
+            pdf_sidebar_width: 224.0,
+            pdf_sidebar_rect: None,
+            pdf_navigation_docked: false,
             history_in_head: false,
             strip_scroll: 0.0,
             strip_press: None,
@@ -1864,7 +1878,9 @@ impl Editor {
         .into_iter()
         .flatten()
         .find(|editor| {
-            editor.canvas_rect.is_some_and(|rect| rect.contains(pos))
+            editor
+                .canvas_rect
+                .is_some_and(|rect| rect.contains(pos) && !editor.nav_blocks(rect, pos))
                 && top.is_none_or(|layer| editor.canvas_layer == Some(layer))
                 && !editor.float_rects.iter().any(|r| r.contains(pos))
         })
@@ -2470,11 +2486,16 @@ impl Editor {
         let col_top = below.top() + 8.0;
         let col_bottom = below.bottom() - 12.0;
         let classic = !self.one_note_layout && !present;
-        let floating = classic && !self.is_endless_page();
+        let pdf = self.has_pdf_background();
+        let pdf_docked = pdf
+            && self.wants_pdf_sidebar()
+            && Self::pdf_sidebar_fits(self.notebook_span(below).size());
+        let floating = classic && !self.is_endless_page() && !pdf_docked;
         // OneNote view: sheet flush below the ribbon, unless the page bar is open.
-        // The simplified layout has no separate page sidebar: its sections-and-pages navigation (or the header
-        // toggle) owns the side list.
+        // The simplified layout uses the sections-and-pages navigation for paper notebooks.
+        // PDF thumbnails are placed beside the actual viewport, after any split is applied.
         let strip_open = self.show_pages
+            && !pdf
             && !self.navigation_pages
             && !(self.one_note_layout && self.simplified_ui)
             && !self.is_endless_page()
@@ -2545,7 +2566,7 @@ impl Editor {
                 self.favorites(ui, r, th, icons, fav_side.horizontal());
             }
             if let Some(r) = strip {
-                self.strip(ui, r, th, icons);
+                self.strip(ui, r, th, icons, false);
             }
         }
         // The Goodnotes tool row must not reach over the side columns (user report 2026-12-01).
@@ -2625,6 +2646,20 @@ impl Editor {
                 pos2(below.right() - 12.0, below.bottom() - 8.0),
             )
         };
+        // Above the on-screen keyboard while its name field is written in. It then floats over the canvas, which keeps
+        // its size.
+        let docked_rect = gallery_rect;
+        let gallery_rect = if self.block_gallery.is_some() && !self.writing_on_page() {
+            crate::screen_keyboard::above(ui.ctx(), docked_rect, below.top() + 8.0)
+        } else {
+            docked_rect
+        };
+        if gallery_rect != docked_rect {
+            self.float_rects.push(gallery_rect);
+            if let Some(right) = &mut self.split.editor {
+                right.float_rects.push(gallery_rect);
+            }
+        }
         // On an endless canvas the favorites at the right or bottom shrink the canvas itself (it cannot run underneath).
         let docked = (!floating).then_some(favs_other).flatten();
         let canvas = Rect::from_min_max(
@@ -2722,7 +2757,7 @@ impl Editor {
             }
             if let Some(r) = strip {
                 Self::float_block(ui, r, "strip");
-                self.strip(ui, r, th, icons);
+                self.strip(ui, r, th, icons, false);
             }
         }
         if let Some(r) = tools_panel {
@@ -2838,6 +2873,7 @@ impl Editor {
         // The page menu of the sidebar and the overview (`editor_page_panel`), once per frame.
         self.strip_page_menu(ui, th, icons);
         if let Some(right) = &mut self.split.editor {
+            right.strip_page_menu(ui, th, icons);
             if let Some(action) = right.media_dialogs(ui, th) {
                 act = Some(action);
             }
@@ -2909,19 +2945,41 @@ impl Editor {
     fn canvas_ui(
         &mut self,
         ui: &mut Ui,
-        canvas: Rect,
+        mut canvas: Rect,
         th: &Theme,
         icons: &mut Icons,
         pen: &PenFrame,
         pen_eraser: bool,
         allow_start: bool,
     ) {
+        if let Some(sidebar) = self.layout_pdf_sidebar(ui, canvas, th) {
+            let mut side = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("pdf_pages", &self.file.meta.id))
+                    .max_rect(sidebar),
+            );
+            self.strip(&mut side, sidebar, th, icons, true);
+            canvas.min.x = sidebar.right() + Self::pdf_sidebar_gap();
+        }
+        if self.has_pdf_background()
+            && self
+                .canvas_rect
+                .is_some_and(|old| (old.width() - canvas.width()).abs() > 0.5)
+            && (self.zoom - self.fit_zoom).abs() < 0.001
+            && !self.lock_zoom
+            && !self.lock_sideways
+        {
+            self.fit_pending = true;
+        }
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(("canvas", &self.file.meta.id))
                 .max_rect(canvas),
         );
         self.canvas(&mut child, th, pen, pen_eraser, allow_start);
+        if self.pdf_sidebar_rect.is_some() && std::mem::take(&mut self.strip_repaint) {
+            ui.ctx().request_repaint();
+        }
         let canvas = self.canvas_rect.unwrap_or(canvas);
         self.note_edit_ui(ui, canvas, th, icons);
         // Per notebook (also the right one): put a finished cut-out clip in place; free without a job.
@@ -2931,8 +2989,8 @@ impl Editor {
         let recording = zoom::HIDDEN.get();
         #[cfg(not(test))]
         let recording = false;
-        if self.has_page_navigation() && !recording {
-            self.nav(ui, canvas, th, icons);
+        if self.has_page_navigation() && !recording && !self.pdf_controls_docked() {
+            self.nav(ui, self.floating_nav_rect(canvas), th, icons);
             // Zoom and "Seite einpassen" next to the page numbers (`editor_zoom`).
             self.zoom_pill(ui, canvas, th, icons);
         }
@@ -4617,19 +4675,24 @@ impl Editor {
     }
 
     /// Page bar (PageStrip, 96 dp, semi-transparent): add, overview, duplicate | collapse, up, down | previews.
-    fn strip(&mut self, ui: &mut Ui, r: Rect, th: &Theme, icons: &mut Icons) {
+    fn strip(&mut self, ui: &mut Ui, r: Rect, th: &Theme, icons: &mut Icons, pdf: bool) {
         let defer = self.strip_repaint;
         Self::panel(ui, r, th, 1.0);
         let p = ui.painter().with_clip_rect(r.shrink(2.0));
         let row1 = r.top() + 8.0 + 17.0;
         let row2 = row1 + 34.0;
-        let xs = [r.left() + 23.0, r.left() + 48.0, r.left() + 73.0];
+        let xs = if pdf {
+            [r.center().x - 50.0, r.center().x, r.center().x + 50.0]
+        } else {
+            [r.left() + 23.0, r.left() + 48.0, r.left() + 73.0]
+        };
         let mut clicked = None;
         let mut add_anchor = None;
         let mut menu_anchor = None;
         // Tablet (user request, 2026-11-11): only add and collapse; overview, duplicate and
         // up/down are in the toolbar. On the PC the full bar stays.
         let tablet = cfg!(target_os = "android");
+        let hit_size = Vec2::splat(if tablet && pdf { 48.0 } else { 34.0 });
         let row1_items: &[(usize, &str, &str)] = if tablet {
             &[
                 (0, "m_add", "Seite hinzufügen"),
@@ -4656,14 +4719,14 @@ impl Editor {
         for (slot, &(code, icon, title)) in row1_items.iter().enumerate() {
             let c = pos2(xs[slot], row1);
             if code == 0 {
-                add_anchor = Some(Rect::from_center_size(c, vec2(34.0, 34.0)));
+                add_anchor = Some(Rect::from_center_size(c, hit_size));
             }
             if code == 3 {
-                menu_anchor = Some(Rect::from_center_size(c, vec2(34.0, 34.0)));
+                menu_anchor = Some(Rect::from_center_size(c, hit_size));
             }
             if ui
                 .interact(
-                    Rect::from_center_size(c, vec2(34.0, 34.0)),
+                    Rect::from_center_size(c, hit_size),
                     ui.scope_id().with(("s1", slot)),
                     Sense::click(),
                 )
@@ -4678,7 +4741,7 @@ impl Editor {
             let c = pos2(xs[slot], row2);
             if ui
                 .interact(
-                    Rect::from_center_size(c, vec2(34.0, 34.0)),
+                    Rect::from_center_size(c, hit_size),
                     ui.scope_id().with(("s2", slot)),
                     Sense::click(),
                 )
@@ -4772,15 +4835,21 @@ impl Editor {
         } else {
             self.media.contents_tab = false;
         }
+        let bottom = if pdf {
+            self.pdf_sidebar_controls(ui, r.shrink(6.0), th, icons)
+        } else {
+            r.bottom()
+        };
+        let list = Rect::from_min_max(pos2(r.left(), top), pos2(r.right(), bottom.max(top)));
         if self.media.contents_tab && !selecting {
-            let list = Rect::from_min_max(pos2(r.left(), top), r.max);
             self.strip_contents(ui, list, th);
             return;
         }
         // Previews: scroll with the wheel or by dragging, hold and drag to reorder, tap to open the page.
-        let list = Rect::from_min_max(pos2(r.left(), top), r.max);
         let p = ui.painter().with_clip_rect(list.intersect(r.shrink(2.0)));
-        let tw = r.width() - 16.0;
+        // Keep the thumbnail textures reusable while the PDF sidebar is resized.
+        let tw = if pdf { 80.0 } else { r.width() - 16.0 };
+        let thumb_left = r.center().x - tw / 2.0;
         let heights: Vec<f32> = self
             .file
             .meta
@@ -4866,7 +4935,7 @@ impl Editor {
             heights
                 .iter()
                 .map(|&h| {
-                    let tr = Rect::from_min_size(pos2(r.left() + 8.0, y), vec2(tw, h));
+                    let tr = Rect::from_min_size(pos2(thumb_left, y), vec2(tw, h));
                     y = tr.bottom() + 28.0;
                     tr
                 })
@@ -5223,7 +5292,7 @@ impl Editor {
         let mut choice = None;
         let mut open = true;
         egui::Popup::new(
-            egui::Id::unique("strip_page_menu"),
+            egui::Id::unique(("strip_page_menu", &self.file.meta.id)),
             ui.ctx().clone(),
             anchor,
             ui.layer_id(),
@@ -5462,8 +5531,7 @@ impl Editor {
     }
 
     /// Page navigation at the bottom right (pill with arrows and "1 / 3").
-    fn nav(&mut self, ui: &mut Ui, canvas: Rect, th: &Theme, icons: &mut Icons) {
-        let r = Self::nav_rect(canvas);
+    fn nav(&mut self, ui: &mut Ui, r: Rect, th: &Theme, icons: &mut Icons) {
         let p = ui.painter();
         // Light: white pill with dark text; dark: gray pill with white text (as in the app)
         let (bg, fg) = if th.dark {
@@ -5475,9 +5543,13 @@ impl Editor {
         p.rect_filled(r, CornerRadius::same(23), bg);
         // The number opens the page list (user wish 2026-12-17: in the Ribbon view the pill was the only sign of
         // further pages on an endless canvas).
+        let touch = cfg!(target_os = "android") && r.width() >= 144.0;
+        let side = (if touch { 48.0_f32 } else { 40.0_f32 }).min(r.width() / 3.0);
+        let target = (if touch { 48.0_f32 } else { 36.0_f32 }).min(side);
+        let padding = if touch { 0.0 } else { 4.0 };
         let number = Rect::from_min_max(
-            pos2(r.left() + 40.0, r.top() + 4.0),
-            pos2(r.right() - 40.0, r.bottom() - 4.0),
+            pos2(r.left() + side, r.top() + padding),
+            pos2(r.right() - side, r.bottom() - padding),
         );
         let list = ui.interact(number, ui.scope_id().with("navlist"), Sense::click());
         let label = crate::i18n::t("Seitenliste");
@@ -5494,11 +5566,12 @@ impl Editor {
                 let (n, of) = self.page_numbers();
                 format!("{n} / {of}")
             },
-            font(16.0, W::Semi),
+            font(if r.width() < 110.0 { 13.0 } else { 16.0 }, W::Semi),
             fg,
         );
-        let up = pos2(r.left() + 22.0, r.center().y);
-        let down = pos2(r.right() - 22.0, r.center().y);
+        let center = if touch { 24.0 } else { side / 2.0 + 2.0 };
+        let up = pos2(r.left() + center, r.center().y);
+        let down = pos2(r.right() - center, r.center().y);
         let (prev, next) = (self.step_page(false), self.step_page(true));
         icons.paint(
             p,
@@ -5524,7 +5597,7 @@ impl Editor {
         );
         if ui
             .interact(
-                Rect::from_center_size(up, vec2(36.0, 36.0)),
+                Rect::from_center_size(up, Vec2::splat(target)),
                 ui.scope_id().with("navup"),
                 Sense::click(),
             )
@@ -5532,12 +5605,11 @@ impl Editor {
             .clicked()
             && let Some(prev) = prev
         {
-            self.save_or_toast_in_background();
-            self.go_aligned(prev, scroll::Align::Top);
+            self.navigate_to_page(prev);
         }
         if ui
             .interact(
-                Rect::from_center_size(down, vec2(36.0, 36.0)),
+                Rect::from_center_size(down, Vec2::splat(target)),
                 ui.scope_id().with("navdown"),
                 Sense::click(),
             )
@@ -5545,10 +5617,14 @@ impl Editor {
             .clicked()
             && let Some(next) = next
         {
-            self.save_or_toast_in_background();
-            self.go_aligned(next, scroll::Align::Top);
+            self.navigate_to_page(next);
         }
         self.page_list_popup(&list, th, icons, egui::RectAlign::TOP_END);
+    }
+
+    fn navigate_to_page(&mut self, page: usize) {
+        self.save_or_toast_in_background();
+        self.go_aligned(page, scroll::Align::Top);
     }
 
     /// Dropdown of the pill: colors and width (like ToolOptions in the app).
@@ -6214,6 +6290,7 @@ impl Editor {
         let rect = self.chart_keypad_row(ui, th, ui.max_rect(), allow_start);
         ui.set_clip_rect(ui.clip_rect().intersect(rect));
         self.canvas_rect = Some(rect);
+        self.update_keyboard_cover(ui.ctx(), rect);
         self.canvas_layer = Some(ui.layer_id());
         // Idle for background work like the sharp PDF clip: pen near or writing, finger or mouse pressed.
         let input_busy = pen.near
@@ -6286,7 +6363,9 @@ impl Editor {
                 })
         });
         // Under an open menu or dialog the sheet shows no tip marker; the pen points at the menu (GitHub #7).
-        self.hover_tip = self.hover_tip.filter(|pos| Self::exposed(ui, *pos));
+        self.hover_tip = self
+            .hover_tip
+            .filter(|pos| Self::exposed(ui, *pos) && !self.nav_blocks(rect, *pos));
         let stylus_active = Self::stylus_touch_active(ui, pen);
         if self.pen_hover.is_some() || stylus_active {
             self.note_pen_sample(ui);
@@ -6730,6 +6809,30 @@ impl Editor {
         if self.dismiss_chart_actions(ctx) || ctx.egui_wants_keyboard_input() {
             return;
         }
+        if ctx.input(|i| {
+            i.modifiers.is_none()
+                && (i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowDown))
+        }) && self.has_pdf_background()
+            && !self.input_blocked
+            && self.presentation.is_none()
+            && self.changes.is_none()
+            && self.pointer.menu.is_none()
+            && self.strip_menu.is_none()
+            && !self.width_menu
+            && !self.drawing()
+            && !self.erasing
+            && !self.has_open_popup(ctx)
+        {
+            let forward = ctx.input_mut(|i| {
+                let down = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+                i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+                down
+            });
+            if let Some(page) = self.step_page(forward) {
+                self.navigate_to_page(page);
+            }
+            return;
+        }
         // The open snippet bar closes itself on Escape; everything else (copy, cut, paste, undo) keeps working.
         if self.block_gallery.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -6839,6 +6942,58 @@ impl Editor {
     }
 }
 
+#[cfg(test)]
+mod pdf_keyboard_tests {
+    use super::*;
+
+    #[test]
+    fn plain_arrows_turn_pdf_pages_without_taking_over_text_editing_or_paper() {
+        use egui::{Key, Modifiers};
+
+        let mut ed = test_util::editor_pages(3, Tool::Pen("BALLPOINT"));
+        let ctx = egui::Context::default();
+        let press = |ed: &mut Editor, key, modifiers, text_focus| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![
+                        egui::Event::ModifiersChanged(modifiers),
+                        egui::Event::Key {
+                            key,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ui| {
+                    if text_focus {
+                        ui.memory_mut(|m| m.request_focus(egui::Id::unique("pdf_text_field")));
+                    }
+                    ed.shortcuts(ui.ctx());
+                },
+            );
+            output.textures_delta.clear();
+        };
+        press(&mut ed, Key::ArrowDown, Modifiers::NONE, false);
+        assert_eq!(ed.page, 0, "paper keeps its existing bindings");
+        for page in &mut ed.file.meta.pages {
+            page.extra.insert("src".into(), "sample.pdf".into());
+        }
+        press(&mut ed, Key::ArrowUp, Modifiers::NONE, false);
+        assert_eq!(ed.page, 0, "the first page has no previous page");
+        press(&mut ed, Key::ArrowDown, Modifiers::SHIFT, false);
+        assert_eq!(ed.page, 0, "modified arrows are left to other actions");
+        press(&mut ed, Key::ArrowDown, Modifiers::NONE, false);
+        assert_eq!(ed.page, 1);
+        press(&mut ed, Key::ArrowUp, Modifiers::NONE, false);
+        assert_eq!(ed.page, 0);
+        press(&mut ed, Key::ArrowDown, Modifiers::NONE, true);
+        assert_eq!(ed.page, 0, "the focused field owns the arrow keys");
+    }
+}
+
 fn fmt_w(w: f64) -> String {
     if w.fract() == 0.0 {
         format!("{w:.0}")
@@ -6897,7 +7052,7 @@ mod toolbar_layout_tests {
             },
             |ui| {
                 let r = Rect::from_min_max(pos2(10.0, 10.0), pos2(106.0, 590.0));
-                ed.strip(ui, r, &Theme::LIGHT, &mut Icons::default());
+                ed.strip(ui, r, &Theme::LIGHT, &mut Icons::default(), false);
             },
         );
         out.textures_delta.clear();

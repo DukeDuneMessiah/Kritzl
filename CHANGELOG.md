@@ -3,6 +3,22 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## v0.8.5
+
+### Improved
+
+- **PDF navigation.** Use Up and Down to turn pages. Drag the right edge of the page sidebar to resize it and give the page more or less room. Zoom and page controls sit below the thumbnails, and return to the canvas when you collapse the sidebar.
+- **PDF zoom.** Choose **Fit to width** or **Fit to height** from the fit menu.
+- **Selected shapes.** The selection bar shows the current style and lets you choose **Clean**, **Hand-drawn**, or **Sketchy**. The pattern and fill are preserved when you switch between the two sketch styles.
+- **Math mode recognizes more handwriting.** Roots can grow as you write under them, including around fractions. Short fraction bars count in small handwriting, and the bar can reach the end of a long denominator.
+
+### Fixed
+
+- **Stylus cursor.** The cursor stays visible over the PDF zoom and page controls.
+- **Android keyboard.** The on-screen keyboard stays below the field while renaming a notebook or pen set. When you type near the bottom of the page, Kritzl moves the page up to keep the field in view.
+- **Math mode recognition.** A 7 or a slanted 1 over a fraction bar is less likely to turn into ≥. The recognizer also distinguishes E, F and ± from an equals sign, and an underlined 5 from ≥.
+- **Google Drive in the Android folder picker.** Selecting a Drive folder now explains that this picker requires a local notebook folder.
+
 ## v0.8.4
 
 ### New

@@ -226,8 +226,20 @@ impl Editor {
             let free = rect.width() - self.inset_left - self.inset_right;
             // Cards may sit on both page edges (comments can be dragged to the left).
             let (left, right) = self.margin_reserves(free);
-            self.zoom = ((free - left - right - 32.0) / page_w).max(0.1);
             let top = self.page_fit_top_margin();
+            let height_fit = self.pdf_fit_height && self.has_pdf_background();
+            let horizontal_space = free - left - right;
+            self.zoom = if height_fit {
+                let page_height = (self.page_ref().h as f32).max(1.0);
+                ((rect.height() - self.inset_bottom - top - 16.0) / page_height).clamp(0.1, 8.0)
+            } else {
+                ((horizontal_space - 32.0) / page_w).max(0.1)
+            };
+            let margin = if height_fit {
+                ((horizontal_space - page_w * self.zoom) / 2.0).max(16.0)
+            } else {
+                16.0
+            };
             // A page with comment pages: the whole row is fitted (`page_w` is its width), the current page may
             // be one to the right.
             let row_left = if self.scroll_mode() {
@@ -235,7 +247,7 @@ impl Editor {
             } else {
                 self.row_left()
             };
-            self.offset = vec2(self.inset_left + 16.0 + left + row_left * self.zoom, top);
+            self.offset = vec2(self.inset_left + margin + left + row_left * self.zoom, top);
         }
         self.fit_zoom = self.zoom;
         self.invalidate_shapes();
@@ -415,6 +427,44 @@ impl Editor {
             self.zoom = zoom;
         }
         self.invalidate_shapes();
+    }
+
+    /// Whether a text box or a table cell on the page is being written.
+    pub(super) fn writing_on_page(&self) -> bool {
+        self.text_edit.is_some() || self.inline_table.is_some()
+    }
+
+    /// Notes how much of the canvas the on-screen keyboard covers while a text box or table cell is being written.
+    pub(super) fn update_keyboard_cover(&mut self, ctx: &egui::Context, rect: Rect) {
+        self.keyboard_cover =
+            if self.writing_on_page() && crate::screen_keyboard::covered(ctx) > 0.0 {
+                (rect.bottom() - ctx.content_rect().bottom()).clamp(0.0, rect.height())
+            } else {
+                0.0
+            };
+        if self.keyboard_cover <= 0.0 {
+            self.keyboard_caret = None;
+        }
+    }
+
+    /// Moves the page up when the on-screen keyboard covers the line being written. Only when the keyboard opens or
+    /// the caret changes its line, so the page can still be moved by hand meanwhile.
+    pub(super) fn keep_caret_visible(&mut self, ctx: &egui::Context, caret: Rect) {
+        let Some(rect) = self.canvas_rect.filter(|_| self.keyboard_cover > 0.0) else {
+            return;
+        };
+        let line = (caret.bottom() - rect.top() - self.offset.y) / self.zoom;
+        let now = Some((self.keyboard_cover as i32, line.round() as i32));
+        if self.keyboard_caret == now {
+            return;
+        }
+        self.keyboard_caret = now;
+        let over = caret.bottom() + 16.0 - (rect.bottom() - self.keyboard_cover);
+        if over > 0.0 {
+            // Not `pan_view`: that would count as pulling towards the next page.
+            self.offset.y -= over;
+            ctx.request_repaint();
+        }
     }
 
     pub(super) fn pan_view(&mut self, delta: Vec2) {

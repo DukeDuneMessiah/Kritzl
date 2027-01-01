@@ -43,7 +43,7 @@ impl Editor {
                         ui.heading(crate::i18n::t("Heft umbenennen"));
                         let field =
                             ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
-                        field.request_focus();
+                        crate::screen_keyboard::focus_on_open(&field);
                         let enter =
                             field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         ui.horizontal(|ui| {
@@ -64,7 +64,7 @@ impl Editor {
                         ui.heading(crate::i18n::trs(format!("Zu Seite springen (1 – {pages})")));
                         let field =
                             ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
-                        field.request_focus();
+                        crate::screen_keyboard::focus_on_open(&field);
                         text.retain(|c| c.is_ascii_digit());
                         text.truncate(5);
                         let enter =

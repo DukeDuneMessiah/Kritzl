@@ -53,6 +53,21 @@ requirement. "Present" means the code read or the documented partial state, not 
 | F20 | Switchable OneNote view with subject folder choice, notebook tabs, tab groups and one ribbon | User feedback 2026-11-06/07, OneNote reference images | The previous switch is under **Settings → Appearance**. The new window header and the ribbon are planned after the ongoing bug fixes and the porting. |
 | F21 | Linked files as editable objects in the endless notebook, XLSX and CSV first | User feedback on linked tables in the subject folder | After the ongoing feature porting. Cell editing writes back into the same source file. Further table formats follow separately; code snippets are not planned (user decision 2026-11-19). |
 
+## Google Drive folders as notebook storage
+
+[Issue #16](https://github.com/DukeDuneMessiah/Kritzl/issues/16) asks to edit the same Google Drive folder on Android
+and Windows. Treat it as a provider for linked subjects alongside OneDrive and Nextcloud. Android's file picker returns a
+provider URI for a Drive folder, which the local notebook path cannot use. A persisted Android URI grant would stay on that
+device. Use the Drive API for a connection that can be set up on both platforms.
+
+- Reuse the linked subject picker and background sync in `folder_cloud` and `nextcloud_ablage`. Drive item IDs must anchor
+  a selected folder across renames and moves. Handle duplicate names, which Drive allows, before mapping items to local paths.
+- Register the app with Google and verify the [Drive authorization scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
+  Test what [the native Picker](https://developers.google.com/workspace/drive/picker/guides/overview) grants with `drive.file`
+  for existing and newly added notebook files before choosing the scope.
+- Verify with a real shared folder that offline edits on either device can be synchronized, concurrent edits are preserved as
+  conflicts, and provider failures leave the last good local copy intact. Confirm the API's version checks for replace and trash.
+
 ## F19 and F20 after the user feedback of 2026-11-06
 
 1. **Link storage locations.** A subject like "Mathe" points to a freely chosen folder. Inside it the user sets the name of the

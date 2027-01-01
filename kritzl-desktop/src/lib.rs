@@ -52,6 +52,7 @@ mod native_present_linux;
 mod native_wet;
 #[cfg(not(target_arch = "wasm32"))]
 mod pdf_inbox;
+mod screen_keyboard;
 mod widgets;
 // Nextcloud sync (WebDAV): not in the browser, where CORS blocks the calls (`docs/NEXTCLOUD.md`).
 #[cfg(not(target_arch = "wasm32"))]
@@ -2122,6 +2123,8 @@ impl eframe::App for App {
         }
         #[cfg(target_os = "android")]
         android_typed_text::feed(ctx, raw);
+        #[cfg(target_os = "android")]
+        screen_keyboard::android::feed(ctx, raw);
         self.pen.prepare_raw(ctx, raw);
         if cfg!(target_os = "android") {
             forget_lifted_fingers(&mut self.touches, raw);
@@ -2150,6 +2153,8 @@ impl eframe::App for App {
         let _ = &frame;
         let start = Instant::now();
         let ctx = ui.ctx().clone();
+        #[cfg(target_os = "android")]
+        screen_keyboard::android::look_again(&ctx);
         // New Android app: egui does not pass copied content to the system. At the end of the frame (also on early
         // return) put everything this frame copied into the Android clipboard.
         #[cfg(target_os = "android")]
@@ -2553,6 +2558,7 @@ impl eframe::App for App {
         };
         if let Some(ed) = &mut self.editor {
             ed.history_in_head = history_in_head;
+            ed.pdf_navigation_docked = false;
         }
         let mut navigation_body;
         let ui = if self.uses_notebook_navigation() && self.navigation.is_expanded() {

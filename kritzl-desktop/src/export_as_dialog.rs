@@ -228,7 +228,9 @@ impl ExportAsDialog {
         let pages = self.indices();
         let contents = self.contents(&pages);
         let png = self.format == PNG;
-        let modal = egui::Modal::new(egui::Id::unique("kritzl_export_as_dialog"))
+        let id = egui::Id::unique("kritzl_export_as_dialog");
+        let modal = egui::Modal::new(id)
+            .area(crate::material::tablet_area(ctx, id))
             .frame(
                 egui::Frame::new()
                     .fill(crate::material::dialog_fill(th, th.bg))

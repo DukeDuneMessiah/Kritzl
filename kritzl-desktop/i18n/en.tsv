@@ -50,6 +50,8 @@ Teilen und exportieren	Share and export
 Bild einfügen	Insert image
 Zum Ursprung des Endlosblatts	Back to the origin of the infinite page
 Seite einpassen	Fit page
+An Breite anpassen	Fit to width
+An Höhe anpassen	Fit to height
 Kommentar einfügen	Insert comment
 Suchen	Search
 Wiederholen	Redo
@@ -3831,6 +3833,7 @@ Von Hand	By hand
 Erlaube Kritzl den Zugriff auf Dateien und wähle danach den Ordner.	Allow Kritzl to access files, then choose the folder.
 Ohne Zugriff auf Dateien kann Kritzl keinen anderen Ordner verwenden.	Without access to files Kritzl cannot use another folder.
 Dieser Ordner lässt sich nicht verwenden. Wähle einen Ordner auf dem Gerät oder der Speicherkarte.	This folder cannot be used. Choose a folder on the device or the memory card.
+Google Drive ist noch nicht als Notizbuchordner verfügbar. Wähle einen lokalen Ordner.	Google Drive is not yet available as a notebook folder. Choose a local folder.
 Kein Zugriff auf den Kritzl-Ordner. Unter Einstellungen › Ablage neu wählen.	No access to the Kritzl folder. Choose it again under Settings › Storage.
 App-Ordner	App folder
 Zurück zum eigenen Ordner der App; die Hefte bleiben, wo sie sind.	Back to the app's own folder; the notebooks stay where they are.

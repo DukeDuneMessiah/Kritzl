@@ -84,7 +84,7 @@ impl Editor {
             // The compact bar at the top (simplified layout) works like the ones at the sides.
             clamp_axis(
                 (v.y - self.inset_top) as f64,
-                (rect.height() - self.inset_top - self.inset_bottom) as f64,
+                (rect.height() - self.inset_top - self.inset_bottom - self.keyboard_cover) as f64,
                 lay.h * z,
             ) as f32
                 + self.inset_top,

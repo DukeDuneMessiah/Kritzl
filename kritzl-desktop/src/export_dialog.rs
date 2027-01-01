@@ -152,7 +152,9 @@ impl ExportDialog {
         let mixed = self.options.vector && blocker.is_some();
         let width = (ctx.content_rect().width() - 56.0).clamp(300.0, 640.0);
         let height = (ctx.content_rect().height() - 220.0).max(160.0);
-        let modal = egui::Modal::new(egui::Id::unique("kritzl_pdf_export_dialog"))
+        let id = egui::Id::unique("kritzl_pdf_export_dialog");
+        let modal = egui::Modal::new(id)
+            .area(crate::material::tablet_area(ctx, id))
             .frame(
                 egui::Frame::new()
                     .fill(crate::material::dialog_fill(th, th.bg))

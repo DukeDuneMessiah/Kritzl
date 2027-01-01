@@ -2387,9 +2387,9 @@ impl Editor {
         .show(|ui| {
             ui.set_width(312.0);
             // On low screens (tablet, small window) the window scrolls, so the buttons stay reachable.
-            // With the Android on-screen keyboard open, keep the scroll box in the upper half of the screen.
+            // `content` ends at the on-screen keyboard (`screen_keyboard`).
             let max_height = if android_kbd {
-                (content.height() * 0.45).max(160.0)
+                (content.height() - 40.0).max(120.0)
             } else {
                 // The room below the pen (frame and gap taken off); when that is little, the window moves up.
                 (content.bottom() - anchor.bottom() - 36.0)
@@ -3499,9 +3499,10 @@ impl Editor {
         debug_assert!(!items.is_empty(), "the ⋯ button would open an empty menu");
         let x = Self::separator(ui, x, cy, th);
         let rect = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(BTN, BTN));
-        let resp = ui
-            .interact(rect, ui.scope_id().with("ribbon_more"), Sense::click())
-            .on_hover_text(crate::i18n::t("Weitere Befehle"));
+        let label = crate::i18n::t("Weitere Befehle");
+        let resp = ui.interact(rect, ui.scope_id().with("ribbon_more"), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+        let resp = resp.on_hover_text(label);
         if resp.hovered() {
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(7), th.hover());

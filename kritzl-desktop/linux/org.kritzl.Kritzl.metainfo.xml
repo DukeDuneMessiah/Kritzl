@@ -40,11 +40,11 @@
   <url type="vcs-browser">https://github.com/DukeDuneMessiah/Kritzl</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.3/docs/media/library-new.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.5/docs/media/library-new.png</image>
       <caption>The library with your notebooks</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.3/docs/media/notebook-import.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.5/docs/media/notebook-import.png</image>
       <caption>Importing a OneNote notebook</caption>
     </screenshot>
   </screenshots>
@@ -61,6 +61,18 @@
     <binary>kritzl-desktop</binary>
   </provides>
   <releases>
+    <release version="0.8.5" date="2027-01-01">
+      <description>
+        <p>Resize the PDF sidebar, fit pages to width or height, and turn pages with the keyboard. Pick the style of selected shapes and keep Android text fields in view when typing.</p>
+      </description>
+      <url type="details">https://github.com/DukeDuneMessiah/Kritzl/releases/tag/v0.8.5</url>
+    </release>
+    <release version="0.8.4" date="2026-12-31">
+      <description>
+        <p>Choose where tools, options and notebook tabs appear. The first-run guide previews each layout choice and lets you set the default paper.</p>
+      </description>
+      <url type="details">https://github.com/DukeDuneMessiah/Kritzl/releases/tag/v0.8.4</url>
+    </release>
     <release version="0.8.3" date="2026-12-30">
       <description>
         <p>Keyboard shortcuts for every tool, shapes drawn by hand, the lasso by holding the pen still, a pen button at the edge, and a free choice of the notebook folder on Android.</p>

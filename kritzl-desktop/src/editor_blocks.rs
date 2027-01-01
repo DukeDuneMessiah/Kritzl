@@ -62,9 +62,6 @@ pub(super) struct BlockGallery {
     unreadable: usize,
     /// Full screen instead of a bar at the bottom: snippets as a grid, for sorting into categories.
     pub(super) expanded: bool,
-    /// The dialog's input field has already received focus (request only once, otherwise the
-    /// on-screen keyboard on the tablet keeps popping open and closed).
-    dialog_focused: bool,
     /// Category for the next saved selection (empty = none); follows the chosen filter.
     save_cat: String,
     /// "Mehrere wählen": tapping marks snippets instead of inserting them.
@@ -99,7 +96,6 @@ impl BlockGallery {
             error: None,
             unreadable: 0,
             expanded: false,
-            dialog_focused: false,
             save_cat: String::new(),
             picking: false,
             picked: HashSet::new(),
@@ -968,7 +964,6 @@ impl BlockGallery {
         icons: &mut Icons,
     ) {
         let Some(mut dialog) = self.dialog.take() else {
-            self.dialog_focused = false;
             return;
         };
         let mut done = false;
@@ -992,9 +987,7 @@ impl BlockGallery {
                     BlockDialog::Rename(index, text) => {
                         crate::material::card_title(ui, th, "Baustein umbenennen", None);
                         let field = widgets::text_field(ui, th, text, "Name", f32::INFINITY);
-                        if !self.dialog_focused {
-                            field.request_focus();
-                        }
+                        crate::screen_keyboard::focus_on_open(&field);
                         ui.add_space(8.0);
                         let answer =
                             crate::material::card_buttons(ui, th, Some("Abbrechen"), "OK", false);
@@ -1257,9 +1250,7 @@ impl BlockGallery {
                         crate::material::card_title(ui, th, "Neue Kategorie", None);
                         let field =
                             widgets::text_field(ui, th, text, "Name der Kategorie", f32::INFINITY);
-                        if !self.dialog_focused {
-                            field.request_focus();
-                        }
+                        crate::screen_keyboard::focus_on_open(&field);
                         ui.add_space(8.0);
                         let answer = crate::material::card_buttons(
                             ui,
@@ -1284,7 +1275,6 @@ impl BlockGallery {
         if let Err(error) = result {
             self.error = Some(error);
         }
-        self.dialog_focused = true;
         if !done && !modal.should_close() {
             self.dialog = Some(dialog);
         }
