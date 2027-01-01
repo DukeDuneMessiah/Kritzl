@@ -3,6 +3,22 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## v0.8.5
+
+### Improved
+
+- **PDF navigation.** Use Up and Down to turn pages. Drag the right edge of the page sidebar to resize it and give the page more or less room. Zoom and page controls sit below the thumbnails, and return to the canvas when you collapse the sidebar.
+- **PDF zoom.** Choose **Fit to width** or **Fit to height** from the fit menu.
+- **Selected shapes.** The selection bar shows the current style and lets you choose **Clean**, **Hand-drawn**, or **Sketchy**. The pattern and fill are preserved when you switch between the two sketch styles.
+- **Math mode recognizes more handwriting.** Roots can grow as you write under them, including around fractions. Short fraction bars count in small handwriting, and the bar can reach the end of a long denominator.
+
+### Fixed
+
+- **Stylus cursor.** The cursor stays visible over the PDF zoom and page controls.
+- **Android keyboard.** The on-screen keyboard stays below the field while renaming a notebook or pen set. When you type near the bottom of the page, Kritzl moves the page up to keep the field in view.
+- **Math mode recognition.** A 7 or a slanted 1 over a fraction bar is less likely to turn into ≥. The recognizer also distinguishes E, F and ± from an equals sign, and an underlined 5 from ≥.
+- **Google Drive in the Android folder picker.** Selecting a Drive folder now explains that this picker requires a local notebook folder.
+
 ## v0.8.4
 
 ### New
@@ -23,23 +39,15 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 - **"Simplified" is now called "Floating".** Your setting stays.
 - **A calmer header:** the name of the folder is shown only when you have several. With a single one the Kritzl logo takes you to
   the library. Beside the open side list, folder and notebook are no longer named a second time.
-- **Math mode recognizes far more of what you write:** a root drawn first keeps its length while you write under it, roots around
-  a fraction and roots with a long line are found, short fraction bars in small writing count too, and a fraction bar reaches to
-  the end of a long denominator.
 - **The window stays yours during the guide:** move, minimize, enlarge and close it at any time. Closed without an answer, the
   guide comes back at the next start.
 
 ### Fixed
 
-- **On-screen keyboard on the Android tablet:** the keyboard no longer flickers in dialogs such as renaming a notebook or a
-  pen set, and it no longer covers the text field. Dialogs, menus, settings and notes stay above it, and the page moves up
-  when you type at its lower end.
 - **Eraser settings closed at once** when they were tapped with the pen and "back to the pen" was on, and the tap erased on the
   page below.
 - **Look of shapes** (clean, hand-drawn, sketchy) had no effect while drawing circuits was on.
 - **Paper color got lost** on comment pages, in saved page templates and on a page added after an endless page.
-- **Math mode mixed up signs:** a 7 or a slanted 1 over a fraction bar no longer turns into ≥, E, F and ± no longer into an
-  equals sign, and an underlined 5 no longer into ≥. For ≥, write a clear ">" with its tip in the middle.
 - **Switched-off math functions stay off:** what you deselect under "Math functions …" now applies to every notebook and
   is still off after a restart.
 
