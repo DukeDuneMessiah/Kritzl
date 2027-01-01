@@ -6953,7 +6953,7 @@ mod pdf_keyboard_tests {
         let mut ed = test_util::editor_pages(3, Tool::Pen("BALLPOINT"));
         let ctx = egui::Context::default();
         let press = |ed: &mut Editor, key, modifiers, text_focus| {
-            let _ = ctx.run_ui(
+            let mut output = ctx.run_ui(
                 egui::RawInput {
                     events: vec![
                         egui::Event::ModifiersChanged(modifiers),
@@ -6974,6 +6974,7 @@ mod pdf_keyboard_tests {
                     ed.shortcuts(ui.ctx());
                 },
             );
+            output.textures_delta.clear();
         };
         press(&mut ed, Key::ArrowDown, Modifiers::NONE, false);
         assert_eq!(ed.page, 0, "paper keeps its existing bindings");

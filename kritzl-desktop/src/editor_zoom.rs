@@ -515,7 +515,7 @@ mod tests {
             ed.simplified_ui = simplified;
             let ctx = egui::Context::default();
             let frame = |ed: &mut Editor, events| {
-                let _ = ctx.run_ui(
+                let mut output = ctx.run_ui(
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))),
                         events,
@@ -534,6 +534,7 @@ mod tests {
                         );
                     },
                 );
+                output.textures_delta.clear();
             };
             let button = |pos, pressed| egui::Event::PointerButton {
                 pos,
