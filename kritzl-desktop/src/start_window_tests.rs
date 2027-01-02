@@ -91,7 +91,7 @@ fn scenes() -> Vec<(&'static str, Setup)> {
         ("start-ordner-verknuepfen", |b| {
             b.app.open_folder_link("linalg/test".into());
         }),
-        ("start-ordner-verknuepft", |b| {
+        ("start-linked-folder", |b| {
             b.app.cfg.settings.one_note_layout = false;
             b.size = vec2(480.0, 800.0);
             link_test_folder(b);
