@@ -345,6 +345,10 @@ Vollansicht	Full view
 Formen	Shapes
 Zeichnen und Halten	Draw and hold
 Mathe-Modus	Math mode
+Erkannte Mathezeichen	Recognised math signs
+Gedruckt	Printed
+Geglättete Handschrift	Smoothed handwriting
+Was aus Klammern, Integral, Summe und Wurzel beim Halten wird: ein gedrucktes Zeichen oder dein eigener Strich, nur geglättet.	What brackets, integrals, sums and roots become when you hold: a printed sign or your own stroke, only smoothed.
 Einrasten	Snapping
 Nur der Stift zeichnet	Only the pen draws
 Bild	Image
@@ -3959,7 +3963,10 @@ Wie wechselst du zu einem anderen Heft?	How do you switch to another notebook?
 auf Papier	on paper
 Über der Mitte der Seite.	Above the middle of the page.
 Übungen	Exercises
-Erkannte Mathezeichen	Recognised math signs
-Gedruckt	Printed
-Geglättete Handschrift	Smoothed handwriting
-Was aus Klammern, Integral, Summe und Wurzel beim Halten wird: ein gedrucktes Zeichen oder dein eigener Strich, nur geglättet.	What brackets, integrals, sums and roots become when you hold: a printed sign or your own stroke, only smoothed.
+Stabilisator	Stabilizer
+Vorhersage	Prediction
+Glättet den Strich nach dem Abheben. 0 = aus, 100 = stark.	Smooths the stroke after lifting. 0 = off, 100 = strong.
+Pro Stift einstellbar	Adjustable per pen
+Glättung und Stiftvorhersage stellst du bei jedem Stift in seinen Eigenschaften ein.	You set smoothing and pen prediction for each pen in its properties.
+Stift {}: ungültige Glättung.	Pen {}: invalid smoothing.
+Stift {}: ungültige Vorhersagezeit.	Pen {}: invalid prediction time.

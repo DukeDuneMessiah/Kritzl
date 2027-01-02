@@ -4,8 +4,15 @@ import android.app.NativeActivity;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
+import android.view.Choreographer;
+import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 
 import java.io.File;
@@ -27,19 +34,305 @@ public class KritzelActivity extends NativeActivity {
     private static final int REQ_OPEN = 4711;
     private static final int REQ_SAVE = 4712;
     private static final Object LOCK = new Object();
-    private static KritzelActivity instance;
+    private static volatile KritzelActivity instance;
     private static boolean done;
     private static String result;
 
     /** Request of the home screen widget: notebook ID or "NEW"; Rust takes it once ({@link #takeOpenRequest}). */
     private static String openRequest;
 
+    /**
+     * Display-vsync pacing: at most one frame per display frame, drawn late in the interval so it
+     * carries the newest pen samples while still reaching the next vsync. The Choreographer chain
+     * runs only while a frame is requested and stops after two idle vsyncs, so a resting tablet does
+     * not wake the Java main thread every refresh; requestFrame() restarts it immediately.
+     */
+    private static final Object FRAME_LOCK = new Object();
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    /** Deadline margin before a vsync for SurfaceFlinger composition plus scheduling jitter. */
+    private static final long PACE_DEADLINE_NANOS = 5_500_000L;
+    /** Render budget (wake + UI + submit + present) before the first measured frame. */
+    private static final long PACE_DEFAULT_RENDER_NANOS = 3_500_000L;
+    /** Consecutive Choreographer callbacks without a request before the chain goes quiet. */
+    private static final int IDLE_CALLBACK_LIMIT = 2;
+    /** Handler wake-up lateness added to the lead is capped against one-off stalls. */
+    private static final long MAX_GRANT_LATENESS_NANOS = 5_000_000L;
+    private static long lastVsyncNanos;
+    private static long lastCallbackNanos;
+    private static long intervalNanos = 16_666_667L;
+    private static long candidateIntervalNanos;
+    private static int candidateIntervalCount;
+    private static long lastSlotNanos;
+    private static long grantTargetNanos;
+    private static long grantLatenessNanos;
+    private static boolean frameRequested;
+    private static boolean grantPosted;
+    private static boolean frameLoopRunning;
+    private static boolean callbackPosted;
+    private static int idleCallbacks;
+
+    private static final Runnable GRANT_FRAME = new Runnable() {
+        @Override
+        public void run() {
+            final long grantNanos;
+            synchronized (FRAME_LOCK) {
+                if (!grantPosted) {
+                    return;
+                }
+                grantPosted = false;
+                frameRequested = false;
+                grantNanos = System.nanoTime();
+                final long target = grantTargetNanos;
+                grantTargetNanos = 0;
+                if (target != 0) {
+                    // Measure how late Handler actually released us relative to the target; adding this
+                    // observed lateness to the lead aligns the effective grant without busy waiting.
+                    long lateness = grantNanos - target;
+                    if (lateness < 0) {
+                        lateness = 0;
+                    }
+                    if (lateness > MAX_GRANT_LATENESS_NANOS) {
+                        lateness = MAX_GRANT_LATENESS_NANOS;
+                    }
+                    grantLatenessNanos = (grantLatenessNanos * 3 + lateness) / 4;
+                }
+            }
+            nativeOnFrameGranted(grantNanos);
+        }
+    };
+
+    /** Posts the next Choreographer callback from the Java main thread. */
+    private static final Runnable POST_FRAME_CALLBACK = new Runnable() {
+        @Override
+        public void run() {
+            final boolean post;
+            synchronized (FRAME_LOCK) {
+                post = frameLoopRunning && callbackPosted;
+            }
+            if (post) {
+                Choreographer.getInstance().postFrameCallback(FRAME_CALLBACK);
+            }
+        }
+    };
+
+    private static final Choreographer.FrameCallback FRAME_CALLBACK = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            final boolean keepRunning;
+            synchronized (FRAME_LOCK) {
+                if (!frameLoopRunning) {
+                    callbackPosted = false;
+                    return;
+                }
+                long now = System.nanoTime();
+                if (lastVsyncNanos != 0) {
+                    updateIntervalLocked(frameTimeNanos - lastVsyncNanos);
+                }
+                lastVsyncNanos = frameTimeNanos;
+                lastCallbackNanos = now;
+                if (frameRequested || grantPosted) {
+                    idleCallbacks = 0;
+                    scheduleGrantLocked(now);
+                    keepRunning = true;
+                } else {
+                    idleCallbacks++;
+                    keepRunning = idleCallbacks < IDLE_CALLBACK_LIMIT;
+                    if (!keepRunning) {
+                        callbackPosted = false;
+                    }
+                }
+            }
+            if (keepRunning) {
+                POST_FRAME_CALLBACK.run();
+            }
+        }
+    };
+
+    private static void startFrameLoop() {
+        synchronized (FRAME_LOCK) {
+            if (frameLoopRunning) {
+                return;
+            }
+            frameLoopRunning = true;
+            callbackPosted = true;
+            idleCallbacks = 0;
+            lastVsyncNanos = 0;
+            lastCallbackNanos = 0;
+            lastSlotNanos = 0;
+            grantTargetNanos = 0;
+            candidateIntervalNanos = 0;
+            candidateIntervalCount = 0;
+            grantPosted = false;
+            frameRequested = false;
+        }
+        updateRefreshInterval();
+        POST_FRAME_CALLBACK.run();
+    }
+
+    /** Keeps the vsync interval stable when a single callback is skipped, but follows a new refresh rate. */
+    private static void updateIntervalLocked(long delta) {
+        if (delta <= 4_000_000L || delta >= 50_000_000L) {
+            return;
+        }
+        if (delta >= intervalNanos * 3 / 4 && delta <= intervalNanos * 5 / 4) {
+            intervalNanos = (intervalNanos * 3 + delta) / 4;
+            candidateIntervalNanos = 0;
+            candidateIntervalCount = 0;
+        } else if (candidateIntervalCount > 0
+                && delta >= candidateIntervalNanos * 3 / 4
+                && delta <= candidateIntervalNanos * 5 / 4) {
+            candidateIntervalCount++;
+            if (candidateIntervalCount >= 3) {
+                intervalNanos = delta;
+                candidateIntervalNanos = 0;
+                candidateIntervalCount = 0;
+            }
+        } else {
+            candidateIntervalNanos = delta;
+            candidateIntervalCount = 1;
+        }
+    }
+
+    private static void updateRefreshInterval() {
+        final KritzelActivity activity = instance;
+        if (activity == null) {
+            return;
+        }
+        try {
+            Display.Mode mode = activity.getWindowManager().getDefaultDisplay().getMode();
+            float rate = mode.getRefreshRate();
+            if (rate >= 30.0f && rate <= 240.0f) {
+                intervalNanos = (long) (1_000_000_000.0 / rate);
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static void stopFrameLoop() {
+        synchronized (FRAME_LOCK) {
+            frameLoopRunning = false;
+            callbackPosted = false;
+            idleCallbacks = 0;
+            grantPosted = false;
+            frameRequested = false;
+            lastVsyncNanos = 0;
+            lastCallbackNanos = 0;
+            lastSlotNanos = 0;
+            grantTargetNanos = 0;
+            grantLatenessNanos = 0;
+        }
+        MAIN_HANDLER.removeCallbacks(GRANT_FRAME);
+        MAIN_HANDLER.removeCallbacks(POST_FRAME_CALLBACK);
+        Choreographer.getInstance().removeFrameCallback(FRAME_CALLBACK);
+    }
+
+    /** A redraw request is pending: arrange one frame at the latest safe point before a vsync. */
+    private static void scheduleGrantLocked(long now) {
+        if (grantPosted || !frameRequested || lastVsyncNanos == 0) {
+            return;
+        }
+        long render = nativeRenderCostNanos();
+        if (render <= 0 || render > 40_000_000L) {
+            render = PACE_DEFAULT_RENDER_NANOS;
+        }
+        long lead = render + PACE_DEADLINE_NANOS + grantLatenessNanos;
+        // On high refresh rates the interval can be shorter than lead; allow the next slot anyway
+        // (target then lies in the past and the frame is granted immediately).
+        long minLead = Math.min(lead, intervalNanos * 3 / 4);
+        long slot = Math.max(lastVsyncNanos + intervalNanos, lastSlotNanos + intervalNanos);
+        if (slot - now < minLead) {
+            long missing = now + minLead - slot;
+            slot += ((missing + intervalNanos - 1) / intervalNanos) * intervalNanos;
+        }
+        long target = slot - lead;
+        long delay = target - now;
+        grantPosted = true;
+        lastSlotNanos = slot;
+        if (delay <= 0) {
+            grantTargetNanos = 0;
+            MAIN_HANDLER.post(GRANT_FRAME);
+        } else {
+            // Handler has millisecond resolution: rounding down avoids firing after the target.
+            long delayMs = delay / 1_000_000L;
+            if (delayMs <= 0) {
+                grantTargetNanos = 0;
+                MAIN_HANDLER.post(GRANT_FRAME);
+            } else {
+                grantTargetNanos = target;
+                MAIN_HANDLER.postDelayed(GRANT_FRAME, delayMs);
+            }
+        }
+    }
+
+    /** Opt-in benchmark log (adb shell settings put global kritzl_frame_log 1 before app start). */
+    public static boolean frameLogEnabled() {
+        final KritzelActivity activity = instance;
+        if (activity == null) {
+            return false;
+        }
+        try {
+            return Settings.Global.getInt(
+                    activity.getContentResolver(), "kritzl_frame_log", 0) != 0;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    /** Called from Rust: draw one frame at the next available display vsync. */
+    public static void requestFrame() {
+        if (instance == null) {
+            return;
+        }
+        boolean startCallback = false;
+        boolean grantNow = false;
+        synchronized (FRAME_LOCK) {
+            if (frameRequested || !frameLoopRunning) {
+                return;
+            }
+            frameRequested = true;
+            idleCallbacks = 0;
+            long now = System.nanoTime();
+            if (!callbackPosted) {
+                // The idle chain stopped after two callbacks without a request. Restart it, and use the
+                // still-fresh vsync phase if we have one; otherwise wake the frame immediately instead
+                // of waiting for the next callback and an additional pacing lead.
+                callbackPosted = true;
+                startCallback = true;
+                if (lastVsyncNanos != 0
+                        && lastCallbackNanos != 0
+                        && now - lastCallbackNanos <= intervalNanos * 2) {
+                    scheduleGrantLocked(now);
+                } else {
+                    lastVsyncNanos = 0;
+                    lastSlotNanos = 0;
+                    grantPosted = true;
+                    grantTargetNanos = 0;
+                    grantNow = true;
+                }
+            } else {
+                scheduleGrantLocked(now);
+            }
+        }
+        if (grantNow) {
+            MAIN_HANDLER.post(GRANT_FRAME);
+        }
+        if (startCallback) {
+            MAIN_HANDLER.post(POST_FRAME_CALLBACK);
+        }
+    }
+
+    private static native void nativeOnFrameGranted(long grantNanos);
+
+    private static native long nativeRenderCostNanos();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Before super: the native thread may already ask while super.onCreate runs.
+        // Before super: the native thread may already read the opt-in log flag or request frames.
+        instance = this;
         rememberRequest(getIntent());
         super.onCreate(savedInstanceState);
-        instance = this;
+        updateRefreshInterval();
+        configureLowLatencyWindow();
         watchKeyboard();
     }
 
@@ -54,7 +347,7 @@ public class KritzelActivity extends NativeActivity {
     private void watchKeyboard() {
         final android.view.View decor = getWindow().getDecorView();
         keyboardHeight = 0;
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= 30) {
             decor.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {
                 @Override
                 public android.view.WindowInsets onApplyWindowInsets(android.view.View view,
@@ -82,6 +375,26 @@ public class KritzelActivity extends NativeActivity {
         });
     }
 
+    /**
+     * Pen latency on the tablet: on Android 11+ ask for unbuffered pointer dispatch so stylus samples
+     * reach the native loop without waiting for a frame callback. Posted so the decor view is attached
+     * when the flag is set.
+     */
+    private void configureLowLatencyWindow() {
+        getWindow().getDecorView().post(new Runnable() {
+            @Override
+            public void run() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        getWindow().getDecorView()
+                                .requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        });
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -90,7 +403,14 @@ public class KritzelActivity extends NativeActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        startFrameLoop();
+    }
+
+    @Override
     protected void onPause() {
+        stopFrameLoop();
         super.onPause();
         // The widget shows the last opened notebooks; Rust has written the list in the background by now.
         try {

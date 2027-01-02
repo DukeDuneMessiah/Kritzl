@@ -698,11 +698,11 @@ mod tests {
         let points: Vec<f64> = (0..12)
             .flat_map(|i| [f64::from(i) * 5.0, 120.0 + f64::from(i % 3), 0.5])
             .collect();
-        for smoothing in 0..=3 {
+        for smoothing in [0u8, 33, 67, 100] {
             for dash in 1..=3 {
                 for math_mode in [false, true] {
                     let mut ed = editor();
-                    ed.smoothing = smoothing;
+                    ed.pen_smooth = smoothing;
                     ed.math_mode = math_mode;
                     ed.pen_dash = dash;
                     ed.finish_live_stroke(

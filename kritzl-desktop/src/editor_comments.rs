@@ -769,7 +769,12 @@ impl Editor {
         ink.eraser_speed_grow = self.eraser_speed_grow;
         ink.eraser_erases_text = self.eraser_erases_text;
         ink.stylus_only = self.stylus_only;
-        ink.smoothing = self.smoothing;
+        ink.pen_smooth = self.pen_smooth;
+        ink.hl_smooth = self.hl_smooth;
+        ink.pen_predict_ms = self.pen_predict_ms;
+        ink.hl_predict_ms = self.hl_predict_ms;
+        ink.default_smooth = self.default_smooth;
+        ink.default_predict_ms = self.default_predict_ms;
         ink.double_tip = self.double_tip;
         ink.triple_tip = self.triple_tip;
         ink.tap_action.clone_from(&self.tap_action);
@@ -935,7 +940,10 @@ impl Editor {
             self.snap_angle,
             self.snap_objects,
             self.snap_guides,
-            self.smoothing,
+            self.pen_smooth,
+            self.hl_smooth,
+            self.pen_predict_ms,
+            self.hl_predict_ms,
             self.stylus_only,
             self.lasso_mode,
             self.double_tip,
@@ -964,7 +972,10 @@ impl Editor {
             ink.snap_angle,
             ink.snap_objects,
             ink.snap_guides,
-            ink.smoothing,
+            ink.pen_smooth,
+            ink.hl_smooth,
+            ink.pen_predict_ms,
+            ink.hl_predict_ms,
             ink.stylus_only,
             ink.lasso_mode,
             ink.double_tip,

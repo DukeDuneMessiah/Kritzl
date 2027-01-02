@@ -569,6 +569,12 @@ pub struct Settings {
     /// Line style of the last pen (0 solid … 3 dash-dot), so a dotted pen is still the chosen one after a restart.
     #[serde(rename = "lastDash")]
     pub last_dash: i64,
+    /// Stabilizer percent (0–100) of the last pen; `None` keeps the legacy writing-aid default.
+    #[serde(rename = "lastSmooth", skip_serializing_if = "Option::is_none")]
+    pub last_smooth: Option<u8>,
+    /// Prediction time in ms (0 = off) of the last pen; `None` keeps the legacy default.
+    #[serde(rename = "lastPredictMs", skip_serializing_if = "Option::is_none")]
+    pub last_predict_ms: Option<u32>,
     #[serde(rename = "lastCoverColor")]
     pub last_cover_color: i32,
     /// Look of the tape: 0 washi, 1 plain, 2 marker tape, 3 dotted (2026-12-12). Older apps draw 3 like a marker tape.
@@ -855,6 +861,8 @@ impl Default for Settings {
             marker_square: false,
             last_width: 2.0,
             last_dash: 0,
+            last_smooth: None,
+            last_predict_ms: None,
             last_cover_color: 0xFF2F6BFFu32 as i32,
             cover_style: 2,
             last_eraser_pixel: false,
@@ -1240,6 +1248,15 @@ impl Settings {
         }
     }
 
+    /// Legacy global smoothing setting (0–3) as the per-pen percent (0–100) used by pens that have no own value.
+    pub fn smoothing_percent(&self) -> u8 {
+        match self.smoothing_level() {
+            0 => 0,
+            1 => 33,
+            2 => 67,
+            _ => 100,
+        }
+    }
     pub fn quick_page(&self, id: String) -> PageRef {
         let (w, h) = match self.quick_format.as_str() {
             "A4_L" => (842., 595.),

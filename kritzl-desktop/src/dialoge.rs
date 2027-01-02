@@ -204,6 +204,8 @@ struct JavaHelper {
     vm: jni::JavaVM,
     class: jni::objects::GlobalRef,
     activity: jni::objects::GlobalRef,
+    /// Cached `KritzelActivity.requestFrame()V` method ID, resolved once at startup.
+    request_frame: jni::objects::JStaticMethodID,
 }
 
 #[cfg(target_os = "android")]
@@ -214,16 +216,37 @@ static JAVA_HELPER: std::sync::OnceLock<JavaHelper> = std::sync::OnceLock::new()
 pub fn init_android_helper(vm: *mut std::ffi::c_void, activity: *mut std::ffi::c_void) {
     let result = (|| -> Result<JavaHelper, jni::errors::Error> {
         let vm = unsafe { jni::JavaVM::from_raw(vm.cast()) }?;
-        let (class, activity) = {
-            let env = vm.attach_current_thread()?;
+        let (class, activity, request_frame) = {
+            let mut env = vm.attach_current_thread()?;
             let activity = unsafe { jni::objects::JObject::from_raw(activity.cast()) };
             let class = env.get_object_class(&activity)?;
-            (env.new_global_ref(class)?, env.new_global_ref(&activity)?)
+            env.register_native_methods(
+                &class,
+                &[
+                    jni::NativeMethod {
+                        name: "nativeOnFrameGranted".into(),
+                        sig: "(J)V".into(),
+                        fn_ptr: native_on_frame_granted as *mut std::ffi::c_void,
+                    },
+                    jni::NativeMethod {
+                        name: "nativeRenderCostNanos".into(),
+                        sig: "()J".into(),
+                        fn_ptr: native_render_cost_nanos as *mut std::ffi::c_void,
+                    },
+                ],
+            )?;
+            let request_frame = env.get_static_method_id(&class, "requestFrame", "()V")?;
+            (
+                env.new_global_ref(class)?,
+                env.new_global_ref(&activity)?,
+                request_frame,
+            )
         };
         Ok(JavaHelper {
             vm,
             class,
             activity,
+            request_frame,
         })
     })();
     match result {
@@ -232,6 +255,63 @@ pub fn init_android_helper(vm: *mut std::ffi::c_void, activity: *mut std::ffi::c
         }
         Err(error) => eprintln!("Kritzl: Java-Helfer nicht verfügbar: {error}"),
     }
+}
+
+/// JNI callback from `KritzelActivity` when a paced frame is released, on the Java UI thread.
+#[cfg(target_os = "android")]
+extern "system" fn native_on_frame_granted(
+    _env: jni::JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+    grant_nanos: jni::sys::jlong,
+) {
+    crate::native_latency::note_android_grant(grant_nanos);
+    winit::platform::android::frame_granted();
+}
+
+/// JNI getter for the smoothed time from grant to finished present, used to size the pacing lead.
+#[cfg(target_os = "android")]
+extern "system" fn native_render_cost_nanos(
+    _env: jni::JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+) -> jni::sys::jlong {
+    crate::native_latency::android_render_cost_ns()
+}
+
+/// Android: has the opt-in frame log been selected in system settings?
+#[cfg(target_os = "android")]
+pub fn frame_log_enabled() -> bool {
+    let Some(helper) = JAVA_HELPER.get() else {
+        return false;
+    };
+    let Ok(mut env) = helper.vm.attach_current_thread() else {
+        return false;
+    };
+    let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+    env.call_static_method(&class, "frameLogEnabled", "()Z", &[])
+        .ok()
+        .and_then(|value| value.z().ok())
+        .unwrap_or(false)
+}
+
+/// Android: ask the activity to post one Choreographer frame callback (called on the UI thread there).
+/// Winit calls this from the event loop thread when a redraw must wait for the next display vsync.
+#[cfg(target_os = "android")]
+pub fn request_frame() {
+    let Some(helper) = JAVA_HELPER.get() else {
+        return;
+    };
+    let Ok(mut env) = helper.vm.attach_current_thread() else {
+        return;
+    };
+    let class = unsafe { jni::objects::JClass::from_raw(helper.class.as_obj().as_raw()) };
+    let _ = unsafe {
+        env.call_static_method_unchecked(
+            &class,
+            &helper.request_frame,
+            jni::signature::ReturnType::Primitive(jni::signature::Primitive::Void),
+            &[],
+        )
+    };
 }
 
 /// MIME types for the filter's extensions (empty = all files).

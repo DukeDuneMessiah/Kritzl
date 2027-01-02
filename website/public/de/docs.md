@@ -66,7 +66,7 @@ Unter Seite fügst du Seiten hinzu, duplizierst oder löschst sie, änderst das 
 
 ## 4Stifte und Schreiben
 
-Wähl oben in der Leiste einen Stift. Tipp den Stift nochmals an, um Farbe und Dicke zu ändern.
+Wähl oben in der Leiste einen Stift. Tipp den Stift nochmals an, um Farbe, Dicke, Glättung und Vorhersage zu ändern. Jeder Stift merkt sich seinen eigenen Stabilisator (0–100 %) und seine eigene Vorhersagezeit (0–80 ms); beides sind normale Einstellungen seiner Eigenschaften in jeder Ansicht.
 
 - **Stifte:** Füller, Kugelschreiber, Bleistift, Pinsel, Kalligrafiefeder, Buntstift und Textmarker. Alle reagieren darauf, wie fest du drückst.
 - **Textmarker:** liegt *hinter* deiner Schrift und dem PDF-Text, so wird nichts verdeckt. Über PDF-Text gezogen, markiert er ihn Zeile für Zeile.
@@ -233,7 +233,7 @@ Starte eine **Präsentation**, um dein Heft im Vollbild zu zeigen. Auf einer End
 - **Dunkel oder hell:** selbst wählen oder einfach dem System folgen.
 - **Sprache:** Deutsch oder Englisch, standardmässig wie dein System.
 
-In den Einstellungen spielen die Schreibhilfen (Glättung, Stiftvorhersage, Zeichnen und Halten, Mathe-Modus) eine kurze Vorschau dessen ab, was sie ändern. So musst du nie raten.
+In den Einstellungen spielen die Schreibhilfen (Zeichnen und Halten, Mathe-Modus, Stifteffekte) eine kurze Vorschau dessen ab, was sie ändern. Glättung und Stiftvorhersage stellst du bei jedem Stift selbst in seinen Eigenschaften ein. So musst du nie raten.
 
 ![Die Einstellungen mit Bildkacheln für dunkel und hell und animierten Vorschauen der Schreibhilfen](https://kritzl.org/media/settings.gif)
 

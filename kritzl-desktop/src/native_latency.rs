@@ -22,6 +22,95 @@ pub fn record(timing: SurfaceTiming) {
     CALL_MS[index].store(ms.to_bits(), Relaxed);
     if index == 2 {
         PRESENTS.fetch_add(1, Relaxed);
+        // Always update the pacing estimate, even with the opt-in frame log off.
+        #[cfg(target_os = "android")]
+        android_after_present();
+    }
+}
+
+/// Opt-in frame log on Android (`adb shell settings put global kritzl_frame_log 1` before app start):
+/// one line per present with the input age at present and the grant-to-present render time. Together with
+/// `SurfaceFlinger --latency` it gives input-to-display; `settings delete ...` switches it off again.
+#[cfg(target_os = "android")]
+static FRAME_LOG: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "android")]
+static FRAME_SAMPLE_NS: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "android")]
+static ANDROID_GRANT_NS: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "android")]
+static ANDROID_RENDER_COST_NS: AtomicU64 = AtomicU64::new(0);
+
+/// Cap of the smoothed grant-to-present estimate against outliers (the Java scheduler also rejects
+/// implausible values and falls back to its default render budget).
+#[cfg(any(target_os = "android", test))]
+const ANDROID_RENDER_COST_CAP_NS: u64 = 50_000_000;
+/// Per-frame samples above this are clamped: one stall must not push the pacing lead far into the past.
+#[cfg(target_os = "android")]
+const ANDROID_RENDER_SAMPLE_CAP_NS: i64 = 12_000_000;
+
+/// Asymmetric EMA for the render cost: rise quickly on a slower frame (alpha 3/4) so the next frame is
+/// granted earlier, but decay slowly (alpha 1/8) so a single fast frame does not under-estimate the cost
+/// and miss the next vsync.
+#[cfg(any(target_os = "android", test))]
+fn smooth_android_render_cost(previous: u64, sample: u64) -> u64 {
+    let sample = sample.min(ANDROID_RENDER_COST_CAP_NS);
+    if previous == 0 {
+        return sample;
+    }
+    let next = if sample > previous {
+        (previous + sample * 3 + 2) / 4
+    } else {
+        (previous * 7 + sample + 4) / 8
+    };
+    next.min(ANDROID_RENDER_COST_CAP_NS)
+}
+
+#[cfg(target_os = "android")]
+pub fn set_frame_log(enabled: bool) {
+    FRAME_LOG.store(enabled, Relaxed);
+}
+
+#[cfg(target_os = "android")]
+pub fn note_frame_sample(time_ns: i64) {
+    if FRAME_LOG.load(Relaxed) {
+        FRAME_SAMPLE_NS.store(time_ns.max(0) as u64, Relaxed);
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn note_android_grant(time_ns: i64) {
+    ANDROID_GRANT_NS.store(time_ns.max(0) as u64, Relaxed);
+}
+
+/// Smoothed time from a pacing grant to the finished `present` call, in ns (read by the Java scheduler).
+#[cfg(target_os = "android")]
+pub fn android_render_cost_ns() -> i64 {
+    ANDROID_RENDER_COST_NS.load(Relaxed) as i64
+}
+
+#[cfg(target_os = "android")]
+fn android_after_present() {
+    let mut now: libc::timespec = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now);
+    }
+    let now_ns = i64::from(now.tv_sec) * 1_000_000_000 + now.tv_nsec as i64;
+    let grant = ANDROID_GRANT_NS.load(Relaxed) as i64;
+    let mut render_ns = 0i64;
+    if grant > 0 && now_ns >= grant {
+        render_ns = (now_ns - grant).min(ANDROID_RENDER_SAMPLE_CAP_NS);
+        let prev = ANDROID_RENDER_COST_NS.load(Relaxed);
+        ANDROID_RENDER_COST_NS.store(smooth_android_render_cost(prev, render_ns as u64), Relaxed);
+    }
+    if FRAME_LOG.load(Relaxed) {
+        let sample = FRAME_SAMPLE_NS.load(Relaxed) as i64;
+        let age_ms = if sample > 0 {
+            (now_ns - sample) as f64 / 1_000_000.0
+        } else {
+            f64::NAN
+        };
+        let render_ms = render_ns as f64 / 1_000_000.0;
+        eprintln!("KRITZL_FRAME {now_ns} {age_ms:.2} {render_ms:.2}");
     }
 }
 
@@ -1007,6 +1096,8 @@ impl PresentTracker {
 }
 
 /// For the whole process. Windows throttles background processes and likes to put economical threads on E-cores.
+/// Android exposes no unprivileged process-wide priority (and `setpriority` is per thread on Linux); the Android
+/// UI thread priority is set by [`boost_ui`].
 pub fn boost_process() {
     #[cfg(windows)]
     unsafe {
@@ -1104,6 +1195,14 @@ pub fn boost_ui() {
     #[cfg(target_os = "linux")]
     unsafe {
         raise_nice(-4);
+    }
+    #[cfg(target_os = "android")]
+    unsafe {
+        // Only this thread, ordinary SCHED_OTHER: match Android's display/render priority (-4, as
+        // RenderThread uses), never real-time and never above it. Failure to lower nice is harmless.
+        if libc::getpriority(libc::PRIO_PROCESS, 0) > -4 {
+            let _ = libc::setpriority(libc::PRIO_PROCESS, 0, -4);
+        }
     }
 }
 
@@ -1280,5 +1379,35 @@ mod tests {
         assert_eq!(tracker.observe(2, 16_000, Some((1, 1, 500_000))), None);
         assert_eq!(tracker.observe(3, 32_000, Some((1, 2, 516_000))), None);
         assert_eq!(tracker.filled, 0);
+    }
+}
+
+#[cfg(test)]
+mod android_render_cost_tests {
+    use super::*;
+
+    #[test]
+    fn render_cost_rises_fast_falls_slow_and_is_capped() {
+        let base = 2_000_000;
+        let spike = 6_000_000;
+        let risen = smooth_android_render_cost(base, spike);
+        let fallen = smooth_android_render_cost(spike, base);
+        assert!(
+            risen > (base + spike) / 2,
+            "rise must be faster than symmetric"
+        );
+        assert!(
+            fallen > (base + spike) / 2,
+            "fall must be slower than symmetric"
+        );
+        assert_eq!(
+            smooth_android_render_cost(0, 999_000_000),
+            ANDROID_RENDER_COST_CAP_NS
+        );
+        let mut value = base;
+        for _ in 0..1000 {
+            value = smooth_android_render_cost(value, 999_000_000);
+            assert!(value <= ANDROID_RENDER_COST_CAP_NS);
+        }
     }
 }

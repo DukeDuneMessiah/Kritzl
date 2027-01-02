@@ -2514,20 +2514,17 @@ impl eframe::App for App {
             let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
         }
-        // F7/F8: change the pen's prediction time in 10 ms steps (0 = off) until the tip lies under the pen.
+        // F7/F8: change the active pen's prediction time in 10 ms steps (0 = off) until the tip lies under the pen.
         for (key, delta) in [(egui::Key::F7, -10i32), (egui::Key::F8, 10)] {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
                 use std::sync::atomic::Ordering::Relaxed;
-                let v = (editor::PREDICT_MS.load(Relaxed) as i32 + delta).clamp(0, 80) as u32;
-                editor::PREDICT_MS.store(v, Relaxed);
-                // The setting follows the keys so it applies after a restart.
-                self.cfg.settings.pen_prediction = Some(v > 0);
-                if v > 0 {
-                    self.cfg.settings.pen_prediction_ms = v.max(10);
-                }
-                if let Err(error) = self.cfg.save() {
-                    self.toast(error);
-                }
+                let v = if let Some(ed) = &mut self.editor {
+                    ed.nudge_prediction(delta)
+                } else {
+                    let v = (editor::PREDICT_MS.load(Relaxed) as i32 + delta).clamp(0, 80) as u32;
+                    editor::PREDICT_MS.store(v, Relaxed);
+                    v
+                };
                 self.toast(format!(
                     "Adaptive Vorhersage bis {v} ms (F7 weniger, F8 mehr)"
                 ));
@@ -2644,7 +2641,6 @@ impl eframe::App for App {
             #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             self.versions_ui(ui, &th, &pen);
         } else if let Some(ed) = self.editor.as_mut() {
-            ed.smoothing = self.cfg.settings.smoothing_level();
             // "Daneben öffnen" follows the home view: cards with folders or one list (user wish 2026-12-15). The
             // folder colors are fetched once per opening, not every frame.
             ed.set_split_cards(
@@ -3914,6 +3910,15 @@ impl eframe::App for App {
                 ..Default::default()
             });
         }
+        #[cfg(target_os = "android")]
+        {
+            let sample_ns = pen
+                .samples
+                .last()
+                .and_then(|sample| sample.time_ms)
+                .map_or(0, |ms| (ms * 1_000_000.0) as i64);
+            crate::native_latency::note_frame_sample(sample_ns);
+        }
         if self.show_stats {
             if self.frames.len() > 1 {
                 // Let the last measured frames age out when input stops.
@@ -4354,6 +4359,13 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
     }
     // Java helper for the system file picker (SAF), see kritzl-android/java.
     crate::dialoge::init_android_helper(app.vm_as_ptr(), app.activity_as_ptr());
+    winit::platform::android::set_frame_requester(std::sync::Arc::new(
+        crate::dialoge::request_frame,
+    ));
+    crate::native_latency::set_frame_log(crate::dialoge::frame_log_enabled());
+    // `boost_process` is Windows process-wide power/priority only; on Android thread priority is
+    // covered here by `boost_ui` (nice -4 on android_main, ordinary SCHED_OTHER).
+    crate::native_latency::boost_ui();
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log_crash(&format!(
@@ -4368,6 +4380,27 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result {
             wgpu_setup: eframe::egui_wgpu::WgpuSetup::CreateNew(
                 eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle(),
             ),
+            // Tablet pen: no frame queue like on desktop (docs/stift-latenz/PERFORMANCE_RULES.md). The default
+            // `AutoVsync` with two queued frames lets the stroke trail the pen by one to two display frames.
+            // The tablet GPU supports Mailbox, not Immediate. Two images limit the presented queue depth;
+            // Choreographer pacing in the patched winit releases at most one redraw per display vsync.
+            surface: eframe::SurfaceConfig {
+                present_mode: eframe::wgpu::PresentMode::AutoNoVsync,
+                desired_maximum_frame_latency: Some(1),
+            },
+            native_surface: eframe::egui_wgpu::NativeSurfaceOptions {
+                // Keep the present synchronous on the UI thread on Android: paced `present` takes
+                // 0.6–0.9 ms with two images (`desired_maximum_frame_latency = 1`, mailbox), while a
+                // surface worker adds a thread hand-off, a separate acquire wake-up and an unboosted
+                // thread (`SurfaceWorker::start` without `init_thread`).
+                worker: false,
+                timing: Some(std::sync::Arc::new(crate::native_latency::record)),
+                wants_image: Some(std::sync::Arc::new(crate::native_latency::wants_image)),
+                // Mobile GPUs pay heavily for full-window redraws: reuse the retained image and only
+                // redraw the changed region (falls back to a full frame if the surface lacks COPY_DST).
+                retained: std::env::var_os("KRITZL_FULL_FRAMES").is_none(),
+                ..Default::default()
+            },
             ..Default::default()
         },
         ..Default::default()

@@ -45,6 +45,7 @@ until 2026-12-11 every feature built with them added another old-looking menu th
 | Settings page | `settings_ui::section` with `Card` rows, picture tiles `settings_preview::tiles`, `settings_ui::segmented` | `settings_ui.rs`, `settings_preview.rs` |
 | Colors | swatches like the tool row (circle radius 11, 0.5 pt `th.line2`, 2.5 pt `th.acc` ring when chosen); palettes with `color_picker::palette_row` | `editor_tool_row.rs`, `color_picker.rs` |
 | Pen width and stroke type | `tapered_slider`, `line_preview` | `editor_tool_row.rs` |
+| Integer slider 0–max (percent, time in ms) | `widgets::slider`; per-pen writing feel (`Stabilisator`, `Vorhersage`) as normal settings in every layout through `widgets::writing_aids` | `widgets.rs` |
 
 **A dialog stays where it opened.** `material::card` and `material::dialog` keep the upper edge while their content changes; only
 the lower edge moves. If a choice in the dialog switches between forms, reserve the height of the taller one so that the

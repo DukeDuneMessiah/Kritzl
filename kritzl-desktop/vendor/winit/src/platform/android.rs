@@ -82,6 +82,11 @@ pub fn take_stylus_signals() -> Vec<(String, bool)> {
     crate::platform_impl::take_stylus_signals()
 }
 
+/// Appends pending pen signals to `out`, reusing its allocation (only in Kritzl's fork).
+pub fn take_stylus_signals_into(out: &mut Vec<(String, bool)>) {
+    crate::platform_impl::take_stylus_signals_into(out)
+}
+
 /// Was the back key released since the last call? (Only in Kritzl's fork.)
 pub fn take_back_pressed() -> bool {
     crate::platform_impl::take_back_pressed()
@@ -92,9 +97,38 @@ pub fn take_typed_text_pending() -> bool {
     crate::platform_impl::take_typed_text_pending()
 }
 
-/// Hovering pen positions since the last call (screen pixels; `false` = the pen left the area).
-pub fn take_stylus_hover() -> Vec<(f32, f32, bool)> {
+/// Hovering pen positions since the last call: screen pixels, in range (`false` = the pen left the area) and the
+/// event time in nanoseconds (`System.nanoTime()` base).
+pub fn take_stylus_hover() -> Vec<(f32, f32, bool, i64)> {
     crate::platform_impl::take_stylus_hover()
+}
+
+/// Appends hovering pen samples to `out`, reusing its allocation (only in Kritzl's fork).
+pub fn take_stylus_hover_into(out: &mut Vec<(f32, f32, bool, i64)>) {
+    crate::platform_impl::take_stylus_hover_into(out)
+}
+
+/// Event times in nanoseconds (`System.nanoTime()` base) of the `Touch` events since the last call, in the order
+/// they were emitted. Historical stylus samples are included.
+pub fn take_touch_times() -> Vec<i64> {
+    crate::platform_impl::take_touch_times()
+}
+
+/// Appends touch event times to `out`, reusing its allocation (only in Kritzl's fork).
+pub fn take_touch_times_into(out: &mut Vec<i64>) {
+    crate::platform_impl::take_touch_times_into(out)
+}
+
+/// Registers how one redraw is requested at the next display vsync (only in Kritzl's fork).
+/// Without it redraws are delivered immediately, as in upstream winit.
+pub fn set_frame_requester(requester: std::sync::Arc<dyn Fn() + Send + Sync>) {
+    crate::platform_impl::set_frame_requester(requester)
+}
+
+/// Releases one pending redraw (only in Kritzl's fork). Called when `KritzelActivity` fires its
+/// Choreographer-scheduled frame grant, late in the display interval.
+pub fn frame_granted() {
+    crate::platform_impl::frame_granted()
 }
 
 pub trait EventLoopExtAndroid {

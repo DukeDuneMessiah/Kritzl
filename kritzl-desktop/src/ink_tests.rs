@@ -94,10 +94,10 @@ fn live_smoothing_matches_the_finished_stroke_while_writing() {
     let mut cache = LiveMeshCache::default();
     let mut live = Vec::new();
     for n in 1..=120 {
-        live = cache.get_smoothed_stroke(1, &raw[..n * 3], "BALLPOINT", -1, 1.5, 4., pos2, 1);
+        live = cache.get_smoothed_stroke(1, &raw[..n * 3], "BALLPOINT", -1, 1.5, 4., pos2, 33);
     }
     let mut smoothed = raw.clone();
-    kritzl_core::stroke_tools::post_smooth(&mut smoothed, 1).unwrap();
+    kritzl_core::stroke_tools::post_smooth(&mut smoothed, 33).unwrap();
     let finished = stroke_mesh(&smoothed, "BALLPOINT", -1, 1.5, 4., pos2);
     let area = |meshes: &[Mesh]| -> f32 {
         meshes
