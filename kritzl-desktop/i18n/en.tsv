@@ -2002,7 +2002,7 @@ Handschrift	Handwriting
 Bausteine	Snippets
 Jedes Fach ist ein Ordner, z. B. Mathe. Kritzl legt seine Hefte darin im Unterordner „{}“ ab; PDFs und andere Unterlagen bleiben, wo sie sind.	Every subject is a folder, e.g. Math. Kritzl keeps its notebooks in the subfolder “{}” inside it; PDFs and other documents stay where they are.
 Wähle das Fach, z. B. Physik 2. Kritzl legt eine Kopie des ganzen Ordners (auch PDFs) auf dieses Gerät und gleicht sie ab; die Hefte liegen darin im Unterordner wie am PC.	Choose the subject, e.g. Physics 2. Kritzl puts a copy of the whole folder (PDFs too) on this device and keeps it in sync; the notebooks are in the subfolder, as on the PC.
-Dieser Ordner ist auf diesem Gerät schon über den {}-Client da ({}). Dann besser den lokalen Ordner als Fach verknüpfen, sonst liegt er doppelt hier.	This folder is already on this device through the {} client ({}). Better link the local folder as a subject, otherwise it is here twice.
+Dieser Ordner ist auf diesem Gerät schon über den {}-Client da ({}). Dann besser den lokalen Ordner verknüpfen, sonst liegt er doppelt hier.	This folder is already on this device through the {} client ({}). Better link the local folder, otherwise it is here twice.
 Lokalen Ordner verknüpfen	Link local folder
 Handschrift, PDF-Ausdrucke, Bilder, Text, Links und Excel-Tabellen werden zu normalen, bearbeitbaren Kritzl-Inhalten. Die OneNote-Dateien bleiben unverändert.	Handwriting, PDF printouts, images, text, links and Excel tables become normal, editable Kritzl content. The OneNote files stay unchanged.
 Was importieren?	What to import?
@@ -2983,6 +2983,32 @@ Jedes Fach ist ein Ordner, z. B. Mathe. Kritzl legt seine Hefte darin im Unteror
 Fach hinzufügen …	Add subject …
 Aus der Nextcloud …	From Nextcloud …
 Aus OneDrive …	From OneDrive …
+Mit OneDrive-Ordner verknüpfen …	Link with a OneDrive folder …
+Verknüpfter Ordner …	Linked folder …
+„{}“ verknüpfen	Link “{}”
+PDFs aus dem verknüpften Ordner werden hier von selbst zu Heften. Die Hefte liegen auch dort, im Unterordner 00_Kritzel, und gleichen sich in beide Richtungen ab.	PDFs from the linked folder become notebooks here by themselves. The notebooks are there too, in the subfolder 00_Kritzel, and sync both ways.
+Ordner in OneDrive …	Folder in OneDrive …
+Ordner in der Nextcloud …	Folder in Nextcloud …
+Ordner auf diesem Gerät …	Folder on this device …
+Auch ein Ordner, den die OneDrive-App von Windows hier bereithält. Das geht ohne Anmeldung in Kritzl.	Also a folder that the OneDrive app of Windows keeps here. That needs no sign-in in Kritzl.
+Bei OneDrive anmelden	Sign in to OneDrive
+Bei der Nextcloud anmelden	Sign in to Nextcloud
+Melde dich an, dann wählst du hier den Ordner.	Sign in, then choose the folder here.
+Wähle den Ordner mit deinen PDFs. Kritzl legt eine Kopie des ganzen Ordners auf dieses Gerät und gleicht sie ab.	Choose the folder with your PDFs. Kritzl puts a copy of the whole folder on this device and keeps it in sync.
+Wird abgeglichen …	Syncing …
+Nicht angemeldet.	Not signed in.
+Neue PDFs werden zu Heften, und die Hefte gleichen sich ab: jede Minute, solange die Bibliothek offen ist.	New PDFs become notebooks, and the notebooks sync: every minute while the library is open.
+Alle Hefte und PDFs bleiben auf beiden Seiten.	All notebooks and PDFs stay on both sides.
+„{}“ verknüpft · wird abgeglichen …	“{}” linked · syncing …
+„{}“ ist abgeglichen.	“{}” is in sync.
+Auf beiden Seiten geändert, beide Fassungen sind jetzt da: {}.	Changed on both sides, both versions are here now: {}.
+{} aus „{}“ im Papierkorb, weil im verknüpften Ordner gelöscht.	{} from “{}” moved to the trash, because deleted in the linked folder.
+Den Ordner „{}“ gibt es nicht mehr. Löse die Verknüpfung oder lege ihn wieder an.	The folder “{}” no longer exists. Remove the link or create it again.
+Dieser Ordner, ein Ordner darin oder darüber ist schon verknüpft.	This folder, one inside it or one above it is already linked.
+Dieser Ordner enthält die Hefte von Kritzl selbst. Wähle einen anderen Ordner.	This folder holds the notebooks of Kritzl itself. Choose another folder.
+Bitte bei {} anmelden (im Menü des Ordners unter „Verknüpfter Ordner …“).	Please sign in to {} (in the menu of the folder under “Linked folder …”).
+„{}“ gehört zu einem anderen {}-Konto.	“{}” belongs to another {} account.
+Die Liste der Ordner ist nicht lesbar.	The list of folders cannot be read.
 Ein Fach direkt aus OneDrive, ohne OneDrive-App (z. B. am Tablet): gleiche Ordner und Dateinamen wie am PC.	A subject straight from OneDrive, without the OneDrive app (e.g. on the tablet): same folders and file names as on the PC.
 Anmeldung läuft …	Signing in …
 Abgleich läuft …	Syncing …
@@ -3078,7 +3104,7 @@ Wie neue Formen aus dem Halten und dem Formen-Werkzeug aussehen: glatt oder wie 
 Formen wie von Hand gezeichnet oder glatt	Shapes drawn as if by hand, or clean
 # Fill pattern of hand-drawn shapes (editor_sel_bar.rs)
 Muster	Pattern
-Schraffur	Hatched
+Gekreuzt	Crossed
 Voll	Solid
 # Coordinate systems and signals (editor_signal.rs, kritzl_core::signal)
 Koordinatensystem	Coordinate system
@@ -3186,7 +3212,6 @@ Stifte unten	Pens at the bottom
 Unten	Bottom
 Wo die Leiste mit den gespeicherten Stiften sitzt (klassische Ansicht). Rechts oder unten ist praktisch, wenn die Hand die Stifte links verdeckt.	Where the bar with the saved pens sits (classic view). Right or bottom helps when your hand covers the pens on the left.
 Getönt	Tinted
-Muster: aus	Pattern: off
 To-do-Dienst	To-do service
 Eigene To-do-App	Own to-do app
 Todoist	Todoist
@@ -3934,3 +3959,7 @@ Wie wechselst du zu einem anderen Heft?	How do you switch to another notebook?
 auf Papier	on paper
 Über der Mitte der Seite.	Above the middle of the page.
 Übungen	Exercises
+Erkannte Mathezeichen	Recognised math signs
+Gedruckt	Printed
+Geglättete Handschrift	Smoothed handwriting
+Was aus Klammern, Integral, Summe und Wurzel beim Halten wird: ein gedrucktes Zeichen oder dein eigener Strich, nur geglättet.	What brackets, integrals, sums and roots become when you hold: a printed sign or your own stroke, only smoothed.

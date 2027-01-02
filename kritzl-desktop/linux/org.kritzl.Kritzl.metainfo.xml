@@ -40,11 +40,11 @@
   <url type="vcs-browser">https://github.com/DukeDuneMessiah/Kritzl</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.5/docs/media/library-new.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.6/docs/media/library-new.png</image>
       <caption>The library with your notebooks</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.5/docs/media/notebook-import.png</image>
+      <image>https://raw.githubusercontent.com/DukeDuneMessiah/Kritzl/v0.8.6/docs/media/notebook-import.png</image>
       <caption>Importing a OneNote notebook</caption>
     </screenshot>
   </screenshots>
@@ -61,6 +61,12 @@
     <binary>kritzl-desktop</binary>
   </provides>
   <releases>
+    <release version="0.8.6" date="2027-01-02">
+      <description>
+        <p>Link a library folder with a folder in OneDrive, Nextcloud or on your PC: new PDFs become notebooks and notes sync both ways. Keep math signs in your own handwriting, fill shapes with cleaner patterns, and move small shapes more easily.</p>
+      </description>
+      <url type="details">https://github.com/DukeDuneMessiah/Kritzl/releases/tag/v0.8.6</url>
+    </release>
     <release version="0.8.5" date="2027-01-01">
       <description>
         <p>Resize the PDF sidebar, fit pages to width or height, and turn pages with the keyboard. Pick the style of selected shapes and keep Android text fields in view when typing.</p>

@@ -28,7 +28,7 @@ const DELETED_DIR: &str = ".geloescht";
 /// Files in `.geloescht/` are removed for good after this many days (counted from when the sync put them there).
 const DELETED_KEEP_DAYS: u64 = 30;
 
-fn base_dir() -> Option<PathBuf> {
+pub(crate) fn base_dir() -> Option<PathBuf> {
     crate::config_path().and_then(|p| p.parent().map(|d| d.join("nextcloud-ablagen")))
 }
 
@@ -129,7 +129,7 @@ pub struct Hooks<'a> {
     pub paused: &'a dyn Fn(bool),
 }
 
-fn wait_while_editing(hooks: &Hooks) {
+pub(crate) fn wait_while_editing(hooks: &Hooks) {
     let mut announced = false;
     while (hooks.editing)().is_some() && !(hooks.cancelled)() {
         if !announced {
@@ -161,7 +161,7 @@ fn dav_path(remote: &RemoteFolder, rel: &str) -> String {
     }
 }
 
-fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
+pub(crate) fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -311,7 +311,7 @@ fn scan_remote(
     Ok((out, root_etag))
 }
 
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     crate::onedrive_host::local_label(crate::library::now_ms()).replace(':', ".")
 }
 
@@ -337,7 +337,7 @@ fn save_conflict_copy(cloud: &FolderCloud, dav: &str, local: &Path) -> Result<Pa
 }
 
 /// Turns the downloaded version of a notebook into a Kritzl conflict copy (new ID, `conflict.of`).
-fn mark_conflict(copy: &Path, original: &Path, stamp: &str) -> Result<(), String> {
+pub(crate) fn mark_conflict(copy: &Path, original: &Path, stamp: &str) -> Result<(), String> {
     let original_id = kritzl_core::storage::read_archive_meta(original)
         .map(|m| m.id)
         .unwrap_or_default();
@@ -892,6 +892,11 @@ impl AblageSync {
         {
             job.cancel.store(true, Ordering::Relaxed);
         }
+    }
+
+    /// The open notebook, shared with the sync threads.
+    pub fn editing(&self) -> Arc<Mutex<Option<PathBuf>>> {
+        self.editing.clone()
     }
 
     /// Reports the open notebook (every frame; copies only on change).

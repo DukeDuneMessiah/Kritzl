@@ -1395,16 +1395,23 @@ impl Editor {
             view.to_screen(b.l as f32, b.t as f32),
             view.to_screen(b.r as f32, b.b as f32),
         )
-        .expand(6.0);
+        .expand2(frame_pad(b, view.zoom));
         // The frame follows the preview, also rotated and scaled; a single image has it along its edges.
         let frame: Vec<Pos2> = match image_preview.or_else(|| self.selected_touch_image()) {
             Some(image) if image.rotation() != 0.0 => {
-                let pad = 6.0 / view.zoom.max(0.01) as f64;
+                let zoom = view.zoom.max(0.01);
+                let size = geom::Bounds {
+                    l: image.x,
+                    t: image.y,
+                    r: image.x + image.w,
+                    b: image.y + image.h,
+                };
+                let pad = frame_pad(size, zoom) / zoom;
                 let mut outline = image.clone();
-                outline.x -= pad;
-                outline.y -= pad;
-                outline.w += 2.0 * pad;
-                outline.h += 2.0 * pad;
+                outline.x -= f64::from(pad.x);
+                outline.y -= f64::from(pad.y);
+                outline.w += 2.0 * f64::from(pad.x);
+                outline.h += 2.0 * f64::from(pad.y);
                 let mut points: Vec<Pos2> = outline
                     .corners()
                     .into_iter()
@@ -1453,8 +1460,9 @@ impl Editor {
             .or_else(|| self.selected_touch_shape())
             .filter(|_| !turned)
         {
-            for grip in kritzl_core::object_touch::shape_grips(shape) {
-                let center = view.to_screen(grip.point[0] as f32, grip.point[1] as f32)
+            let handles = kritzl_core::object_touch::shape_handles(shape, f64::from(view.zoom));
+            for (grip, at) in handles.shown {
+                let center = view.to_screen(at[0] as f32, at[1] as f32)
                     + drag.unwrap_or_default() * view.zoom;
                 let tip = match grip.role() {
                     kritzl_core::object_touch::GripRole::Head { tip } => Some(
@@ -1470,8 +1478,9 @@ impl Editor {
         if let Some(image) = image_preview.or_else(|| self.selected_touch_image())
             && !turned
         {
-            for grip in kritzl_core::object_touch::image_grips(image) {
-                let center = view.to_screen(grip.point[0] as f32, grip.point[1] as f32)
+            let handles = kritzl_core::object_touch::image_handles(image, f64::from(view.zoom));
+            for (_, at) in handles.shown {
+                let center = view.to_screen(at[0] as f32, at[1] as f32)
                     + drag.unwrap_or_default() * view.zoom;
                 paint_grip(
                     painter,
@@ -1622,6 +1631,15 @@ pub(super) fn paper_fill(color: Option<u32>) -> Color32 {
 /// a filled disc moves the start or the end of a line or arrow (the end has a ring around it),
 /// an orange diamond with a thin line to the arrow's point sets the head size,
 /// a small hollow square on the frame scales the whole shape.
+/// Distance of the selection frame from the content in screen points: 6, more around a small object, whose handles
+/// stand further out (`kritzl_core::object_touch::handle_push`).
+pub(super) fn frame_pad(b: geom::Bounds, zoom: f32) -> Vec2 {
+    let pad = |extent: f64| {
+        kritzl_core::object_touch::handle_push(extent * f64::from(zoom)).max(6.0) as f32
+    };
+    vec2(pad(b.r - b.l), pad(b.b - b.t))
+}
+
 fn paint_grip(
     painter: &egui::Painter,
     th: &Theme,

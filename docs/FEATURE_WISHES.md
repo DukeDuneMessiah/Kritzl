@@ -1327,3 +1327,24 @@ Done:
 Open:
 - **Latency on Android (PR #3, comment of 2026-12-30):** the contributor still sees lag on a Redmi Pad 2 and works on a branch
   (present mode, motion history, per-pen stabilizer and prediction). Measure before and after on a tablet before taking it.
+
+## 2027-01-02: Open page, copying between notebooks, fill patterns
+
+Done:
+- **Open page kept:** leaving a notebook for another one and, on Android, losing the focus also write a page only flipped to
+  (`Editor::save_leaving`, in the background, `modified` unchanged, so flipping alone never syncs).
+- **Copying between notebooks on the tablet:** the app's own copy moves on to the next notebook (`App::keep_copy`,
+  `CopiedContent`); nothing more goes to the system clipboard.
+- **Fill patterns:** solid, hatched and crossed are separate choices, solid is the default. Clean shapes and bucket fills get
+  single, evenly spaced lines (`Sketch::even_fill`), also the hatched areas of charts; hand-drawn shapes stay as they were.
+
+## 2027-01-02: Small shapes and math signs
+
+Done:
+- **Small shapes can be moved:** below about 60 screen points the handles move outwards and only the corners stay
+  (`object_touch::shape_handles`, `image_handles`, `handle_push`; the frame of other selections uses the same rule). Inside an
+  object only a narrow area at a handle resizes.
+- **Smoothed handwriting for recognized math signs** (setting `mathSignInk`, `math_symbols::smooth_sign`): a held bracket,
+  integral, sum or root stays the user's stroke. Default: printed signs, as before.
+- **Straight lines earlier in math mode:** 70 instead of 180 screen points (`MathRules::LINE_MIN`); 180 still applies to a level
+  line with writing right above or below it (`math_mode::line_by_writing`).

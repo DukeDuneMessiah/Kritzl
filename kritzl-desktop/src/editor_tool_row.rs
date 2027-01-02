@@ -32,6 +32,9 @@ const BTN: f32 = 38.0;
 const MATH_W: f32 = 96.0;
 /// Dot and line of the laser with their names.
 const LASER_W: f32 = 96.0;
+/// One of the five tiles of the paint bucket, and where the row has to be narrow.
+const BUCKET_W: f32 = 100.0;
+const BUCKET_NARROW_W: f32 = 68.0;
 /// Corner radius of the modern row's glass panel (`Editor::panel`).
 const PANEL_RADIUS: f32 = 24.0;
 
@@ -421,7 +424,10 @@ impl Editor {
                         + 8.0
                         + kritzl_core::settings::LASER_COLORS.len() as f32 * 32.0
                 }
-                Row::Bucket => 360.0,
+                Row::Bucket => {
+                    let tile = if fold >= 1 { BUCKET_NARROW_W } else { BUCKET_W };
+                    5.0 * (tile + 4.0)
+                }
             }
         };
         let fold = (0..=3u8).find(|f| width_at(*f) <= avail).unwrap_or(3);
@@ -2401,31 +2407,29 @@ pub(super) fn tapered_slider(
 }
 
 impl Editor {
-    /// Tool row of the paint bucket: the options of its menu as three tiles (opaque or tint, pattern, clear mode).
+    /// Tool row of the paint bucket: the options of its menu as tiles (opaque or tint, the pattern, clear mode).
     fn row_bucket(&mut self, ui: &mut Ui, p: &egui::Painter, th: &Theme, mut x: f32, cy: f32) {
-        use kritzl_core::sketch::FillStyle;
-        const W_TILE: f32 = 116.0;
-        let pattern = match self.bucket.pattern {
-            None => "Muster: aus",
-            Some(FillStyle::Hachure) => "Schraffur",
-            Some(FillStyle::Cross) => "Kreuz",
-            Some(_) => "Voll",
+        let narrow = self.row_fold > 0;
+        let (w, size) = if narrow {
+            (BUCKET_NARROW_W, 11.0)
+        } else {
+            (BUCKET_W, 13.0)
         };
-        let tiles = [
-            (
-                0u8,
-                if self.bucket.tint {
-                    "Getönt"
-                } else {
-                    "Deckend"
-                },
-                self.bucket.tint,
-            ),
-            (1, pattern, self.bucket.pattern.is_some()),
-            (2, "Entfernen", self.bucket.clear),
-        ];
+        let mut tiles = vec![(
+            0usize,
+            if self.bucket.tint {
+                "Getönt"
+            } else {
+                "Deckend"
+            },
+            self.bucket.tint,
+        )];
+        for (i, (style, label)) in super::bucket::PATTERNS.into_iter().enumerate() {
+            tiles.push((1 + i, label, self.bucket.pattern == style));
+        }
+        tiles.push((4, "Entfernen", self.bucket.clear));
         for (id, label, on) in tiles {
-            let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(W_TILE, BTN));
+            let r = Rect::from_min_size(pos2(x, cy - BTN / 2.0), vec2(w, BTN));
             let resp = ui.interact(r, egui::Id::unique(("row_bucket", id)), Sense::click());
             if on {
                 p.rect_filled(r, self.tile_corners(r, 10), th.accc);
@@ -2438,25 +2442,17 @@ impl Editor {
                 r.center(),
                 egui::Align2::CENTER_CENTER,
                 crate::i18n::tx(label),
-                font(13.0, W::Semi),
+                font(size, W::Semi),
                 if on { th.acc } else { th.ink },
             );
             if resp.clicked() {
                 match id {
                     0 => self.bucket.tint = !self.bucket.tint,
-                    1 => {
-                        // off → hatch → cross → solid → off
-                        self.bucket.pattern = match self.bucket.pattern {
-                            None => Some(FillStyle::Hachure),
-                            Some(FillStyle::Hachure) => Some(FillStyle::Cross),
-                            Some(FillStyle::Cross) => Some(FillStyle::Solid),
-                            Some(_) => None,
-                        }
-                    }
-                    _ => self.bucket.clear = !self.bucket.clear,
+                    4 => self.bucket.clear = !self.bucket.clear,
+                    i => self.bucket.pattern = super::bucket::PATTERNS[i - 1].0,
                 }
             }
-            x += W_TILE + 4.0;
+            x += w + 4.0;
         }
     }
 }
@@ -3063,6 +3059,8 @@ mod tests {
                 Some(RowMenu::Palette),
             ),
             ("formen-eng", Tool::Shape, Some(RowMenu::Shapes)),
+            ("farbeimer-modern", Tool::Bucket, None),
+            ("farbeimer-eng", Tool::Bucket, None),
         ] {
             let narrow = name.ends_with("-schmal") || name.ends_with("-eng");
             let w = if name.ends_with("-eng") {

@@ -342,6 +342,157 @@ impl ShapeGrip {
     }
 }
 
+/// Objects smaller than this on screen (points) get their handles outside instead of on top of them.
+const SMALL: f64 = 60.0;
+/// From this size down the handles stand [`HANDLE_PUSH`] away; in between the distance grows evenly, without a jump.
+const TINY: f64 = 36.0;
+const HANDLE_PUSH: f64 = 14.0;
+
+/// How far (screen points) a handle moves out from the edge of an object that is `extent` screen points long in that
+/// direction. The handles of a small shape covered it completely, so it could only be resized, never moved (user
+/// report 2027-01-02).
+pub fn handle_push(extent: f64) -> f64 {
+    HANDLE_PUSH * ((SMALL - extent) / (SMALL - TINY)).clamp(0.0, 1.0)
+}
+
+/// Is an object of this size (screen points) so small that only its corners get handles?
+pub fn corners_only(size: [f64; 2]) -> bool {
+    size[0].max(size[1]) < SMALL
+}
+
+/// How close to a handle (screen points) a press inside an object of this size has to be: its body moves it, so only
+/// a narrow area at the handles resizes. `reach` is the reach from outside.
+pub fn reach_inside(reach: f64, size: [f64; 2]) -> f64 {
+    reach.min(0.2 * size[0].min(size[1]))
+}
+
+/// The handles of an object where they are shown and grabbed at the current zoom.
+pub struct Handles<G> {
+    /// Handle and its position on the page. Dragging still starts from the handle's own point (`resize` takes the
+    /// movement).
+    pub shown: Vec<(G, Point)>,
+    axis: Point,
+    low: Point,
+    high: Point,
+    zoom: f64,
+}
+
+impl<G: Copy> Handles<G> {
+    /// The handle grabbed at `point`, `reach` in screen points.
+    pub fn at(&self, point: Point, reach: f64) -> Option<G> {
+        let local = project(point, self.axis);
+        let size = [0, 1].map(|i| (self.high[i] - self.low[i]) * self.zoom);
+        // A line has no inside: its handles sit at the ends only.
+        let inside =
+            (0..2).all(|i| size[i] > 0.0 && local[i] >= self.low[i] && local[i] <= self.high[i]);
+        let reach = if inside {
+            reach_inside(reach, size)
+        } else {
+            reach
+        } / self.zoom;
+        let distance = |at: &Point| (at[0] - point[0]).hypot(at[1] - point[1]);
+        self.shown
+            .iter()
+            .filter(|(_, at)| distance(at) <= reach)
+            .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
+            .map(|(grip, _)| *grip)
+    }
+}
+
+/// The handles of a shape as shown at `zoom` ([`shape_grips`] with room for the body of a small shape).
+pub fn shape_handles(shape: &Shape, zoom: f64) -> Handles<ShapeGrip> {
+    let zoom = zoom.max(0.01);
+    let grips = shape_grips(shape);
+    let axis = grips
+        .iter()
+        .find_map(|grip| match grip.kind {
+            GripKind::Frame { axis, .. } => Some(axis),
+            _ => None,
+        })
+        .unwrap_or_else(|| geom::primary_shape_axis(shape));
+    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for grip in &grips {
+        if !matches!(grip.kind, GripKind::Head { .. }) {
+            let local = project(grip.point, axis);
+            for i in 0..2 {
+                low[i] = low[i].min(local[i]);
+                high[i] = high[i].max(local[i]);
+            }
+        }
+    }
+    let center = [0, 1].map(|i| low[i].midpoint(high[i]));
+    let size = [0, 1].map(|i| (high[i] - low[i]) * zoom);
+    let length = size[0].hypot(size[1]);
+    let shown = grips
+        .into_iter()
+        .filter_map(|grip| {
+            let local = project(grip.point, axis);
+            let at = match grip.kind {
+                GripKind::Head { .. } if length < SMALL => return None,
+                GripKind::Head { .. } => grip.point,
+                GripKind::Endpoint { .. } | GripKind::CurveEnd { .. } => {
+                    let out = [local[0] - center[0], local[1] - center[1]];
+                    let far = out[0].hypot(out[1]);
+                    if far <= 0.0 {
+                        grip.point
+                    } else {
+                        let by = 1.0 + handle_push(length) / zoom / far;
+                        unproject([center[0] + out[0] * by, center[1] + out[1] * by], axis)
+                    }
+                }
+                GripKind::Frame { spans, .. } => {
+                    if spans.contains(&0.0) && corners_only(size) {
+                        return None;
+                    }
+                    let push = |i: usize| match spans[i] {
+                        0.0 => 0.0,
+                        span => span.signum() * handle_push(size[i]) / zoom,
+                    };
+                    unproject([local[0] + push(0), local[1] + push(1)], axis)
+                }
+            };
+            Some((grip, at))
+        })
+        .collect();
+    Handles {
+        shown,
+        axis,
+        low,
+        high,
+        zoom,
+    }
+}
+
+/// The handles of an image as shown at `zoom`, see [`shape_handles`].
+pub fn image_handles(image: &Image, zoom: f64) -> Handles<ImageGrip> {
+    let zoom = zoom.max(0.01);
+    let (sin, cos) = image.rotation().sin_cos();
+    let axis = [cos, sin];
+    let size = [image.w * zoom, image.h * zoom];
+    let center = project([image.x + image.w / 2.0, image.y + image.h / 2.0], axis);
+    let shown = image_grips(image)
+        .into_iter()
+        .filter(|grip| (grip.sx != 0 && grip.sy != 0) || !corners_only(size))
+        .map(|grip| {
+            let out = unproject(
+                [
+                    f64::from(grip.sx) * handle_push(size[0]) / zoom,
+                    f64::from(grip.sy) * handle_push(size[1]) / zoom,
+                ],
+                axis,
+            );
+            (grip, [grip.point[0] + out[0], grip.point[1] + out[1]])
+        })
+        .collect();
+    Handles {
+        shown,
+        axis,
+        low: [center[0] - image.w / 2.0, center[1] - image.h / 2.0],
+        high: [center[0] + image.w / 2.0, center[1] + image.h / 2.0],
+        zoom,
+    }
+}
+
 pub struct ShapePinch {
     start: Point,
     scale: f64,
@@ -607,6 +758,67 @@ impl ObjectTouch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shape(k: &str, p: &[f64]) -> Shape {
+        serde_json::from_value(serde_json::json!({
+            "id": "a", "k": k, "pen": "BALLPOINT", "c": 0, "w": 2.0, "p": p
+        }))
+        .unwrap()
+    }
+
+    /// User report 2027-01-02: small shapes could not be moved, every press on them resized.
+    #[test]
+    fn the_body_of_a_small_shape_is_free_of_handles() {
+        for reach in [12.0, 17.0] {
+            for (w, h) in [(16., 16.), (28., 28.), (40., 40.), (40., 16.), (200., 20.)] {
+                for zoom in [0.5, 1.0, 3.0] {
+                    let handles =
+                        shape_handles(&shape("RECT", &[0., 0., w / zoom, h / zoom]), zoom);
+                    let (mut free, mut all) = (0, 0);
+                    for i in 0..=20 {
+                        for j in 0..=20 {
+                            let at = [
+                                w / zoom * f64::from(i) / 20.0,
+                                h / zoom * f64::from(j) / 20.0,
+                            ];
+                            all += 1;
+                            free += i32::from(handles.at(at, reach).is_none());
+                        }
+                    }
+                    assert!(free * 10 >= all * 9, "{w}x{h} at {zoom}: {free} of {all}");
+                    for (grip, at) in &handles.shown {
+                        let hit = handles.at(*at, reach).expect("handles stay within reach");
+                        assert_eq!(hit.point, grip.point);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_line_moves_by_its_middle_and_large_shapes_keep_all_handles() {
+        let line = shape_handles(&shape("LINE", &[0., 0., 20., 0.]), 1.0);
+        for x in [3.0, 10.0, 17.0] {
+            assert!(line.at([x, 1.0], 12.0).is_none(), "{x}");
+        }
+        assert_eq!(
+            line.at([30.0, 0.0], 12.0).unwrap().endpoint_index(),
+            Some(1)
+        );
+        assert_eq!(
+            shape_handles(&shape("ARROW", &[0., 0., 20., 0.]), 1.0)
+                .shown
+                .len(),
+            2
+        );
+
+        let large = shape("RECT", &[0., 0., 120., 80.]);
+        let handles = shape_handles(&large, 1.0);
+        assert_eq!(handles.shown.len(), 8);
+        assert!(handles.shown.iter().all(|(grip, at)| grip.point == *at));
+        // Zoomed out the same shape is small: only the corners are left.
+        assert_eq!(shape_handles(&large, 0.4).shown.len(), 4);
+    }
 
     #[test]
     fn dragging_a_tip_of_an_arrow_head_sets_its_size_without_moving_the_arrow() {

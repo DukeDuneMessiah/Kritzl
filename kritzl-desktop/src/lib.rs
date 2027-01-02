@@ -58,6 +58,8 @@ mod widgets;
 #[cfg(not(target_arch = "wasm32"))]
 mod folder_cloud;
 mod folder_import;
+#[cfg(not(target_arch = "wasm32"))]
+mod folder_links;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod git_ablage;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -603,6 +605,8 @@ struct App {
     opening: Option<Opening>,
     /// Left notebooks still saving in the background.
     retiring: Vec<Editor>,
+    /// What was copied in the notebook left last, for the next one opened (`keep_copy`).
+    copied: Option<editor::CopiedContent>,
     /// Open PDFs of inactive notebooks; the key is the owning notebook's path.
     alongside_pdfs: std::collections::HashMap<PathBuf, editor::AlongsidePdf>,
     /// Only panes with pending saves need to be polled while another notebook is open.
@@ -613,6 +617,9 @@ struct App {
     /// New PDFs in the subject folders become notebooks.
     #[cfg(not(target_arch = "wasm32"))]
     pdf_inbox: pdf_inbox::PdfInbox,
+    /// Library folders linked with a folder in the cloud or on this device.
+    #[cfg(not(target_arch = "wasm32"))]
+    folder_links: folder_links::FolderLinks,
     /// Visual check without interaction (`KRITZL_SCREENSHOT=bild.png`).
     #[cfg(not(target_arch = "wasm32"))]
     qa_screenshot: Option<qa_screenshot::Screenshot>,
@@ -672,6 +679,16 @@ impl App {
             return;
         };
         let mut failed = ed.poll_background_save();
+        // Android may end the app in the background without `on_exit`: the page only flipped to is kept as well.
+        if cfg!(target_os = "android")
+            && lost_focus
+            && !ed.dirty
+            && !ed.inking()
+            && !ed.editing_open()
+        {
+            self.reading_views.remember(ed, false);
+            failed = failed.or(ed.save_leaving().err());
+        }
         let first = if ed.dirty {
             *self.dirty_first.get_or_insert_with(Instant::now)
         } else {
@@ -805,6 +822,7 @@ impl App {
             onenote_import: None,
             opening: None,
             retiring: Vec::new(),
+            copied: None,
             alongside_pdfs: Default::default(),
             alongside_saving: Default::default(),
             new_notebook_dialog: None,
@@ -812,6 +830,8 @@ impl App {
             locations_ui: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             pdf_inbox: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            folder_links: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             qa_screenshot: qa_screenshot::Screenshot::from_env(),
             lib: Library::new(),
@@ -1074,7 +1094,17 @@ impl App {
                     .locations
                     .entries
                     .iter()
+                    .chain(self.cfg.locations.folders.iter().map(|l| &l.target))
                     .any(|l| l.remote().is_some_and(|r| r.is_onedrive())),
+            );
+            self.lib.set_linked_folders(
+                self.cfg
+                    .locations
+                    .folders
+                    .iter()
+                    .filter(|l| l.library == self.cfg.locations.active)
+                    .map(|l| l.folder.clone())
+                    .collect(),
             );
             self.lib
                 .set_subjects(items, self.cfg.locations.active.clone());
@@ -1303,6 +1333,7 @@ impl App {
             self.retire_current();
             self.pen_router.cancel();
             self.restore_alongside_pdf(&mut ed);
+            self.hand_on_copy(&mut ed);
             self.lib.mark_opened(&ed.file.meta.id);
             self.opening_in_ribbon = false;
             self.subject_switch_since = None;
@@ -1352,13 +1383,28 @@ impl App {
             current.release_pen_hold();
             self.notebook_tabs.remember(self.lib.data_dir(), &current);
             self.reading_views.remember(&current, false);
-            if let Err(error) = current.save_in_background() {
+            self.keep_copy(&mut current);
+            if let Err(error) = current.save_leaving() {
                 self.toast(error);
             }
             self.park_alongside_pdf(&mut current);
             self.retiring.push(current);
         }
         self.retire_note();
+    }
+
+    /// A notebook is left: what was copied in it stays for the next one.
+    fn keep_copy(&mut self, editor: &mut Editor) {
+        if let Some(copy) = editor.take_copy() {
+            self.copied = Some(copy);
+        }
+    }
+
+    /// A notebook is opened: what was copied in the one before can be pasted.
+    fn hand_on_copy(&mut self, editor: &mut Editor) {
+        if let Some(copy) = self.copied.take() {
+            editor.give_copy(copy);
+        }
     }
 
     fn park_alongside_pdf(&mut self, editor: &mut Editor) {
@@ -1489,6 +1535,7 @@ impl App {
                 // `Library::mark_opened`).
                 self.lib.mark_opened(&ed.file.meta.id);
                 self.restore_alongside_pdf(&mut ed);
+                self.hand_on_copy(&mut ed);
                 self.editor = Some(ed);
             }
             Ok(_) => self.toast("Das Heft hat keine Seiten."),
@@ -1516,15 +1563,12 @@ impl App {
             if ed.saving_in_background() {
                 return true;
             }
-            if ed.dirty {
-                // If a save was already running at the switch: push the rest now.
-                if let Err(error) = ed.save_in_background() {
-                    errors.push(error);
-                    return false;
-                }
-                return true;
+            // If a save was already running at the switch: push the rest now (also just the open page).
+            if let Err(error) = ed.save_leaving() {
+                errors.push(error);
+                return false;
             }
-            false
+            ed.saving_in_background()
         });
         if !self.retiring.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -1658,6 +1702,7 @@ impl App {
                 self.editor = Some(ed);
                 return;
             }
+            self.keep_copy(&mut ed);
             self.park_alongside_pdf(&mut ed);
             self.reading_views.remember(&ed, false);
             if self.uses_notebook_head() {
@@ -1685,6 +1730,7 @@ impl App {
         if let Some(mut editor) = self.editor.take() {
             self.pen_router.cancel();
             editor.release_pen_hold();
+            self.keep_copy(&mut editor);
             self.reading_views.remember(&editor, false);
             if self.uses_notebook_head() {
                 self.notebook_tabs.remember(self.lib.data_dir(), &editor);
@@ -2249,9 +2295,11 @@ impl eframe::App for App {
                     self.git_due = true;
                 }
                 self.start_ablage_sync(&ctx, false);
+                self.folder_links.run_soon(true);
             }
             self.poll_ablage_sync();
             self.refresh_ablage_step(&ctx);
+            self.folder_links_step(&ctx);
             #[cfg(not(target_os = "android"))]
             self.git_sync_step(&ctx);
             let sync_status = self.onedrive.status().or(self.ablage.status());
@@ -2633,6 +2681,7 @@ impl eframe::App for App {
                 let _ = self.cfg.save();
             }
             ed.sync_math_off(&self.cfg.settings.math_off);
+            ed.set_sign_ink(self.cfg.settings.math_sign_ink);
             ed.sync_templates(&self.cfg.settings.math_templates);
             ed.schematic_mode = self.cfg.settings.schematic_mode;
             // Top tool row (classic view): the tool row takes the top, so the selection bar sits at the selection.
@@ -3590,6 +3639,10 @@ impl eframe::App for App {
                     self.refresh_library_location();
                     self.lib.refresh_subject_counts();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(Action::FolderLink(folder)) => self.open_folder_link(folder),
+                #[cfg(target_arch = "wasm32")]
+                Some(Action::FolderLink(_)) => {}
                 Some(Action::Locations) => {
                     #[cfg(not(target_arch = "wasm32"))]
                     {

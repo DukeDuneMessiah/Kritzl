@@ -209,6 +209,8 @@ pub enum Action {
     FolderFlag(String, kritzl_core::library::FolderFlag, bool),
     /// Base color (-1 = like the parent folder) and accent level (-1 = automatic).
     FolderColor(String, i64, i64),
+    /// Link a folder with one in the cloud or on this device, or look after its link.
+    FolderLink(String),
     Trash(String, bool),
     /// Delete permanently from the trash: one notebook (ID) or, without one, the whole trash.
     Purge(Option<String>),
@@ -387,6 +389,8 @@ pub struct Library {
     /// Selected notebooks (paths) and folders; non-empty = selection mode as in Android.
     selected: BTreeSet<PathBuf>,
     selected_folders: BTreeSet<String>,
+    /// Folders linked with a folder in the cloud or on this device.
+    linked_folders: BTreeSet<String>,
     /// Open "Hefte zusammenfügen" (merge notebooks) dialog with title.
     merge_title: Option<String>,
     pub status: String,
@@ -735,6 +739,7 @@ impl Library {
             folder_palette_source: Default::default(),
             selected: BTreeSet::new(),
             selected_folders: BTreeSet::new(),
+            linked_folders: BTreeSet::new(),
             merge_title: None,
             status: String::new(),
             preview_format: false,
@@ -2653,7 +2658,11 @@ impl Library {
                         self.chip = Chip::All;
                     }
                 }
-                if let Some(action) = self.folder_menu(&hit, path, th) {
+                if self.linked_folders.contains(path) {
+                    let at = row.right_center() - vec2(52.0, 0.0);
+                    icons.paint(ui.painter(), at, 18.0, "r_cloud", th.muted);
+                }
+                if let Some(action) = self.folder_menu(&hit, path, th, icons) {
                     act = Some(action);
                 }
             }
@@ -2679,6 +2688,10 @@ impl Library {
                     let name = k.rsplit('/').next().unwrap_or(k).to_string();
                     let fav = self.info.fav_folders.contains(k);
                     let tile = folder_tile(ui, tr, &name, Some(*n), self.folder_rgb(k), fav, th, k);
+                    if self.linked_folders.contains(k) {
+                        let at = tr.left_bottom() + vec2(26.0, -26.0);
+                        icons.paint(ui.painter(), at, 20.0, "r_cloud", Color32::WHITE);
+                    }
                     let chosen = self.selected_folders.contains(k);
                     if chosen || self.selecting() {
                         selection_mark(ui, tr, chosen, th);
@@ -2692,7 +2705,7 @@ impl Library {
                             self.chip = Chip::All;
                         }
                     }
-                    if let Some(a) = self.folder_menu(&tile, k, th) {
+                    if let Some(a) = self.folder_menu(&tile, k, th, icons) {
                         act = Some(a);
                     }
                 }
@@ -2929,6 +2942,10 @@ impl Library {
         self.in_trash = true;
     }
 
+    pub fn set_linked_folders(&mut self, folders: BTreeSet<String>) {
+        self.linked_folders = folders;
+    }
+
     pub fn clear_selection(&mut self) {
         self.selected.clear();
         self.selected_folders.clear();
@@ -3131,9 +3148,23 @@ impl Library {
         act
     }
 
+    fn link_label(&self, folder: &str) -> &'static str {
+        if self.linked_folders.contains(folder) {
+            "Verknüpfter Ordner …"
+        } else {
+            "Mit OneDrive-Ordner verknüpfen …"
+        }
+    }
+
     /// Folder context menu like Android's selection bar for folders: rename, move, color,
     /// favorite, archive and delete. The rules live in the core (`library::relocate_folder` etc.).
-    fn folder_menu(&mut self, resp: &egui::Response, path: &str, th: &Theme) -> Option<Action> {
+    fn folder_menu(
+        &mut self,
+        resp: &egui::Response,
+        path: &str,
+        th: &Theme,
+        icons: &mut Icons,
+    ) -> Option<Action> {
         let key = format!("ordner:{path}");
         let leaf = path.rsplit('/').next().unwrap_or(path).to_string();
         // Tablet like the legacy Android app: a long press selects the folder, the bar at the top offers the actions.
@@ -3215,6 +3246,21 @@ impl Library {
                             }
                         });
                 });
+                if cfg!(not(target_arch = "wasm32"))
+                    && crate::editor::menu_row(
+                        ui,
+                        icons,
+                        th,
+                        "r_cloud",
+                        self.link_label(path),
+                        "",
+                        true,
+                    )
+                    .clicked()
+                {
+                    act = Some(Action::FolderLink(path.to_string()));
+                    ui.close();
+                }
                 let palette = self.folder_palette.clone();
                 let palette = palette.as_deref();
                 ui.menu_button(crate::i18n::t("Ordnerfarbe"), |ui| {

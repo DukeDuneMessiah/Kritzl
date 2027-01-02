@@ -147,6 +147,7 @@ mod clip_bg;
 #[path = "editor_clipboard.rs"]
 mod clipboard;
 use clipboard::ClipStamp;
+pub(crate) use clipboard::CopiedContent;
 #[path = "editor_comment_list.rs"]
 mod comment_list;
 #[path = "editor_comment_margin.rs"]
@@ -2051,6 +2052,35 @@ impl Editor {
         Ok(())
     }
 
+    /// Like [`Self::save_in_background`], for a notebook that is left or may be ended by the system: also writes the
+    /// open page when nothing else changed. `modified` stays as it is (flipping alone never syncs a notebook). Should
+    /// only the page fail to be written, the notebook is not marked as changed: nothing of the user's is lost.
+    pub fn save_leaving(&mut self) -> Result<(), String> {
+        self.save_in_background()?;
+        if let Some(right) = &mut self.split.editor {
+            right.save_leaving()?;
+        }
+        if self.dirty || self.background_save.is_some() || self.pdf_direct.is_some() {
+            return Ok(());
+        }
+        let Some(path) = self.path.clone().filter(|_| !self.read_only) else {
+            return Ok(());
+        };
+        if !self.remember_last_page() {
+            return Ok(());
+        }
+        let file = self.file.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.background_save = Some(rx);
+        crate::host::spawn_job(move || {
+            if let Err(error) = crate::host::save_notebook(&file, &path) {
+                eprintln!("Kritzl: open page not saved: {error}");
+            }
+            let _ = tx.send(Ok(()));
+        });
+        Ok(())
+    }
+
     /// Has a background save finished? An error is returned once and sets `dirty` again.
     pub fn poll_background_save(&mut self) -> Option<String> {
         let right = self
@@ -2240,7 +2270,7 @@ impl Editor {
         self.dirty = true;
     }
 
-    fn go(&mut self, i: usize) {
+    pub(crate) fn go(&mut self, i: usize) {
         self.finish_pending_dot();
         self.cancel_object_touch();
         if let Err(error) = self.finish_open_comment() {
@@ -7916,6 +7946,15 @@ mod last_page_tests {
         assert_eq!(reopened.page, 0);
         reopened.restore_last_page();
         assert_eq!(reopened.page, 2);
+        // Switching notebooks or the app going to the background: written in the background, also without a change.
+        reopened.go(1);
+        reopened.save_leaving().unwrap();
+        reopened.wait_for_background_save().unwrap();
+        let left = crate::host::read_notebook(&path).unwrap();
+        assert_eq!(left.meta.extra["lastPage"], 1);
+        assert_eq!(left.meta.modified, modified);
+        reopened.save_leaving().unwrap();
+        assert!(!reopened.saving_in_background(), "nothing new to write");
         // Back to page 1: the value follows.
         reopened.go(0);
         reopened.save().unwrap();

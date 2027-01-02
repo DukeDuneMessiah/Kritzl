@@ -242,6 +242,22 @@ impl Library {
                         .map_or(String::new(), |(p, _)| p.to_string()),
                 });
             }
+            if one
+                && folders[0] != QUICK_FOLDER
+                && bar_icon(
+                    ui,
+                    icons,
+                    th,
+                    &mut x,
+                    cy,
+                    "r_cloud",
+                    self.link_label(&folders[0]),
+                    None,
+                )
+            {
+                act = Some(Action::FolderLink(folders[0].clone()));
+                close = true;
+            }
             let (icon, tip) = if all_archived {
                 ("lib_arch", "Aus dem Archiv holen")
             } else {

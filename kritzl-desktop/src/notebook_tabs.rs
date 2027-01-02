@@ -756,7 +756,9 @@ impl App {
         self.fresh_quick.remove(id);
         if was_open {
             self.pen_router.cancel();
-            self.editor = None;
+            if let Some(mut editor) = self.editor.take() {
+                self.keep_copy(&mut editor);
+            }
             self.tab_synced = None;
             #[cfg(not(target_arch = "wasm32"))]
             {

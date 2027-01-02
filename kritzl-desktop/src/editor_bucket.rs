@@ -8,6 +8,7 @@ use super::*;
 use kritzl_core::geom;
 use kritzl_core::region_fill;
 use kritzl_core::selection::{self, Command};
+use kritzl_core::sketch::{self, FillStyle};
 
 /// A shape counts as "the area" when it is no more than this much larger than the area found between the ink.
 const SHAPE_SLACK: f64 = 1.1;
@@ -15,15 +16,32 @@ const SHAPE_SLACK: f64 = 1.1;
 const SAME_AREA: f64 = 0.03;
 
 /// What the bucket does with a tap (menu on the button, kept while the editor runs).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct BucketOptions {
     /// Fill with the light tint instead of covering fully ("Deckend" off).
     pub tint: bool,
     /// A tap takes the fill away instead of adding one ("Füllung entfernen").
     pub clear: bool,
-    /// How hand-drawn shapes are filled; `None` keeps what the shape has.
-    pub pattern: Option<kritzl_core::sketch::FillStyle>,
+    /// Solid, hatched or crossed.
+    pub pattern: FillStyle,
 }
+
+impl Default for BucketOptions {
+    fn default() -> Self {
+        Self {
+            tint: false,
+            clear: false,
+            pattern: FillStyle::Solid,
+        }
+    }
+}
+
+/// The patterns to choose from, in the menu and the tool row.
+pub(super) const PATTERNS: [(FillStyle, &str); 3] = [
+    (FillStyle::Solid, "Voll"),
+    (FillStyle::Hachure, "Schraffiert"),
+    (FillStyle::Cross, "Gekreuzt"),
+];
 
 /// Kinds a fill color can be set on (as `selection::fillable`).
 fn fillable(s: &kritzl_core::model::Shape) -> bool {
@@ -127,14 +145,8 @@ impl Editor {
     }
 
     /// Applies the chosen pattern to the shape at `index`: hatched or crossed lines (any fillable shape or bucket fill
-    /// takes them); "Voll" or no choice leaves the plain fill.
-    fn bucket_pattern(
-        next: &mut [Element],
-        index: usize,
-        pattern: Option<kritzl_core::sketch::FillStyle>,
-    ) {
-        use kritzl_core::sketch::{self, FillStyle};
-        let Some(style) = pattern else { return };
+    /// takes them); "Voll" leaves the plain fill.
+    fn bucket_pattern(next: &mut [Element], index: usize, style: FillStyle) {
         let Some(Element::Shape(s)) = next.get_mut(index) else {
             return;
         };
@@ -190,7 +202,6 @@ impl Editor {
 
     /// Options of the bucket: a right-click or long press on its button opens this menu.
     pub(super) fn bucket_menu_items(&mut self, ui: &mut Ui, th: &Theme) {
-        use kritzl_core::sketch::FillStyle;
         let mut options = self.bucket;
         ui.set_width(240.0);
         pointer::menu_caption(ui, th, "Farbeimer");
@@ -218,20 +229,18 @@ impl Editor {
         {
             options.clear = !options.clear;
         }
-        let styles = [FillStyle::Hachure, FillStyle::Cross, FillStyle::Solid];
-        let chosen = styles
-            .iter()
-            .position(|s| Some(*s) == options.pattern)
+        let chosen = (PATTERNS.iter())
+            .position(|(style, _)| *style == options.pattern)
             .unwrap_or(0);
         if let Some(i) = pointer::menu_segments(
             ui,
             th,
             "Muster",
-            &["Schraffur", "Kreuz", "Voll"],
+            &PATTERNS.map(|(_, label)| label),
             chosen,
             None,
         ) {
-            options.pattern = Some(styles[i]);
+            options.pattern = PATTERNS[i].0;
         }
         self.bucket = options;
     }
@@ -401,12 +410,12 @@ mod tests {
 
     #[test]
     fn the_pattern_of_the_menu_is_given_to_a_hand_drawn_shape() {
-        use kritzl_core::sketch::{FillStyle, Sketch};
+        use kritzl_core::sketch::Sketch;
         let mut ed = bucket(serde_json::json!([
             {"t":"f","id":"r","k":"RECT","pen":"BALLPOINT","c":-16777216,"w":2,"p":[10,10,200,120],
              "sketch":{"seed":5,"rough":1}}
         ]));
-        ed.bucket.pattern = Some(FillStyle::Cross);
+        ed.bucket.pattern = FillStyle::Cross;
         ed.bucket_tap(100.0, 60.0);
         let Element::Shape(s) = &ed.elements()[0] else {
             panic!("shape")
@@ -417,12 +426,12 @@ mod tests {
 
     #[test]
     fn a_pattern_also_hatches_a_clean_shape_and_a_bucket_fill() {
-        use kritzl_core::sketch::{FillStyle, pattern_fill};
+        use kritzl_core::sketch::pattern_fill;
         let mut ed = bucket(serde_json::json!([
             {"t":"f","id":"r","k":"RECT","pen":"BALLPOINT","c":-16777216,"w":2,"p":[10,10,200,120]},
             circle("c", 50.0)
         ]));
-        ed.bucket.pattern = Some(FillStyle::Hachure);
+        ed.bucket.pattern = FillStyle::Hachure;
         ed.bucket_tap(100.0, 60.0);
         let Element::Shape(rect) = &ed.elements()[0] else {
             panic!("shape")
@@ -439,7 +448,7 @@ mod tests {
             .expect("bucket fill");
         let (lines, _, _) = pattern_fill(fill).expect("hatched bucket fill");
         assert!(lines.len() > 5);
-        ed.bucket.pattern = Some(FillStyle::Solid);
+        ed.bucket.pattern = FillStyle::Solid;
         ed.bucket_tap(100.0, 60.0);
         let Element::Shape(rect) = &ed.elements()[0] else {
             panic!("shape")

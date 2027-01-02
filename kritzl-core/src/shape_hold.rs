@@ -85,6 +85,8 @@ impl Adjustment {
                 let [x, y] = primary_shape_axis(shape);
                 Some(y.atan2(x))
             }
+            // A sign that stayed handwriting was written upright: it snaps back to level.
+            [Element::Stroke(_)] => Some(0.0),
             _ => None,
         };
         ((contact.0 - center.0).hypot(contact.1 - center.1) >= min_move).then_some(Self {
@@ -184,6 +186,11 @@ impl Adjustment {
                 {
                     result.w = original.w;
                 }
+                if let (Element::Stroke(original), Element::Stroke(result)) =
+                    (original, &mut result)
+                {
+                    result.w = original.w;
+                }
                 Ok(result)
             })
             .collect()
@@ -204,14 +211,19 @@ const REST_SMOOTH: f64 = 0.25;
 pub struct MathRules {
     /// Round, square, curly brackets and absolute value bars stay ink.
     pub no_brackets: bool,
+    /// Writing stands right above or below the line ([`crate::math_mode::line_by_writing`]): probably a fraction bar or
+    /// an underline, so only a long one becomes a line.
+    pub by_writing: bool,
 }
 
 impl MathRules {
     /// Sizes in screen points: clearly larger than handwriting, so a "0", a "Δ" or an implication arrow stays ink.
     const CLOSED_MIN: f64 = 56.0;
     const ARROW_MIN: f64 = 90.0;
-    // Screen points, above the width of ordinary handwritten formula marks.
-    const LINE_MIN: f64 = 180.0;
+    /// Screen points, above the width of a minus sign (user wish 2027-01-02: straight lines earlier, before 180).
+    pub const LINE_MIN: f64 = 70.0;
+    /// The same for a level line with writing right above or below it.
+    pub const LINE_MIN_BY_WRITING: f64 = 180.0;
 
     /// Math signs, large closed shapes, long arrows and deliberate long lines. Formula-sized lines stay ink,
     /// so a held minus, fraction bar or absolute value bar can still be used as part of a formula.
@@ -237,6 +249,7 @@ impl MathRules {
             }
             match shape.kind {
                 "ARROW" | "DOUBLE_ARROW" | "CURVE_ARROW" => w.hypot(h) >= Self::ARROW_MIN,
+                "LINE" if self.by_writing => w.hypot(h) >= Self::LINE_MIN_BY_WRITING,
                 "LINE" => w.hypot(h) >= Self::LINE_MIN,
                 "ARC" | "CURVE" => false,
                 _ => w.min(h) >= Self::CLOSED_MIN,
@@ -443,6 +456,24 @@ impl ShapeHold {
             });
         };
         found.filter(|found| self.math.is_none_or(|rules| rules.allows(found, points)))
+    }
+
+    /// The held ink in page points without the trembling of the resting pen, for signs that stay handwriting
+    /// ([`crate::math_symbols::smooth_sign`]).
+    pub fn settled_ink(&self, points: &[f64], zoom: f64) -> Vec<f64> {
+        let scale = if zoom.is_finite() && zoom > 0.0 {
+            zoom.clamp(0.05, 200.0)
+        } else {
+            1.0
+        };
+        let times = |points: &[f64], by: f64| -> Vec<f64> {
+            points
+                .iter()
+                .enumerate()
+                .map(|(i, v)| if i % 3 == 2 { *v } else { v * by })
+                .collect()
+        };
+        times(&self.without_rest(&times(points, scale)), 1.0 / scale)
     }
 
     /// The ink without the trembling of the resting pen (GitHub #2: held lines stayed ink on the tablet). While the
@@ -816,14 +847,26 @@ mod tests {
             assert_eq!(held(&points, false), Some(kind));
             assert_eq!(held(&points, true), Some(kind));
         }
-        // Digits and formula-sized lines (fraction bar, minus) stay ink in math mode only.
-        let fraction_bar = ink(&[[0., 0.], [160., 1.]]);
-        for points in [ellipse(34.0, 52.0), fraction_bar] {
+        // Digits and short lines (minus) stay ink in math mode only.
+        let minus = ink(&[[0., 0.], [50., 1.]]);
+        for points in [ellipse(34.0, 52.0), minus] {
             assert!(held(&points, false).is_some());
             assert_eq!(held(&points, true), None);
         }
-        let long_line = ink(&[[0., 0.], [240., 1.]]);
-        assert_eq!(held(&long_line, true), Some("LINE"));
+        for end in [[80., 1.], [240., 1.], [1., 80.]] {
+            assert_eq!(held(&ink(&[[0., 0.], end]), true), Some("LINE"));
+        }
+        // With writing right at it a line of this length is a fraction bar; only a long one becomes a line.
+        for (length, kind) in [(160., None), (240., Some("LINE"))] {
+            let mut hold = ShapeHold::default();
+            hold.set_math(Some(MathRules {
+                by_writing: true,
+                ..Default::default()
+            }));
+            hold.moved(0, 0.0, 0.0);
+            let found = hold.tick(380, &ink(&[[0., 0.], [length, 1.]]));
+            assert_eq!(found.map(|found| found.shapes()[0].kind), kind);
+        }
     }
 
     #[test]

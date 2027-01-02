@@ -135,11 +135,25 @@ pub fn validate_subdirectory(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A folder of a library linked with a folder in the cloud or on this device (`folder_link`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedFolder {
+    /// Path in the library, e.g. `linalg/test`.
+    pub folder: String,
+    /// Subject whose library has the folder; `None` = the main folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
+    /// The linked folder. In the cloud `parent` is its local copy, as for a subject.
+    pub target: NotebookLocation,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotebookLocations {
     pub entries: Vec<NotebookLocation>,
     pub active: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<LinkedFolder>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -196,8 +210,63 @@ impl NotebookLocations {
         true
     }
 
+    /// Links a library folder. Neither it nor a folder above or below may be linked already.
+    pub fn link_folder(&mut self, link: LinkedFolder) -> Result<(), String> {
+        use crate::library::in_folder_tree;
+        let path = link.target.data_path()?;
+        if self.folders.iter().any(|l| {
+            l.library == link.library
+                && (in_folder_tree(&l.folder, &link.folder)
+                    || in_folder_tree(&link.folder, &l.folder))
+        }) {
+            return Err("Dieser Ordner, ein Ordner darin oder darüber ist schon verknüpft.".into());
+        }
+        let remote = link.target.remote();
+        let taken = |other: &NotebookLocation| {
+            other.data_path().as_ref() == Ok(&path)
+                || (remote.is_some() && other.remote() == remote)
+        };
+        if self.entries.iter().any(taken) || self.folders.iter().any(|l| taken(&l.target)) {
+            return Err("Diese Ablage ist schon verknüpft.".into());
+        }
+        self.folders.push(link);
+        Ok(())
+    }
+
+    /// The link of exactly this folder in the library shown now.
+    pub fn linked_folder(&self, folder: &str) -> Option<&LinkedFolder> {
+        self.folders
+            .iter()
+            .find(|l| l.library == self.active && l.folder == folder)
+    }
+
+    /// A folder of the library shown now was renamed or moved: links in it follow. `false`: there are none.
+    pub fn relocate_folder(&mut self, from: &str, to: &str) -> bool {
+        let mut changed = false;
+        for link in self.folders.iter_mut().filter(|l| l.library == self.active) {
+            if let Some(folder) = crate::library::remap_folder(&link.folder, from, to) {
+                link.folder = folder;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Removes the links of a folder of the library shown now and of the folders in it.
+    pub fn unlink_folder(&mut self, folder: &str) -> Vec<LinkedFolder> {
+        let active = self.active.clone();
+        let (gone, kept) = std::mem::take(&mut self.folders)
+            .into_iter()
+            .partition(|l| {
+                l.library == active && crate::library::in_folder_tree(&l.folder, folder)
+            });
+        self.folders = kept;
+        gone
+    }
+
     pub fn unlink(&mut self, id: &str) {
         self.entries.retain(|entry| entry.id != id);
+        self.folders.retain(|l| l.library.as_deref() != Some(id));
         if self.active.as_deref() == Some(id) {
             self.active = None;
         }
@@ -279,6 +348,53 @@ mod tests {
         reopened.unlink(&math.id);
         assert_eq!(reopened.active().unwrap(), None);
         assert_eq!(reopened.entries, [physics]);
+    }
+
+    #[test]
+    fn a_library_folder_is_linked_once_and_follows_its_folder() {
+        let link = |id: &str, folder: &str, library: Option<&str>| LinkedFolder {
+            folder: folder.into(),
+            library: library.map(str::to_owned),
+            target: NotebookLocation {
+                id: id.into(),
+                name: id.into(),
+                parent: std::env::temp_dir().join(id),
+                subdirectory: "00_Kritzel".into(),
+                extra: Extra::default(),
+            },
+        };
+        let mut locations = NotebookLocations::default();
+        assert!(!serde_json::to_string(&locations)
+            .unwrap()
+            .contains("folders"));
+        locations
+            .link_folder(link("a", "linalg/test", None))
+            .unwrap();
+        for folder in ["linalg", "linalg/test", "linalg/test/Serien"] {
+            assert!(locations.link_folder(link("b", folder, None)).is_err());
+        }
+        assert!(locations.link_folder(link("a", "Physik", None)).is_err());
+        locations
+            .link_folder(link("b", "linalg/test2", None))
+            .unwrap();
+        locations
+            .link_folder(link("c", "linalg/test", Some("math")))
+            .unwrap();
+        let text = serde_json::to_string(&locations).unwrap();
+        assert_eq!(
+            serde_json::from_str::<NotebookLocations>(&text).unwrap(),
+            locations
+        );
+
+        assert!(locations.relocate_folder("linalg", "Algebra"));
+        assert!(!locations.relocate_folder("linalg", "Algebra"));
+        assert!(locations.linked_folder("Algebra/test").is_some());
+        assert!(locations.linked_folder("linalg/test").is_none());
+        assert_eq!(locations.unlink_folder("Algebra").len(), 2);
+        // The one of the other library is untouched until that is unlinked.
+        assert_eq!(locations.folders.len(), 1);
+        locations.unlink("math");
+        assert!(locations.folders.is_empty());
     }
 
     #[test]

@@ -3,6 +3,24 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## v0.8.6
+
+### New
+
+- **Link a folder with OneDrive.** Any folder of your library, also one inside another, can be linked with a folder in OneDrive, in Nextcloud or on your PC. Open the menu of the folder, or on the tablet hold the folder and tap the cloud at the top. PDFs you put there become notebooks in that folder, and its notebooks sync both ways while the library is open. OneDrive needs your own application ID, like the sync of the Kritzl folder; a folder on your PC needs no sign-in.
+- **Your own handwriting for math signs.** Brackets, integrals, sums and roots you draw and hold can stay your own stroke, only smoothed, instead of becoming printed signs. Choose it under Settings or in the menu of the Math button (**Recognised math signs**).
+
+### Improved
+
+- **Cleaner fill patterns.** The paint bucket has a clear choice of **Solid**, **Hatched** and **Crossed**. Areas and clean shapes are filled with straight, evenly spaced lines; hand-drawn shapes keep their loose look.
+- **Straight lines in math mode.** Draw and hold now straightens much shorter lines. A line right above or below writing still stays a fraction bar or underline.
+
+### Fixed
+
+- **Notebooks open on the page you left.** The page is now also kept when you only turned pages and then switched to another notebook, or when Android ended the app in the background.
+- **Copy handwriting between notebooks on the tablet.** What you copied stays available after you open another notebook.
+- **Small shapes can be moved.** The handles of a small selected object stand outside it, so dragging the object moves it instead of resizing it.
+
 ## v0.8.5
 
 ### Improved

@@ -468,6 +468,20 @@ fn bar_gap(len: f32) -> f32 {
     (1.6 * len).min(22.0).max(0.6 * len).min(60.0)
 }
 
+/// Does writing stand right above or below this level stroke (x, y, pressure in page points)? Then holding it more
+/// likely means a fraction bar or an underline than a drawn line. `near` may contain strokes from all around.
+pub fn line_by_writing(line: &[f32], near: &[Ink]) -> bool {
+    let Some([l, r, y]) = straight_bar(line) else {
+        return false;
+    };
+    near.iter().any(|c| {
+        // As close as writing sits to its bar, measured by its own height; the next row of text is further away.
+        let reach = (0.6 * (c.b - c.t)).clamp(6.0, 22.0);
+        let gap = if c.cy() < y { y - c.b } else { c.t - y };
+        c.cx() >= l && c.cx() <= r && gap <= reach
+    })
+}
+
 /// Is `c` a flat stroke at the height `y` of a bar, at most `reach` away: an operator on the math axis?
 fn on_axis(c: &Ink, y: f32, reach: f32) -> bool {
     c.b - c.t <= 3.5 && (c.cy() - y).abs() <= reach.min(BESIDE_SHARE * (c.r - c.l))
@@ -1430,6 +1444,13 @@ pub fn root_geometry(p: &[f32]) -> Option<[f32; 4]> {
     let n = p.len() / 3;
     let max_x = (it..n).map(|i| p[i * 3]).fold(-f32::MAX, f32::max);
     Some([p[it * 3], p[it * 3 + 1], p[ib * 3 + 1], max_x])
+}
+
+/// A root in one stroke, smoothed where it stands: straight upstroke, level overbar, still the user's own stroke.
+/// `None` if the stroke has no low point and peak of a root.
+pub fn tidy_root(src: &[f32]) -> Option<Vec<f32>> {
+    let [tx, top, base, end_x] = root_geometry(src)?;
+    (base - top > 1.0 && end_x - tx > 3.0).then(|| warp_root(src, tx, top, base, end_x))
 }
 
 /// Reshapes the stroke itself: hook, down- and upstroke are placed by rotation and scaling so that the low point and
@@ -2681,6 +2702,21 @@ mod tests {
         }];
         let (plan, _) = process(&s, &ink, &bars, &[], &none());
         assert!(plan.expect("grows").outs[0].pts[2] > 129.0);
+    }
+
+    #[test]
+    fn a_line_right_at_writing_is_told_from_a_line_on_its_own() {
+        let line = segment("l", (100.0, 200.0), (200.0, 200.5)).pts;
+        let at = |t: f32, b: f32| [segment("d", (142.0, t), (150.0, b))];
+        assert!(line_by_writing(&line, &at(175.0, 195.0)), "numerator");
+        assert!(line_by_writing(&line, &at(206.0, 226.0)), "denominator");
+        assert!(!line_by_writing(&line, &at(150.0, 170.0)), "the row above");
+        assert!(!line_by_writing(
+            &line,
+            &[segment("d", (210.0, 190.0), (222.0, 210.0))]
+        ));
+        let upright = segment("l", (146.0, 150.0), (146.0, 250.0)).pts;
+        assert!(!line_by_writing(&upright, &at(175.0, 195.0)));
     }
 
     #[test]

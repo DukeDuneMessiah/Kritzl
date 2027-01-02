@@ -218,6 +218,10 @@ pub struct Settings {
     /// `implies`, `brackets`). Empty: all on.
     #[serde(rename = "mathOff")]
     pub math_off: Vec<String>,
+    /// Recognized math signs (brackets, integral, sum, root from holding) stay the user's own stroke, only smoothed,
+    /// instead of becoming typeset signs (user wish 2027-01-02).
+    #[serde(rename = "mathSignInk")]
+    pub math_sign_ink: bool,
     /// The user's own examples of math signs, as written by `stroke_template::TemplateSet::to_json` (empty: none
     /// taught). Local to the device; "Transfer settings" carries them along.
     #[serde(rename = "mathTemplates")]
@@ -728,6 +732,7 @@ impl Default for Settings {
             scribble_erase_turns: crate::scribble_erase::DEFAULT_TURNS,
             math_mode: false,
             math_off: Vec::new(),
+            math_sign_ink: false,
             math_templates: String::new(),
             schematic_mode: false,
             side_button_eraser: true,

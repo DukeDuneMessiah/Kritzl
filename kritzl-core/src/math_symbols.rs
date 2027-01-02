@@ -106,6 +106,185 @@ pub fn recognize_math_with(input: &[f64], templates: &TemplateSet) -> Option<Rec
     frame(kind, drawn)
 }
 
+/// Share of the hand's own deviation that stays in a smoothed sign, as in the overbar of a root.
+const KEPT_JITTER: f64 = 0.15;
+
+/// A recognized sign as the user's own stroke, only smoothed (setting "Geglättete Handschrift"): arcs run evenly,
+/// straight parts are straight, corners stay sharp. `input` and result are x, y, pressure; `kind` is what
+/// [`recognize_math`] found. The ends stay where they were drawn.
+pub fn smooth_sign(input: &[f64], kind: &str) -> Vec<f64> {
+    let Some(points) = evenly_spaced(input) else {
+        return input.to_vec();
+    };
+    let last = points.len() - 1;
+    let xy: Vec<Point> = points.iter().map(|p| [p[0], p[1]]).collect();
+    let bounds = bounds(&xy);
+    // Where the sign bends sharply, how widely its arcs are smoothed (share of the stroke's length), and up to which
+    // bow (share of its length) a part is meant to be straight. A flat arc stays an arc.
+    let (corners, width, bow) = match kind {
+        k if k.starts_with("PAREN") => (vec![], 0.07, 0.0),
+        k if k.contains("INTEGRAL") => (vec![], 0.03, 0.0),
+        k if k.starts_with("BRACKET") => (
+            bracket_corners(&xy, kind == "BRACKET_L", bounds),
+            0.03,
+            0.12,
+        ),
+        k if k == "SUM" || k.starts_with("ROOT") => (sharp_corners(&xy), 0.03, 0.12),
+        _ => (sharp_corners(&xy), 0.03, 0.04),
+    };
+    let mut stops = vec![0];
+    stops.extend(corners);
+    stops.push(last);
+    stops.dedup();
+    let mut anchors: Vec<Point> = stops.iter().map(|&i| xy[i]).collect();
+    if kind.starts_with("BRACKET") && anchors.len() == 4 {
+        // Level arms and an upright back.
+        let (l, t, r, b) = bounds;
+        let back = if kind == "BRACKET_L" { l } else { r };
+        let (from, to) = if xy[0][1] <= xy[last][1] {
+            (t, b)
+        } else {
+            (b, t)
+        };
+        anchors = vec![
+            [anchors[0][0], from],
+            [back, from],
+            [back, to],
+            [anchors[3][0], to],
+        ];
+    }
+    let sigma = width * last as f64;
+    let mut out = Vec::with_capacity(input.len());
+    for (k, ends) in stops.windows(2).enumerate() {
+        let part = &xy[ends[0]..=ends[1]];
+        let (a, b) = (anchors[k], anchors[k + 1]);
+        let (from, to) = (part[0], part[part.len() - 1]);
+        let chord = (to[0] - from[0]).hypot(to[1] - from[1]);
+        let off = part
+            .iter()
+            .map(|p| geom::seg_dist(p[0], p[1], from[0], from[1], to[0], to[1]))
+            .fold(0.0, f64::max);
+        let straight = off <= bow * chord;
+        // The corner belongs to the part before it.
+        for i in usize::from(k > 0)..part.len() {
+            let t = i as f64 / (part.len() - 1).max(1) as f64;
+            let on = |p: Point, q: Point| [0, 1].map(|c| p[c] + (q[c] - p[c]) * t);
+            let (even, drawn) = if straight {
+                (on(a, b), on(from, to))
+            } else {
+                let even = averaged(part, i, sigma);
+                (even, even)
+            };
+            let at = [0, 1].map(|c| even[c] + KEPT_JITTER * (part[i][c] - drawn[c]));
+            let round = |v: f64| (v * 100.0).round() / 100.0;
+            out.extend([round(at[0]), round(at[1]), points[ends[0] + i][2]]);
+        }
+    }
+    // A root also gets the level overbar of math mode.
+    if kind.starts_with("ROOT") {
+        let src: Vec<f32> = out.iter().map(|v| *v as f32).collect();
+        if let Some(root) = crate::math_mode::tidy_root(&src) {
+            return root.into_iter().map(f64::from).collect();
+        }
+    }
+    out
+}
+
+/// The stroke with points at equal distances: enough for a round arc, independent of the speed of the hand.
+fn evenly_spaced(input: &[f64]) -> Option<Vec<[f64; 3]>> {
+    const STEPS: usize = 96;
+    let (src, rest) = input.as_chunks::<3>();
+    if src.len() < 4 || !rest.is_empty() || input.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let step = |w: &[[f64; 3]]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    let length: f64 = src.windows(2).map(step).sum();
+    if length <= 1e-6 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(STEPS + 1);
+    let (mut i, mut before) = (0, 0.0);
+    for k in 0..=STEPS {
+        let target = length * k as f64 / STEPS as f64;
+        while i + 2 < src.len() && before + step(&src[i..i + 2]) < target {
+            before += step(&src[i..i + 2]);
+            i += 1;
+        }
+        let t = ((target - before) / step(&src[i..i + 2]).max(1e-9)).clamp(0.0, 1.0);
+        out.push([0, 1, 2].map(|c| src[i][c] + (src[i + 1][c] - src[i][c]) * t));
+    }
+    Some(out)
+}
+
+/// Mean of the neighbors weighted by a bell curve. Beyond the ends the part continues turned over, so its ends stay.
+fn averaged(part: &[Point], i: usize, sigma: f64) -> Point {
+    let last = part.len() as isize - 1;
+    let at = |j: isize| -> Point {
+        let mirrored = |end: Point, p: Point| [2.0 * end[0] - p[0], 2.0 * end[1] - p[1]];
+        if j < 0 {
+            mirrored(part[0], part[(-j).min(last) as usize])
+        } else if j > last {
+            mirrored(part[last as usize], part[(2 * last - j).max(0) as usize])
+        } else {
+            part[j as usize]
+        }
+    };
+    let reach = (3.0 * sigma).ceil() as isize;
+    let (mut sum, mut total) = ([0.0; 2], 0.0);
+    for d in -reach..=reach {
+        let weight = (-0.5 * (d as f64 / sigma.max(1e-6)).powi(2)).exp();
+        let p = at(i as isize + d);
+        sum[0] += weight * p[0];
+        sum[1] += weight * p[1];
+        total += weight;
+    }
+    [sum[0] / total, sum[1] / total]
+}
+
+/// The two corners of a square bracket: the points nearest to the corners of its frame on the closed side.
+fn bracket_corners(xy: &[Point], opening: bool, (l, t, r, b): (f64, f64, f64, f64)) -> Vec<usize> {
+    let x = if opening { l } else { r };
+    let nearest = |y: f64| {
+        (1..xy.len() - 1).min_by(|&i, &j| {
+            let far = |i: usize| (xy[i][0] - x).hypot(xy[i][1] - y);
+            far(i).total_cmp(&far(j))
+        })
+    };
+    let mut found: Vec<usize> = [t, b].into_iter().filter_map(nearest).collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// Points where the stroke turns by more than about 70° within a short way (Σ, the point of a curly bracket).
+fn sharp_corners(xy: &[Point]) -> Vec<usize> {
+    const SPAN: usize = 4;
+    let turn = |i: usize| {
+        let (a, p, b) = (xy[i - SPAN], xy[i], xy[i + SPAN]);
+        let (u, v) = ([p[0] - a[0], p[1] - a[1]], [b[0] - p[0], b[1] - p[1]]);
+        (u[0] * v[1] - u[1] * v[0])
+            .atan2(u[0] * v[0] + u[1] * v[1])
+            .abs()
+    };
+    let end = xy.len().saturating_sub(SPAN);
+    let mut found: Vec<usize> = Vec::new();
+    for i in SPAN..end {
+        if turn(i) < 70_f64.to_radians() {
+            continue;
+        }
+        match found.last_mut() {
+            // One corner spans several points: the sharpest one counts.
+            Some(last) if i - *last <= 2 * SPAN => {
+                if turn(i) > turn(*last) {
+                    *last = i;
+                }
+            }
+            _ => found.push(i),
+        }
+    }
+    found
+}
+
 /// Single bracket: tall, starting at the top and ending at the bottom (or vice versa), both ends on the same side.
 /// Square has two sharp corners, curly a straight back with a point in the middle, round an arc.
 fn bracket(points: &[Point], (l, t, r, b): (f64, f64, f64, f64)) -> Option<RecognizedShape> {
@@ -535,6 +714,133 @@ mod tests {
 
     /// User report 2026-12-05: some round (curved) arrows became round brackets. A tall arc with a head, drawn in one
     /// stroke, looks like "(" with a jitter at its end.
+    /// Median of the second differences: how much a stroke trembles between its corners.
+    fn roughness(p: &[f64]) -> f64 {
+        let points = evenly_spaced(p).unwrap();
+        let mut bends: Vec<f64> = points
+            .windows(3)
+            .map(|w| {
+                let [x, y] = [0, 1].map(|c| w[0][c] - 2.0 * w[1][c] + w[2][c]);
+                x.hypot(y)
+            })
+            .collect();
+        bends.sort_by(f64::total_cmp);
+        bends[bends.len() / 2]
+    }
+
+    /// The same stroke with the tremor of a hand.
+    fn trembling(p: &[f64]) -> Vec<f64> {
+        let even = evenly_spaced(p).unwrap();
+        let last = even.len() - 1;
+        (even.iter().enumerate())
+            .flat_map(|(i, q)| {
+                let off = if i == 0 || i == last {
+                    0.0
+                } else {
+                    [0.5, -0.3, 0.2, -0.6, 0.4][i % 5]
+                };
+                [q[0] + off, q[1] - 0.7 * off, q[2]]
+            })
+            .collect()
+    }
+
+    /// User wish 2027-01-02: recognized signs stay handwriting, only smoothed, like the roots of math mode.
+    #[test]
+    fn smoothed_signs_are_calmer_but_keep_their_place_size_and_kind() {
+        let arc: Vec<[f64; 2]> = (0..=30)
+            .map(|i| {
+                let a = f64::from(i) / 30.0 * std::f64::consts::PI;
+                [120.0 - 14.0 * a.sin(), 140.0 - 40.0 * a.cos()]
+            })
+            .collect();
+        let square = [[116., 101.], [100., 100.], [101., 180.], [117., 179.]];
+        let sigma = [
+            [150., 100.],
+            [100., 101.],
+            [130., 130.],
+            [101., 160.],
+            [152., 161.],
+        ];
+        let root = [
+            [100., 130.],
+            [104., 126.],
+            [112., 150.],
+            [122., 101.],
+            [180., 103.],
+        ];
+        for (kind, drawn) in [
+            ("PAREN_L", polyline(&arc)),
+            ("BRACKET_L", polyline(&square)),
+            ("SUM", polyline(&sigma)),
+            ("ROOT", polyline(&root)),
+            ("INTEGRAL", drawn("INTEGRAL", 100., 100., 30., 80.)),
+        ] {
+            let hand = trembling(&drawn);
+            let even = smooth_sign(&hand, kind);
+            assert!(
+                roughness(&even) < 0.4 * roughness(&hand),
+                "{kind}: {} -> {}",
+                roughness(&hand),
+                roughness(&even)
+            );
+            let frame = |p: &[f64]| {
+                let xy: Vec<Point> = p.as_chunks::<3>().0.iter().map(|q| [q[0], q[1]]).collect();
+                bounds(&xy)
+            };
+            let (a, b) = (frame(&drawn), frame(&even));
+            // A root gets the proportions of math mode, so its hook may move a little.
+            let slack = if kind == "ROOT" { 8.0 } else { 3.0 };
+            for (x, y) in [(a.0, b.0), (a.1, b.1), (a.2, b.2), (a.3, b.3)] {
+                assert!((x - y).abs() < slack, "{kind}: {a:?} {b:?}");
+            }
+            assert_eq!(recognize_math(&even).map(|s| s.kind), Some(kind));
+        }
+    }
+
+    #[test]
+    fn a_flat_integral_keeps_its_bow_when_smoothed() {
+        let flat: Vec<[f64; 2]> = (0..=40)
+            .map(|i| {
+                let t = f64::from(i) / 40.0;
+                [
+                    130.0 - 20.0 * t - 5.0 * (std::f64::consts::TAU * t).sin(),
+                    100.0 + 80.0 * t,
+                ]
+            })
+            .collect();
+        let even = smooth_sign(&trembling(&polyline(&flat)), "INTEGRAL");
+        let bow = even
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| geom::seg_dist(p[0], p[1], 130.0, 100.0, 110.0, 180.0))
+            .fold(0.0, f64::max);
+        assert!(bow > 4.0, "{bow}");
+    }
+
+    #[test]
+    fn a_smoothed_square_bracket_has_level_arms_and_sharp_corners() {
+        let hand = trembling(&polyline(&[
+            [116., 103.],
+            [100., 100.],
+            [102., 180.],
+            [117., 177.],
+        ]));
+        let even = smooth_sign(&hand, "BRACKET_L");
+        let points = even.as_chunks::<3>().0;
+        let near = |x: f64, y: f64| {
+            points
+                .iter()
+                .map(|p| (p[0] - x).hypot(p[1] - y))
+                .fold(f64::MAX, f64::min)
+        };
+        let (l, t) = points
+            .iter()
+            .fold((f64::MAX, f64::MAX), |m, p| (m.0.min(p[0]), m.1.min(p[1])));
+        assert!(near(l, t) < 1.0, "the corner is not rounded off");
+        assert!((points[0][1] - t).abs() < 1.0, "level arm");
+    }
+
     #[test]
     fn a_tall_curved_arrow_is_not_taken_for_a_round_bracket() {
         for sign in [1.0_f64, -1.0] {

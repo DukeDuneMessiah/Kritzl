@@ -4,6 +4,43 @@ use super::*;
 /// Tablet: time stamp of the system clipboard after the app's own copy, filled in by the thread that writes it.
 pub(super) type ClipStamp = std::sync::Arc<std::sync::OnceLock<Option<i64>>>;
 
+/// The clipboard state of an editor, handed on in a few moves (no copies): to an open comment's sheet while it handles
+/// keys, and from a notebook being left to the next one (`App::keep_copy`). On the tablet drawings never reach the
+/// system clipboard, so without this they could not be pasted into another notebook.
+pub(crate) struct CopiedContent {
+    clipboard: Option<kritzl_core::clipboard::Clipboard>,
+    clipboard_id: String,
+    clipboard_plain: Option<String>,
+    clipboard_image: Option<[usize; 2]>,
+    os_copy_pending: bool,
+    internal_clip_stamp: Option<ClipStamp>,
+    paste_wait: Option<PasteWait>,
+}
+
+impl CopiedContent {
+    pub(super) fn take(ed: &mut Editor) -> Self {
+        Self {
+            clipboard: ed.clipboard.take(),
+            clipboard_id: std::mem::take(&mut ed.clipboard_id),
+            clipboard_plain: ed.clipboard_plain.take(),
+            clipboard_image: ed.clipboard_image.take(),
+            os_copy_pending: std::mem::take(&mut ed.os_copy_pending),
+            internal_clip_stamp: ed.internal_clip_stamp.take(),
+            paste_wait: ed.paste_wait.take(),
+        }
+    }
+
+    pub(super) fn put(self, ed: &mut Editor) {
+        ed.clipboard = self.clipboard;
+        ed.clipboard_id = self.clipboard_id;
+        ed.clipboard_plain = self.clipboard_plain;
+        ed.clipboard_image = self.clipboard_image;
+        ed.os_copy_pending = self.os_copy_pending;
+        ed.internal_clip_stamp = self.internal_clip_stamp;
+        ed.paste_wait = self.paste_wait;
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum ClipboardAction {
     Copy,
@@ -12,6 +49,32 @@ pub(super) enum ClipboardAction {
 }
 
 impl Editor {
+    /// Takes along what was copied here, when the notebook is left. A paste still waiting stays behind.
+    pub(crate) fn take_copy(&mut self) -> Option<CopiedContent> {
+        self.paste_wait = None;
+        self.clipboard.is_some().then(|| CopiedContent::take(self))
+    }
+
+    /// What was copied in the notebook left before can be pasted here.
+    pub(crate) fn give_copy(&mut self, copy: CopiedContent) {
+        copy.put(self);
+    }
+
+    /// For tests outside the editor: copies the whole page.
+    #[cfg(test)]
+    pub(crate) fn copy_page_for_test(&mut self) {
+        self.sel = (self.elements().iter())
+            .filter_map(|e| e.id().map(str::to_owned))
+            .collect();
+        self.clipboard_action(ClipboardAction::Copy).unwrap();
+    }
+
+    /// For tests outside the editor: pastes the app's own copy, as the tablet does.
+    #[cfg(test)]
+    pub(crate) fn paste_own_for_test(&mut self) -> Result<(), String> {
+        self.paste_internal(Some((100.0, 100.0)))
+    }
+
     pub(super) fn clipboard_action(&mut self, action: ClipboardAction) -> Result<(), String> {
         match action {
             ClipboardAction::Copy | ClipboardAction::Cut => {
