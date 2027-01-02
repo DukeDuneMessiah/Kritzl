@@ -442,13 +442,45 @@ impl Editor {
 
     fn sel_frame(&self) -> Option<geom::Bounds> {
         let b = self.sel_bounds()?;
-        let pad = 6.0 / self.zoom.max(0.01) as f64;
+        let zoom = self.zoom.max(0.01);
+        let pad = super::paint::frame_pad(b, zoom) / zoom;
+        let (x, y) = (f64::from(pad.x), f64::from(pad.y));
         Some(geom::Bounds {
-            l: b.l - pad,
-            t: b.t - pad,
-            r: b.r + pad,
-            b: b.b + pad,
+            l: b.l - x,
+            t: b.t - y,
+            r: b.r + x,
+            b: b.b + y,
         })
+    }
+
+    /// Size of the selected content on screen.
+    fn sel_screen_size(&self) -> Option<[f64; 2]> {
+        let b = self.sel_bounds()?;
+        let zoom = f64::from(self.zoom.max(0.01));
+        Some([(b.r - b.l) * zoom, (b.b - b.t) * zoom])
+    }
+
+    /// Reach (page points) of the frame handles at this point: inside the content the body moves, so only a narrow
+    /// area at the handles scales (small objects could not be moved, user report 2027-01-02).
+    fn frame_reach(&self, x: f64, y: f64, reach: f64) -> Option<f64> {
+        let inside = self.sel_bounds()?.contains(x, y);
+        let reach = if inside {
+            kritzl_core::object_touch::reach_inside(reach, self.sel_screen_size()?)
+        } else {
+            reach
+        };
+        Some(reach / self.zoom.max(0.01) as f64)
+    }
+
+    /// The side handles of the frame, none around a small object.
+    fn shown_sides(&self, frame: geom::Bounds) -> Vec<SideHandle> {
+        if self
+            .sel_screen_size()
+            .is_none_or(kritzl_core::object_touch::corners_only)
+        {
+            return vec![];
+        }
+        side_handles(frame).to_vec()
     }
 
     /// Corner of the selection under the point, as (corner, opposite corner).
@@ -462,7 +494,7 @@ impl Editor {
             return None;
         }
         let b = self.sel_frame()?;
-        let reach = reach / self.zoom.max(0.01) as f64;
+        let reach = self.frame_reach(x, y, reach)?;
         [
             ((b.l, b.t), (b.r, b.b)),
             ((b.r, b.t), (b.l, b.b)),
@@ -486,8 +518,8 @@ impl Editor {
             return None;
         }
         let b = self.sel_frame()?;
-        let reach = reach / self.zoom.max(0.01) as f64;
-        side_handles(b)
+        let reach = self.frame_reach(x, y, reach)?;
+        self.shown_sides(b)
             .into_iter()
             .find(|(_, handle, _)| dist(*handle, (x, y)) <= reach)
     }
@@ -1409,7 +1441,7 @@ impl Editor {
                     painter.circle_stroke(c, 4.5, Stroke::new(1.5, th.acc));
                 }
                 // Side handles: squeeze or stretch in one direction.
-                for (axis, (x, y), _) in side_handles(b) {
+                for (axis, (x, y), _) in self.shown_sides(b) {
                     let size = if axis == 0 {
                         vec2(6.0, 14.0)
                     } else {

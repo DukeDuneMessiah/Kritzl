@@ -23,6 +23,14 @@ pub(super) struct MathState {
     pub(super) no_brackets: bool,
     /// The choice in the menu changed; the host puts it into the settings ([`Editor::take_math_off`]).
     off_changed: bool,
+    /// Recognized signs stay handwriting, only smoothed (setting `mathSignInk`).
+    sign_ink: bool,
+    /// The choice was changed in the menu: written back into the settings.
+    pub(super) sign_ink_changed: bool,
+    /// Kind of the held sign that stays handwriting; a stroke does not say what it was recognized as.
+    pub(super) held_sign: Option<&'static str>,
+    /// Does the held line stand right at writing? Checked once per wait (start of the wait, answer).
+    pub(super) line_by_writing: Option<(u64, bool)>,
 }
 
 /// Names of the functions in the setting `mathOff`, in the order of [`Editor::math_off`].
@@ -180,6 +188,77 @@ impl Editor {
         })
     }
 
+    pub fn sign_ink(&self) -> bool {
+        self.math.sign_ink
+    }
+
+    pub fn set_sign_ink(&mut self, on: bool) {
+        self.math.sign_ink = on;
+    }
+
+    /// The recognized sign as the user's own stroke, smoothed, with the pen as it is set.
+    pub(super) fn smoothed_sign(&mut self, kind: &'static str) -> Element {
+        let ink = self.shape_hold.settled_ink(
+            self.live.as_deref().unwrap_or_default(),
+            f64::from(self.zoom),
+        );
+        let mut extra = kritzl_core::model::Extra::default();
+        if self.hl() {
+            if self.marker_merge {
+                kritzl_core::marker::set_merge(&mut extra, true);
+            }
+        } else if self.math_mode && self.pen_dash == 0 && kind.starts_with("ROOT") {
+            // Like a root of math mode: it grows with the writing under it.
+            math::set_mark(&mut extra, math::MarkKind::Root);
+        }
+        self.math.held_sign = Some(kind);
+        Element::Stroke(kritzl_core::model::Stroke {
+            id: String::new(),
+            pen: self.pen_name().into(),
+            c: self.color() as i32 as i64,
+            w: self.width(),
+            p: kritzl_core::math_symbols::smooth_sign(&ink, kind),
+            d: (self.pen_dash != 0 && !self.hl()).then_some(self.pen_dash),
+            extra,
+        })
+    }
+
+    /// Does the resting stroke look like a fraction bar or an underline: level, of formula size, with writing right
+    /// above or below? Looks at the page once per wait (`start`) and only for such a line.
+    pub(super) fn held_line_by_writing(&mut self, start: u64) -> bool {
+        use kritzl_core::shape_hold::MathRules;
+        if let Some((at, known)) = self.math.line_by_writing
+            && at == start
+        {
+            return known;
+        }
+        let zoom = f64::from(self.zoom);
+        let line = pts_f32(
+            &self
+                .shape_hold
+                .settled_ink(self.live.as_deref().unwrap_or_default(), zoom),
+        );
+        let found = math::straight_bar(&line).is_some_and(|[l, r, y]| {
+            let length = f64::from(r - l) * zoom;
+            if !(MathRules::LINE_MIN..MathRules::LINE_MIN_BY_WRITING).contains(&length) {
+                return false;
+            }
+            let (l, r, y) = (f64::from(l), f64::from(r), f64::from(y));
+            self.elements().iter().any(|e| {
+                let Element::Stroke(o) = e else { return false };
+                // The start of a stroke tells whether it can reach the line at all.
+                let close =
+                    |p: &[f64]| (p[0] - l).min(r - p[0]) > -WINDOW && (p[1] - y).abs() < WINDOW;
+                math_ink(o)
+                    && o.p.len() >= 3
+                    && close(&o.p)
+                    && math::line_by_writing(&line, &[Ink::new(&o.id, pts_f32(&o.p))])
+            })
+        });
+        self.math.line_by_writing = Some((start, found));
+        found
+    }
+
     /// Takes over the taught examples from the settings text. Reads only when the text changed (cheap per frame).
     pub fn sync_templates(&mut self, text: &str) {
         if self.templates_src != text {
@@ -316,6 +395,22 @@ impl Editor {
         self.math.no_implies = !imp;
         self.math.no_brackets = !br;
         self.math.off_changed |= self.math_off() != before;
+        pointer::menu_separator(ui, th);
+        pointer::menu_caption(ui, th, "Erkannte Mathezeichen");
+        for (ink, label) in [(false, "Gedruckt"), (true, "Geglättete Handschrift")] {
+            if pointer::menu_choice(
+                ui,
+                &mut self.text_icons,
+                th,
+                label,
+                self.math.sign_ink == ink,
+            )
+            .clicked()
+            {
+                self.math.sign_ink = ink;
+                self.math.sign_ink_changed = true;
+            }
+        }
         pointer::menu_separator(ui, th);
         if pointer::menu_row(
             ui,
@@ -1206,5 +1301,140 @@ mod tests {
             locked >= 8,
             "Gleich, ≥, ≤ und ⇒ sind gesetzt: {locked} gesperrte Striche"
         );
+    }
+
+    /// Example notebook: small shapes to move, printed and smoothed math signs, lines to hold in math mode.
+    #[test]
+    #[ignore]
+    fn example_notebook_small_shapes_and_signs() {
+        let meta: kritzl_core::DocMeta = serde_json::from_value(serde_json::json!({
+            "id": "example-small-shapes-signs", "title": "Beispiel Kleine Formen und Mathezeichen", "pages": [
+                {"id": "p1", "w": 595, "h": 842, "tpl": "BLANK"}
+            ]
+        }))
+        .unwrap();
+        let mut ed = Editor::new(KritzlFile::new(meta), None);
+        let mut add = |value: serde_json::Value| {
+            ed.elements_mut()
+                .push(serde_json::from_value(value).unwrap());
+        };
+        for (i, (y, size, text)) in [
+            (40.0, 18.0, "1. Kleine Formen verschieben"),
+            (
+                70.0,
+                12.0,
+                "Form auswählen und ziehen: Sie wandert. Die Griffe an den Ecken stehen ausserhalb.",
+            ),
+            (200.0, 18.0, "2. Mathezeichen in deiner Handschrift"),
+            (
+                230.0,
+                12.0,
+                "Links gezeichnet, in der Mitte gedruckt, rechts geglättet. Zeichne ein Zeichen nach und halte am Ende.",
+            ),
+            (
+                248.0,
+                12.0,
+                "Umschalten: Mathe-Knopf lange drücken › Erkannte Mathezeichen.",
+            ),
+            (560.0, 18.0, "3. Gerade Striche im Mathe-Modus"),
+            (
+                590.0,
+                12.0,
+                "Zieh einen Strich nach und halte am Ende: Er wird gerade. Direkt unter Schrift bleibt er Tinte.",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            add(
+                serde_json::json!({"t":"x","id":format!("t{i}"),"x":48,"y":y,"size":size,"c":-16777216,"text":text}),
+            );
+        }
+        for (i, (k, p)) in [
+            ("RECT", vec![80.0, 120.0, 100.0, 140.0]),
+            ("ELLIPSE", vec![170.0, 130.0, 182.0, 130.0, 170.0, 142.0]),
+            ("LINE", vec![240.0, 130.0, 262.0, 130.0]),
+            ("ARROW", vec![320.0, 138.0, 342.0, 122.0]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            add(
+                serde_json::json!({"t":"f","id":format!("small{i}"),"k":k,"pen":"BALLPOINT","c":-14265912,"w":2,"p":p}),
+            );
+        }
+        let arc: Vec<[f64; 2]> = (0..=24)
+            .map(|i| {
+                let a = f64::from(i) / 24.0 * std::f64::consts::PI;
+                [14.0 - 14.0 * a.sin(), 35.0 - 35.0 * a.cos()]
+            })
+            .collect();
+        let rows = [
+            arc,
+            vec![[15.0, 1.0], [0.0, 0.0], [1.0, 70.0], [16.0, 68.0]],
+            vec![
+                [50.0, 0.0],
+                [0.0, 1.0],
+                [30.0, 32.0],
+                [1.0, 64.0],
+                [52.0, 65.0],
+            ],
+        ];
+        for (row, corners) in rows.iter().enumerate() {
+            let y = 280.0 + 88.0 * row as f64;
+            let mut hand = Vec::new();
+            for pair in corners.windows(2) {
+                let steps = if corners.len() > 10 { 2 } else { 14 };
+                for k in 0..steps {
+                    let t = f64::from(k) / f64::from(steps);
+                    let shake = [0.7, -0.5, 0.3, -0.8, 0.5][hand.len() / 3 % 5];
+                    hand.extend([
+                        90.0 + pair[0][0] + (pair[1][0] - pair[0][0]) * t + shake,
+                        y + pair[0][1] + (pair[1][1] - pair[0][1]) * t - 0.6 * shake,
+                        0.5,
+                    ]);
+                }
+            }
+            let end = corners[corners.len() - 1];
+            hand.extend([90.0 + end[0], y + end[1], 0.5]);
+            let sign = kritzl_core::math_symbols::recognize_math(&hand).expect("a sign");
+            let moved = |p: &[f64], step: usize, dx: f64| -> Vec<f64> {
+                (p.iter().enumerate())
+                    .map(|(i, v)| if i % step == 0 { v + dx } else { *v })
+                    .collect()
+            };
+            let even = kritzl_core::math_symbols::smooth_sign(&hand, sign.kind);
+            for (name, p) in [("hand", hand.clone()), ("even", moved(&even, 3, 300.0))] {
+                add(
+                    serde_json::json!({"t":"s","id":format!("{name}{row}"),"pen":"BALLPOINT","c":-14265912,"w":2,"p":p}),
+                );
+            }
+            add(
+                serde_json::json!({"t":"f","id":format!("print{row}"),"k":sign.kind,"pen":"BALLPOINT","c":-14265912,"w":2,"p":moved(&sign.points, 2, 150.0)}),
+            );
+        }
+        for (i, width) in [90.0, 130.0].into_iter().enumerate() {
+            let p: Vec<f64> = (0..=12)
+                .flat_map(|k| {
+                    let t = f64::from(k) / 12.0;
+                    [
+                        80.0 + 220.0 * i as f64 + width * t,
+                        660.0 + 1.5 * (9.0 * t).sin(),
+                        0.5,
+                    ]
+                })
+                .collect();
+            add(
+                serde_json::json!({"t":"s","id":format!("line{i}"),"pen":"BALLPOINT","c":-14265912,"w":2,"p":p}),
+            );
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../claude/beispiele/kleine-formen-mathezeichen");
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::host::save_notebook(
+            &ed.file,
+            &dir.join("Beispiel Kleine Formen und Mathezeichen.kritzel"),
+        )
+        .unwrap();
     }
 }

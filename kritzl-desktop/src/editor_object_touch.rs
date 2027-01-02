@@ -3,7 +3,7 @@ use super::*;
 use kritzl_core::{
     model::Shape as DocShape,
     object_touch::{
-        GestureState, ImageGrip, ObjectTouch, ShapeGrip, ShapePinch, image_grips, shape_grips,
+        GestureState, ImageGrip, ObjectTouch, ShapeGrip, ShapePinch, image_handles, shape_handles,
     },
     selection::{self, Command, Transform},
 };
@@ -293,40 +293,17 @@ impl Editor {
         })
     }
 
-    fn grip_at(shape: &DocShape, point: [f64; 2], radius: f64) -> Option<ShapeGrip> {
-        let distance =
-            |grip: &ShapeGrip| (grip.point[0] - point[0]).hypot(grip.point[1] - point[1]);
-        let grips = shape_grips(shape);
-        // A small shape: the handles must not cover its body. From inside the frame only the area near a handle
-        // resizes, the rest moves the shape; from outside the full reach stays, so the handles remain easy to hit.
-        let (mut l, mut t, mut r, mut b) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for g in &grips {
-            (l, t, r, b) = (
-                l.min(g.point[0]),
-                t.min(g.point[1]),
-                r.max(g.point[0]),
-                b.max(g.point[1]),
-            );
-        }
-        let inside = point[0] >= l && point[0] <= r && point[1] >= t && point[1] <= b;
-        let radius = if inside {
-            radius.min(0.3 * (r - l).hypot(b - t))
-        } else {
-            radius
-        };
-        grips
-            .into_iter()
-            .filter(|grip| distance(grip) <= radius)
-            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+    fn grip_at(shape: &DocShape, point: [f64; 2], reach: f64, zoom: f64) -> Option<ShapeGrip> {
+        shape_handles(shape, zoom).at(point, reach)
     }
 
     pub(super) fn start_shape_grip(&mut self, source: Source, x: f32, y: f32, zoom: f32) -> bool {
         let (point, zoom) = ([x as f64, y as f64], zoom as f64);
-        let radius = if source == Source::Touch { 17.0 } else { 12.0 } / zoom;
+        let reach = if source == Source::Touch { 17.0 } else { 12.0 };
         let Some(shape) = self.selected_touch_shape() else {
             return false;
         };
-        let Some(grip) = Self::grip_at(shape, point, radius) else {
+        let Some(grip) = Self::grip_at(shape, point, reach, zoom) else {
             return false;
         };
         self.shape_scene = self
@@ -358,21 +335,17 @@ impl Editor {
         })
     }
 
-    pub(super) fn image_grip_at(&self, x: f64, y: f64, radius: f64) -> Option<ImageGrip> {
-        let image = self.selected_touch_image()?;
-        let distance = |g: &ImageGrip| (g.point[0] - x).hypot(g.point[1] - y);
-        image_grips(image)
-            .into_iter()
-            .filter(|g| distance(g) <= radius)
-            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+    /// `reach` in screen points.
+    pub(super) fn image_grip_at(&self, x: f64, y: f64, reach: f64, zoom: f64) -> Option<ImageGrip> {
+        image_handles(self.selected_touch_image()?, zoom).at([x, y], reach)
     }
 
     pub(super) fn start_image_grip(&mut self, source: Source, x: f32, y: f32, zoom: f32) -> bool {
         if self.drawing() {
             return false;
         }
-        let radius = if source == Source::Touch { 17.0 } else { 12.0 } / zoom as f64;
-        let Some(grip) = self.image_grip_at(x as f64, y as f64, radius) else {
+        let reach = if source == Source::Touch { 17.0 } else { 12.0 };
+        let Some(grip) = self.image_grip_at(x as f64, y as f64, reach, zoom as f64) else {
             return false;
         };
         let Some(image) = self.selected_touch_image().cloned() else {
@@ -464,7 +437,8 @@ impl Editor {
             Self::grip_at(
                 self.selected_touch_shape()?,
                 [x as f64, y as f64],
-                12.0 / zoom as f64,
+                12.0,
+                zoom as f64,
             )?
         };
         let [dx, dy] = grip.direction();
@@ -1636,6 +1610,59 @@ mod tests {
         assert_eq!(ed.undo.len(), 1);
         ed.do_undo();
         assert_eq!(ed.elements(), before);
+    }
+
+    /// User report 2027-01-02: a small shape could only be resized, whether grabbed with pen or finger.
+    #[test]
+    fn a_small_shape_moves_by_its_body_and_resizes_at_its_corner_handle() {
+        let small = || {
+            let ed = editor_with(
+                serde_json::json!([
+                    {"t":"f","id":"box","k":"RECT","pen":"BALLPOINT","c":-16777216,"w":2,"p":[200,200,224,224]}
+                ]),
+                Tool::Pen("BALLPOINT"),
+            );
+            let ctx = egui::Context::default();
+            crate::theme::install_fonts(&ctx);
+            (ed, ctx)
+        };
+        let points = |ed: &Editor| match &ed.elements()[0] {
+            Element::Shape(s) => s.p.clone(),
+            _ => panic!("shape"),
+        };
+        for finger in [false, true] {
+            let sample = |phase, pos, time| {
+                if finger {
+                    touch(phase, pos, time)
+                } else {
+                    pen(phase, pos)
+                }
+            };
+            for start in [pos2(212., 212.), pos2(204., 204.), pos2(221., 212.)] {
+                let (mut ed, ctx) = small();
+                ed.snap_enabled = false;
+                ed.sel = vec!["box".into()];
+                ed.pinch_selection.clone_from(&ed.sel);
+                let end = start + vec2(60., 40.);
+                frame(&mut ed, &ctx, 0, vec![sample(Phase::Down, start, 0.)]);
+                frame(&mut ed, &ctx, 20, vec![sample(Phase::Move, end, 20.)]);
+                frame(&mut ed, &ctx, 40, vec![sample(Phase::Up, end, 40.)]);
+                assert_eq!(points(&ed), [260., 240., 284., 264.], "{start:?} {finger}");
+            }
+            let (mut ed, ctx) = small();
+            ed.snap_enabled = false;
+            ed.sel = vec!["box".into()];
+            ed.pinch_selection.clone_from(&ed.sel);
+            // The handle stands outside the corner.
+            let start = pos2(236., 236.);
+            let end = start + vec2(30., 20.);
+            frame(&mut ed, &ctx, 0, vec![sample(Phase::Down, start, 0.)]);
+            frame(&mut ed, &ctx, 20, vec![sample(Phase::Move, end, 20.)]);
+            frame(&mut ed, &ctx, 40, vec![sample(Phase::Up, end, 40.)]);
+            let p = points(&ed);
+            assert_eq!(p[..2], [200., 200.]);
+            assert!(p[2] > 245. && p[3] > 235., "{p:?}");
+        }
     }
 
     #[test]

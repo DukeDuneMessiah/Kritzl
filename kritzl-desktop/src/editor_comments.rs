@@ -983,6 +983,7 @@ impl Editor {
             self.hover_opacity,
         );
         let math_off = self.math_off();
+        let sign_ink = self.sign_ink();
         let Some(draft) = &mut self.comment else {
             return;
         };
@@ -1010,6 +1011,7 @@ impl Editor {
             ink.hover_opacity,
         ) = drawing;
         ink.set_math_off(math_off);
+        ink.set_sign_ink(sign_ink);
         if draft.seen_tool.as_ref() != Some(&(tool, preset.clone())) {
             draft.seen_tool = Some((tool, preset.clone()));
             draft.ink.held_tool = None;

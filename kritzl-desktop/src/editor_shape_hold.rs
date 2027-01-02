@@ -56,6 +56,8 @@ impl Editor {
         self.hold_point = None;
         self.hold_adjustment = None;
         self.hold_ring = None;
+        self.math.held_sign = None;
+        self.math.line_by_writing = None;
     }
 
     /// Whether resting the pen turns the stroke into a shape: the setting, and always in the freehand shape tool.
@@ -91,14 +93,19 @@ impl Editor {
             return;
         }
         self.shape_hold.set_templates(self.templates.clone());
+        let math = self.math_mode && !self.free_shape();
+        // Only a pen that really rests is worth the look at the writing around it.
+        let by_writing = math
+            && self.shape_hold.wait().is_some_and(|(start, _)| {
+                now.saturating_sub(start) >= RING_AFTER_MS && self.held_line_by_writing(start)
+            });
         // Math mode protects the signs of a calculation (otherwise a fraction bar would become a line and a "0" an
         // ellipse); large shapes still come from holding.
         self.shape_hold
-            .set_math((self.math_mode && !self.free_shape()).then_some(
-                kritzl_core::shape_hold::MathRules {
-                    no_brackets: self.math.no_brackets,
-                },
-            ));
+            .set_math(math.then_some(kritzl_core::shape_hold::MathRules {
+                no_brackets: self.math.no_brackets,
+                by_writing,
+            }));
         if let Some(result) = self.shape_hold.tick_at_zoom(
             now,
             self.live.as_deref().unwrap_or_default(),
@@ -192,6 +199,13 @@ impl Editor {
                 element
             })
             .collect();
+        // Setting "Geglättete Handschrift": a sign stays the user's own stroke instead of a typeset one.
+        if self.sign_ink()
+            && let Recognition::Shape(shape) = result
+            && geom::is_math_shape(shape.kind)
+        {
+            self.held_shapes = vec![self.smoothed_sign(shape.kind)];
+        }
         // In circuits every straight piece is a wire: a held angle stays two lines there.
         if self.schematic_mode {
             self.held_shapes = std::mem::take(&mut self.held_shapes)
@@ -359,7 +373,7 @@ impl Editor {
         let mut shapes = std::mem::take(&mut self.held_shapes);
         let math_kind = match shapes.as_slice() {
             [Element::Shape(shape)] => Some(shape.k.clone()),
-            _ => None,
+            _ => self.math.held_sign.map(str::to_owned),
         };
         self.cancel_shape_hold();
         for shape in &mut shapes {
@@ -1144,6 +1158,82 @@ mod tests {
             matches!(ed.elements(), [Element::Shape(shape)] if shape.k == "SUM" && shape.p.len() == 6)
         );
         assert_eq!(ed.undo.len(), 1);
+    }
+
+    /// User wish 2027-01-02: recognized signs can stay handwriting, only smoothed.
+    #[test]
+    fn a_held_bracket_stays_a_smoothed_stroke_with_the_handwriting_setting() {
+        for ink in [false, true] {
+            let mut ed = editor_pages(1, Tool::Pen("BALLPOINT"));
+            ed.fit_pending = false;
+            ed.zoom = 1.0;
+            ed.offset = Vec2::ZERO;
+            ed.math_mode = true;
+            ed.set_sign_ink(ink);
+            let ctx = egui::Context::default();
+            let at = |i: u64| {
+                let a = i as f32 / 30.0 * std::f32::consts::PI;
+                (220.0 - 16.0 * a.sin(), 150.0 - 45.0 * a.cos())
+            };
+            frame(
+                &mut ed,
+                &ctx,
+                0,
+                vec![sample(Phase::Down, at(0).0, at(0).1)],
+            );
+            for i in 1..=30 {
+                frame(
+                    &mut ed,
+                    &ctx,
+                    i * 8,
+                    vec![sample(Phase::Move, at(i).0, at(i).1)],
+                );
+            }
+            frame(&mut ed, &ctx, 700, vec![]);
+            let (x, y) = at(30);
+            frame(&mut ed, &ctx, 720, vec![sample(Phase::Up, x, y)]);
+            assert_eq!(ed.undo.len(), 1);
+            match ed.elements() {
+                [Element::Shape(s)] if !ink => assert_eq!(s.k, "PAREN_L"),
+                [Element::Stroke(s)] if ink => {
+                    assert_eq!(s.pen, "BALLPOINT");
+                    assert!(!s.id.is_empty());
+                    assert!((s.p[0] - 220.0).abs() < 1.0 && (s.p[1] - 105.0).abs() < 1.0);
+                }
+                other => panic!("{ink}: {other:?}"),
+            }
+            assert!(
+                ed.remaining_keep_ink().is_some(),
+                "the raw ink can come back"
+            );
+        }
+    }
+
+    /// User wish 2027-01-02: straight lines earlier in math mode, but a fraction bar stays one.
+    #[test]
+    fn a_held_line_of_medium_length_is_a_line_in_math_mode_unless_it_stands_at_writing() {
+        for writing in [false, true] {
+            let mut ed = editor_pages(1, Tool::Pen("BALLPOINT"));
+            ed.fit_pending = false;
+            ed.zoom = 1.0;
+            ed.offset = Vec2::ZERO;
+            ed.math_mode = true;
+            if writing {
+                ed.append_element(
+                    serde_json::from_value(serde_json::json!({
+                        "t":"s","id":"n","pen":"BALLPOINT","c":0,"w":1.5,
+                        "p":[185,112,0.5,195,120,0.5,186,126,0.5,195,134,0.5]
+                    }))
+                    .unwrap(),
+                );
+            }
+            let ctx = egui::Context::default();
+            draw(&mut ed, &ctx, 0);
+            frame(&mut ed, &ctx, 300, vec![]);
+            frame(&mut ed, &ctx, 600, vec![]);
+            let held = matches!(ed.held_shapes.as_slice(), [Element::Shape(s)] if s.k == "LINE");
+            assert_eq!(held, !writing);
+        }
     }
 
     #[test]

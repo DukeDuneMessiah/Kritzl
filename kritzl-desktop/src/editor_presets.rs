@@ -306,6 +306,10 @@ impl Editor {
             s.shape_sketch = self.shape_sketch;
             changed = true;
         }
+        if std::mem::take(&mut self.math.sign_ink_changed) {
+            s.math_sign_ink = self.sign_ink();
+            changed = true;
+        }
         if std::mem::take(&mut self.text_prefs_changed) {
             s.text_bold = self.text_bold;
             s.text_italic = self.text_italic;

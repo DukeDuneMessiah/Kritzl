@@ -2633,6 +2633,7 @@ impl eframe::App for App {
                 let _ = self.cfg.save();
             }
             ed.sync_math_off(&self.cfg.settings.math_off);
+            ed.set_sign_ink(self.cfg.settings.math_sign_ink);
             ed.sync_templates(&self.cfg.settings.math_templates);
             ed.schematic_mode = self.cfg.settings.schematic_mode;
             // Top tool row (classic view): the tool row takes the top, so the selection bar sits at the selection.

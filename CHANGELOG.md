@@ -3,6 +3,20 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
+## Unreleased
+
+### New
+
+- **Your own handwriting for math signs.** Brackets, integrals, sums and roots you draw and hold can stay your own stroke, only smoothed, instead of becoming printed signs. Choose it under Settings or in the menu of the Math button (**Recognised math signs**).
+
+### Improved
+
+- **Straight lines in math mode.** Draw and hold now straightens much shorter lines. A line right above or below writing still stays a fraction bar or underline.
+
+### Fixed
+
+- **Small shapes can be moved.** The handles of a small selected object stand outside it, so dragging the object moves it instead of resizing it.
+
 ## v0.8.5
 
 ### Improved

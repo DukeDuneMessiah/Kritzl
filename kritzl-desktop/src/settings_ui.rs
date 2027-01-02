@@ -2578,6 +2578,12 @@ fn render_section(
                     Some("Wie neue Formen aus dem Halten und dem Formen-Werkzeug aussehen: glatt oder wie von Hand gezeichnet (ähnlich Excalidraw). Ausgewählte Formen schaltest du in der Auswahlleiste um."),
                 );
                 shape_color_rows(c, &mut s.shape_colors);
+                c.choice(
+                    &mut s.math_sign_ink,
+                    &[(false, "Gedruckt"), (true, "Geglättete Handschrift")],
+                    "Erkannte Mathezeichen",
+                    Some("Was aus Klammern, Integral, Summe und Wurzel beim Halten wird: ein gedrucktes Zeichen oder dein eigener Strich, nur geglättet."),
+                );
                 // The other modes as picture tiles; the animation below shows the tile under the pointer or the one
                 // switched last (user wish 2026-12-11).
                 let shown_id = egui::Id::unique("settings_modes_preview");
