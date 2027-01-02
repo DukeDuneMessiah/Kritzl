@@ -1452,6 +1452,49 @@ mod tests {
         app.editor.as_ref().and_then(|ed| ed.path.clone())
     }
 
+    /// User report 2027-01-02: after flipping only, a direct switch to another notebook lost the page; and what was
+    /// copied in one notebook could not be pasted into the next (tablet: drawings stay out of the system clipboard).
+    #[test]
+    fn a_switch_keeps_the_open_page_and_what_was_copied() {
+        let (mut app, root, paths) = classic_app("page-and-copy");
+        let mut file = crate::host::read_notebook(&paths[0]).unwrap();
+        let mut second = file.meta.pages[0].clone();
+        let sheet = file.pages[&second.id].clone();
+        second.id = "second".into();
+        file.pages.insert(second.id.clone(), sheet);
+        file.meta.pages.push(second);
+        crate::host::save_notebook(&file, &paths[0]).unwrap();
+        let modified = file.meta.modified;
+        app.open_wait(&paths[0]);
+        let ed = app.editor.as_mut().unwrap();
+        let line = serde_json::json!({"t":"s","id":"a","pen":"BALLPOINT","c":-16777216,"w":2,
+            "p":[10,10,0.5,60,40,0.5]});
+        ed.file.pages.get_mut("second").unwrap().elements =
+            vec![serde_json::from_value(line).unwrap()];
+        ed.go(1);
+        ed.copy_page_for_test();
+        assert!(!ed.dirty);
+        app.open_wait(&paths[1]);
+        for left in &mut app.retiring {
+            left.wait_for_background_save().unwrap();
+        }
+        let left = crate::host::read_notebook(&paths[0]).unwrap();
+        assert_eq!(left.meta.extra["lastPage"], 1);
+        assert_eq!(left.meta.modified, modified, "flipping alone never syncs");
+        let ed = app.editor.as_mut().unwrap();
+        ed.paste_own_for_test().unwrap();
+        let pasted = ed.file.pages[&ed.file.meta.pages[0].id].elements.len();
+        assert_eq!(pasted, 1);
+        // Through the library (notebook closed, another one opened) and back to a notebook still saving.
+        app.close_editor();
+        assert!(app.editor.is_none());
+        app.open_wait(&paths[2]);
+        app.editor.as_mut().unwrap().paste_own_for_test().unwrap();
+        app.open_wait(&paths[1]);
+        app.editor.as_mut().unwrap().paste_own_for_test().unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn opened_notebooks_become_tabs_closing_moves_to_the_neighbor_and_they_survive_a_restart() {
         let (mut app, root, paths) = classic_app("open-close");

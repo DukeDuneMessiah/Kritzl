@@ -3078,7 +3078,7 @@ Wie neue Formen aus dem Halten und dem Formen-Werkzeug aussehen: glatt oder wie 
 Formen wie von Hand gezeichnet oder glatt	Shapes drawn as if by hand, or clean
 # Fill pattern of hand-drawn shapes (editor_sel_bar.rs)
 Muster	Pattern
-Schraffur	Hatched
+Gekreuzt	Crossed
 Voll	Solid
 # Coordinate systems and signals (editor_signal.rs, kritzl_core::signal)
 Koordinatensystem	Coordinate system
@@ -3186,7 +3186,6 @@ Stifte unten	Pens at the bottom
 Unten	Bottom
 Wo die Leiste mit den gespeicherten Stiften sitzt (klassische Ansicht). Rechts oder unten ist praktisch, wenn die Hand die Stifte links verdeckt.	Where the bar with the saved pens sits (classic view). Right or bottom helps when your hand covers the pens on the left.
 Getönt	Tinted
-Muster: aus	Pattern: off
 To-do-Dienst	To-do service
 Eigene To-do-App	Own to-do app
 Todoist	Todoist

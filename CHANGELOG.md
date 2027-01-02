@@ -11,10 +11,13 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### Improved
 
+- **Cleaner fill patterns.** The paint bucket has a clear choice of **Solid**, **Hatched** and **Crossed**. Areas and clean shapes are filled with straight, evenly spaced lines; hand-drawn shapes keep their loose look.
 - **Straight lines in math mode.** Draw and hold now straightens much shorter lines. A line right above or below writing still stays a fraction bar or underline.
 
 ### Fixed
 
+- **Notebooks open on the page you left.** The page is now also kept when you only turned pages and then switched to another notebook, or when Android ended the app in the background.
+- **Copy handwriting between notebooks on the tablet.** What you copied stays available after you open another notebook.
 - **Small shapes can be moved.** The handles of a small selected object stand outside it, so dragging the object moves it instead of resizing it.
 
 ## v0.8.5

@@ -1277,7 +1277,7 @@ mod tests {
             text("title", "Farbeimer", 44.0, 36.0, 24.0),
             text(
                 "how",
-                "Den Farbeimer in „Zeichnen“ wählen, eine Farbe nehmen und in eine Fläche tippen.\nLange drücken (Rechtsklick) öffnet seine Optionen: Deckend, Füllung entfernen, Muster.\nEin zweiter Tipp in dieselbe Fläche ändert die Farbe.",
+                "Den Farbeimer in „Zeichnen“ wählen, eine Farbe nehmen und in eine Fläche tippen.\nLange drücken (Rechtsklick) öffnet seine Optionen: Deckend, Füllung entfernen und das Muster.\nEin zweiter Tipp in dieselbe Fläche ändert die Farbe.",
                 44.0,
                 84.0,
                 12.0,
@@ -1338,6 +1338,24 @@ mod tests {
             702.0,
             11.0,
         ));
+        // Row 4: the patterns, ready filled.
+        use crate::sketch::{set_fill_pattern, FillStyle};
+        for (x, label, style) in [
+            (60.0, "Voll", FillStyle::Solid),
+            (210.0, "Schraffiert", FillStyle::Hachure),
+            (360.0, "Gekreuzt", FillStyle::Cross),
+        ] {
+            let mut shape: Shape = from_value(json!({
+                "id": label, "k": "RECT", "pen": "BALLPOINT", "c": -14540254, "w": 2, "f": -14132536,
+                "p": [x, 735, x + 110.0, 795]
+            }))
+            .unwrap();
+            if style != FillStyle::Solid {
+                assert!(set_fill_pattern(&mut shape, style, 7));
+            }
+            v.push(Element::Shape(shape));
+            v.push(text(&format!("{label}-l"), label, x, 802.0, 11.0));
+        }
         v
     }
 

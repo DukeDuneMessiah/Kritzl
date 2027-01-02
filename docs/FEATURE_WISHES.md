@@ -1328,6 +1328,16 @@ Open:
 - **Latency on Android (PR #3, comment of 2026-12-30):** the contributor still sees lag on a Redmi Pad 2 and works on a branch
   (present mode, motion history, per-pen stabilizer and prediction). Measure before and after on a tablet before taking it.
 
+## 2027-01-02: Open page, copying between notebooks, fill patterns
+
+Done:
+- **Open page kept:** leaving a notebook for another one and, on Android, losing the focus also write a page only flipped to
+  (`Editor::save_leaving`, in the background, `modified` unchanged, so flipping alone never syncs).
+- **Copying between notebooks on the tablet:** the app's own copy moves on to the next notebook (`App::keep_copy`,
+  `CopiedContent`); nothing more goes to the system clipboard.
+- **Fill patterns:** solid, hatched and crossed are separate choices, solid is the default. Clean shapes and bucket fills get
+  single, evenly spaced lines (`Sketch::even_fill`), also the hatched areas of charts; hand-drawn shapes stay as they were.
+
 ## 2027-01-02: Small shapes and math signs
 
 Done:

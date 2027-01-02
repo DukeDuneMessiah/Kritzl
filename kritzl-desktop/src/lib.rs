@@ -603,6 +603,8 @@ struct App {
     opening: Option<Opening>,
     /// Left notebooks still saving in the background.
     retiring: Vec<Editor>,
+    /// What was copied in the notebook left last, for the next one opened (`keep_copy`).
+    copied: Option<editor::CopiedContent>,
     /// Open PDFs of inactive notebooks; the key is the owning notebook's path.
     alongside_pdfs: std::collections::HashMap<PathBuf, editor::AlongsidePdf>,
     /// Only panes with pending saves need to be polled while another notebook is open.
@@ -672,6 +674,16 @@ impl App {
             return;
         };
         let mut failed = ed.poll_background_save();
+        // Android may end the app in the background without `on_exit`: the page only flipped to is kept as well.
+        if cfg!(target_os = "android")
+            && lost_focus
+            && !ed.dirty
+            && !ed.inking()
+            && !ed.editing_open()
+        {
+            self.reading_views.remember(ed, false);
+            failed = failed.or(ed.save_leaving().err());
+        }
         let first = if ed.dirty {
             *self.dirty_first.get_or_insert_with(Instant::now)
         } else {
@@ -805,6 +817,7 @@ impl App {
             onenote_import: None,
             opening: None,
             retiring: Vec::new(),
+            copied: None,
             alongside_pdfs: Default::default(),
             alongside_saving: Default::default(),
             new_notebook_dialog: None,
@@ -1303,6 +1316,7 @@ impl App {
             self.retire_current();
             self.pen_router.cancel();
             self.restore_alongside_pdf(&mut ed);
+            self.hand_on_copy(&mut ed);
             self.lib.mark_opened(&ed.file.meta.id);
             self.opening_in_ribbon = false;
             self.subject_switch_since = None;
@@ -1352,13 +1366,28 @@ impl App {
             current.release_pen_hold();
             self.notebook_tabs.remember(self.lib.data_dir(), &current);
             self.reading_views.remember(&current, false);
-            if let Err(error) = current.save_in_background() {
+            self.keep_copy(&mut current);
+            if let Err(error) = current.save_leaving() {
                 self.toast(error);
             }
             self.park_alongside_pdf(&mut current);
             self.retiring.push(current);
         }
         self.retire_note();
+    }
+
+    /// A notebook is left: what was copied in it stays for the next one.
+    fn keep_copy(&mut self, editor: &mut Editor) {
+        if let Some(copy) = editor.take_copy() {
+            self.copied = Some(copy);
+        }
+    }
+
+    /// A notebook is opened: what was copied in the one before can be pasted.
+    fn hand_on_copy(&mut self, editor: &mut Editor) {
+        if let Some(copy) = self.copied.take() {
+            editor.give_copy(copy);
+        }
     }
 
     fn park_alongside_pdf(&mut self, editor: &mut Editor) {
@@ -1489,6 +1518,7 @@ impl App {
                 // `Library::mark_opened`).
                 self.lib.mark_opened(&ed.file.meta.id);
                 self.restore_alongside_pdf(&mut ed);
+                self.hand_on_copy(&mut ed);
                 self.editor = Some(ed);
             }
             Ok(_) => self.toast("Das Heft hat keine Seiten."),
@@ -1516,15 +1546,12 @@ impl App {
             if ed.saving_in_background() {
                 return true;
             }
-            if ed.dirty {
-                // If a save was already running at the switch: push the rest now.
-                if let Err(error) = ed.save_in_background() {
-                    errors.push(error);
-                    return false;
-                }
-                return true;
+            // If a save was already running at the switch: push the rest now (also just the open page).
+            if let Err(error) = ed.save_leaving() {
+                errors.push(error);
+                return false;
             }
-            false
+            ed.saving_in_background()
         });
         if !self.retiring.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -1658,6 +1685,7 @@ impl App {
                 self.editor = Some(ed);
                 return;
             }
+            self.keep_copy(&mut ed);
             self.park_alongside_pdf(&mut ed);
             self.reading_views.remember(&ed, false);
             if self.uses_notebook_head() {
@@ -1685,6 +1713,7 @@ impl App {
         if let Some(mut editor) = self.editor.take() {
             self.pen_router.cancel();
             editor.release_pen_hold();
+            self.keep_copy(&mut editor);
             self.reading_views.remember(&editor, false);
             if self.uses_notebook_head() {
                 self.notebook_tabs.remember(self.lib.data_dir(), &editor);

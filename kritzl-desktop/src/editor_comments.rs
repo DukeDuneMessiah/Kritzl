@@ -117,42 +117,6 @@ impl CommentDraft {
     }
 }
 
-/// The page's clipboard state, lent to the open comment's sheet while it handles keys and its selection bar (a few
-/// moves, no copies).
-struct SharedClipboard {
-    clipboard: Option<kritzl_core::clipboard::Clipboard>,
-    clipboard_id: String,
-    clipboard_plain: Option<String>,
-    clipboard_image: Option<[usize; 2]>,
-    os_copy_pending: bool,
-    internal_clip_stamp: Option<ClipStamp>,
-    paste_wait: Option<super::clipboard::PasteWait>,
-}
-
-impl SharedClipboard {
-    fn take(ed: &mut Editor) -> Self {
-        Self {
-            clipboard: ed.clipboard.take(),
-            clipboard_id: std::mem::take(&mut ed.clipboard_id),
-            clipboard_plain: ed.clipboard_plain.take(),
-            clipboard_image: ed.clipboard_image.take(),
-            os_copy_pending: std::mem::take(&mut ed.os_copy_pending),
-            internal_clip_stamp: ed.internal_clip_stamp.take(),
-            paste_wait: ed.paste_wait.take(),
-        }
-    }
-
-    fn put(self, ed: &mut Editor) {
-        ed.clipboard = self.clipboard;
-        ed.clipboard_id = self.clipboard_id;
-        ed.clipboard_plain = self.clipboard_plain;
-        ed.clipboard_image = self.clipboard_image;
-        ed.os_copy_pending = self.os_copy_pending;
-        ed.internal_clip_stamp = self.internal_clip_stamp;
-        ed.paste_wait = self.paste_wait;
-    }
-}
-
 /// Dragged comment marker: tapping opens the comment, dragging moves the marker anywhere.
 pub(super) struct CommentDrag {
     id: String,
@@ -1051,7 +1015,7 @@ impl Editor {
     /// page's (handed to the sheet for this call), so copying on one and pasting on the other works. Runs on the
     /// main editor; the comment may be open in the right half.
     pub(super) fn comment_sheet_shortcuts(&mut self, ctx: &egui::Context) {
-        let mut clip = SharedClipboard::take(self);
+        let mut clip = CopiedContent::take(self);
         let mut toast = None;
         if let Some(draft) = self.active_mut().comment.as_mut() {
             let ink = &mut draft.ink;
@@ -1088,7 +1052,7 @@ impl Editor {
                     ink.do_redo();
                 }
             }
-            clip = SharedClipboard::take(ink);
+            clip = CopiedContent::take(ink);
             toast = ink.pending_toast.take();
         }
         clip.put(self);

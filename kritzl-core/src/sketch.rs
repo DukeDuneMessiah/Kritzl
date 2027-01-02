@@ -179,9 +179,16 @@ impl Sketch {
         out
     }
 
+    /// Is the pattern drawn with clean lines? For a clean shape that only got a pattern (`set_fill_pattern`) and for
+    /// an area filled by the paint bucket, unless it was made sketchy.
+    fn even_fill(self, shape: &Shape) -> bool {
+        self.roughness < HAND || (self.roughness < SKETCHY && crate::region_fill::is_region(shape))
+    }
+
     /// Hatched or crossed lines filling a filled shape (`None` for solid fills or no fill), drawn like its outline but
     /// at half its width in the fill color (Excalidraw's `fillWeight`). Lines about four line widths apart at -41°
-    /// (rough.js `hachureAngle`), each a short double line.
+    /// (rough.js `hachureAngle`), each a short double line. Without a hand-drawn look ([`Self::even_fill`]) the lines
+    /// are single, straight and evenly spaced, ending exactly at the edge.
     pub fn fill_lines(self, shape: &Shape) -> Option<Vec<Vec<Point>>> {
         if shape.f.is_none() || self.fill == FillStyle::Solid {
             return None;
@@ -196,6 +203,21 @@ impl Sketch {
                 .collect()]
         });
         let outline = rings.first().filter(|r| r.len() >= 3)?;
+        if self.even_fill(shape) {
+            let (w, h) = extent(std::slice::from_ref(outline));
+            // Small areas get closer lines, so the pattern still shows.
+            let gap = (4.0 * shape.w).max(6.0).min((w.min(h) / 4.0).max(3.0));
+            let angles: &[f64] = match self.fill {
+                FillStyle::Cross => &[45.0, 135.0],
+                _ => &[45.0],
+            };
+            return Some(
+                (angles.iter())
+                    .flat_map(|&angle| hachure_lines(&rings, gap, angle, None))
+                    .map(|(a, b)| vec![a, b])
+                    .collect(),
+            );
+        }
         let mut opts = Options {
             roughness: adjusted_roughness(
                 self.roughness,
@@ -219,7 +241,7 @@ impl Sketch {
             } else {
                 1.0
             };
-            for (a, b) in hachure_lines(&rings, gap, angle, skip) {
+            for (a, b) in hachure_lines(&rings, gap, angle, Some(skip)) {
                 double_line(a, b, &mut opts, &mut out);
             }
         }
@@ -230,8 +252,11 @@ impl Sketch {
 /// The hatch lines of a hand-drawn shape with a pattern fill, with their color and width: `None` when the shape is
 /// filled solid (or not at all). Shared by the screen and every export, so they draw the same.
 pub fn pattern_fill(shape: &Shape) -> Option<(Vec<Vec<Point>>, i64, f64)> {
-    let lines = Sketch::of(shape)?.fill_lines(shape)?;
-    Some((lines, hatch_color(shape.f?), fill_width(shape.w)))
+    let sketch = Sketch::of(shape)?;
+    let lines = sketch.fill_lines(shape)?;
+    // Single lines are a little wider than each of the two strokes of a hand-drawn one.
+    let least = if sketch.even_fill(shape) { 0.8 } else { 0.5 };
+    Some((lines, hatch_color(shape.f?), fill_width(shape.w).max(least)))
 }
 
 /// Width of hatch lines: half the outline's (Excalidraw's `fillWeight`).
@@ -258,7 +283,7 @@ pub fn set_fill_style(shape: &mut Shape, fill: FillStyle) -> bool {
 
 /// Gives any fillable shape a pattern fill (paint bucket): a hand-drawn shape just changes its fill style, a clean
 /// one gets the lightest look (roughness 0.1, its outline stays practically straight) so the hatching can be drawn.
-/// A bucket fill (`region_fill`) is hatched by hand-drawn lines. False when the shape cannot take a look.
+/// Both, and a bucket fill (`region_fill`), are filled with clean lines. False when the shape cannot take a look.
 pub fn set_fill_pattern(shape: &mut Shape, fill: FillStyle, seed: u32) -> bool {
     if set_fill_style(shape, fill) {
         return true;
@@ -276,8 +301,14 @@ pub fn set_fill_pattern(shape: &mut Shape, fill: FillStyle, seed: u32) -> bool {
 }
 
 /// Parallel lines `gap` apart at `angle` degrees, clipped to `polygon` with the even-odd rule (the geometry of the
-/// `hachure-fill` package rough.js uses): the polygon is turned so the lines run level, scanned, and turned back.
-fn hachure_lines(rings: &[Vec<Point>], gap: f64, angle: f64, skip: f64) -> Vec<(Point, Point)> {
+/// `hachure-fill` package rough.js uses): the polygon is turned so the lines run level, scanned, and turned back. The
+/// first line lies `skip` from the edge; without it the lines are centered on the polygon.
+fn hachure_lines(
+    rings: &[Vec<Point>],
+    gap: f64,
+    angle: f64,
+    skip: Option<f64>,
+) -> Vec<(Point, Point)> {
     let (sin, cos) = angle.to_radians().sin_cos();
     let turn = |p: Point, back: f64| {
         [
@@ -299,7 +330,13 @@ fn hachure_lines(rings: &[Vec<Point>], gap: f64, angle: f64, skip: f64) -> Vec<(
     if !(gap > 0.0 && low.is_finite() && high.is_finite()) || (high - low) / gap > 10_000.0 {
         return lines;
     }
-    let mut y = low + skip;
+    let mut y = match skip {
+        Some(skip) => low + skip,
+        None => {
+            let half = (high - low) / 2.0;
+            low + half - (half / gap).floor() * gap
+        }
+    };
     while y <= high {
         let mut xs: Vec<f64> = turned
             .iter()
@@ -970,6 +1007,41 @@ mod tests {
         assert!(look.fill_lines(&rect).is_none(), "no fill, no lines");
         let mut clean = shape("RECT", vec![0.0, 0.0, 10.0, 10.0]);
         assert!(!set_fill_style(&mut clean, FillStyle::Solid));
+    }
+
+    /// User report 2027-01-02: the crossed fill looked untidy. A clean shape and a bucket fill get single straight
+    /// lines at even distances that end at the edge; a hand-drawn shape keeps its loose double lines.
+    #[test]
+    fn a_clean_shape_and_a_bucket_fill_get_even_lines() {
+        let mut area = shape("POLY", vec![0.0, 0.0, 120.0, 0.0, 120.0, 90.0, 0.0, 90.0]);
+        area.w = 1.0;
+        area.f = Some(0xFF28_5AC8_u32 as i32 as i64);
+        area.extra
+            .insert(crate::region_fill::REGION_KEY.into(), true.into());
+        let mut rect = shape("RECT", vec![0.0, 0.0, 120.0, 90.0]);
+        rect.extra.insert("roundCorners".into(), false.into());
+        rect.f = area.f;
+        for mut s in [area, rect] {
+            assert!(set_fill_pattern(&mut s, FillStyle::Hachure, 7));
+            let (hatch, _, width) = pattern_fill(&s).unwrap();
+            assert!(width >= 0.8);
+            assert!(hatch.iter().all(|l| l.len() == 2));
+            // x + y or x - y is the same along a line at 45 degrees and grows evenly from line to line.
+            let steps: Vec<f64> = hatch.iter().map(|l| l[0][1] - l[0][0]).collect();
+            for (l, step) in hatch.iter().zip(&steps) {
+                assert!((l[1][1] - l[1][0] - step).abs() < 1e-6);
+                for p in l {
+                    let edge = p[0].min(120.0 - p[0]).min(p[1]).min(90.0 - p[1]);
+                    assert!(edge.abs() < 1e-6, "{p:?}");
+                }
+            }
+            let gap = steps[1] - steps[0];
+            assert!(steps.windows(2).all(|w| (w[1] - w[0] - gap).abs() < 1e-6));
+            assert!(set_fill_pattern(&mut s, FillStyle::Cross, 7));
+            assert_eq!(pattern_fill(&s).unwrap().0.len(), 2 * hatch.len());
+            Sketch::new(7, SKETCHY).store(&mut s);
+            assert!(pattern_fill(&s).unwrap().0[0].len() > 2, "sketchy stays");
+        }
     }
 
     #[test]
