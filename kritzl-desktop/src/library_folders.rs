@@ -18,6 +18,10 @@ impl App {
             action,
             Action::FolderRename(..) | Action::FolderMove(..) | Action::FolderDelete(_)
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        if touches_folders {
+            self.folder_links.stop();
+        }
         let result = match action {
             Action::FolderRename(path, name) => core_lib::renamed_folder_path(&path, &name)
                 .and_then(|target| self.relocate_folder(&path, &target)),
@@ -95,6 +99,8 @@ impl App {
             core_lib::remap_folder(folder, from, to).unwrap_or_else(|| folder.to_string())
         });
         self.lib.follow_folder(from, Some(to));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.folder_links_follow(from, Some(to));
         // With OneDrive the folder moves with all its PDFs on the next sync.
         #[cfg(not(target_arch = "wasm32"))]
         crate::onedrive_host::record_folder_moved(from, to);
@@ -117,6 +123,9 @@ impl App {
         let parent = path
             .rsplit_once('/')
             .map_or(String::new(), |(p, _)| p.to_string());
+        // First of all: without the link its notebooks stay in the linked folder.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.folder_links_follow(path, None);
         let notebooks = self.lib.notebooks_in_folder(path);
         let failed = self.move_notebooks(notebooks, |_| parent.clone());
         if failed > 0 {

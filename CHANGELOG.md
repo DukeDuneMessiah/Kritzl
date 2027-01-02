@@ -7,6 +7,9 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### New
 
+- **Link a folder with OneDrive:** any folder of your library, also one inside another, can be linked with a folder in OneDrive,
+  in Nextcloud or on your PC (menu of the folder, on the tablet the cloud in the selection bar). PDFs you put there become
+  notebooks in that folder, and its notebooks sync both ways.
 - **Your own handwriting for math signs.** Brackets, integrals, sums and roots you draw and hold can stay your own stroke, only smoothed, instead of becoming printed signs. Choose it under Settings or in the menu of the Math button (**Recognised math signs**).
 
 ### Improved

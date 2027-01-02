@@ -26,7 +26,7 @@ type Stamp = (u64, Option<SystemTime>);
 
 /// Files that failed: with this state they are not converted (`tries` = [`u8::MAX`]) or reported again.
 #[derive(Default)]
-struct Failures(HashMap<PathBuf, (Stamp, u8)>);
+pub(super) struct Failures(HashMap<PathBuf, (Stamp, u8)>);
 
 #[derive(Default)]
 struct Report {
@@ -249,6 +249,29 @@ fn import_subject(
         }
     }
     count
+}
+
+/// Takes over the new PDFs of a folder linked with a library folder (`folder_links`): the number of new notebooks in its
+/// storage subfolder, and errors.
+pub(super) fn import_folder(
+    location: &NotebookLocation,
+    skip: &[PathBuf],
+    by_title: bool,
+    stop: &AtomicBool,
+    failures: &mut Failures,
+) -> (usize, Vec<String>) {
+    let settle = if cfg!(test) { Duration::ZERO } else { SETTLE };
+    let mut report = Report::default();
+    let count = import_subject(
+        location,
+        skip,
+        by_title,
+        settle,
+        stop,
+        failures,
+        &mut report,
+    );
+    (count, report.failed)
 }
 
 impl App {

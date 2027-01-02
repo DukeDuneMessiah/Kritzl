@@ -24,6 +24,27 @@ fn add_notebook(b: &Bench, id: &str, title: &str, folder: &str) {
     host::save_notebook(&file, &b.data.join(format!("{id}.kritzel"))).unwrap();
 }
 
+/// "linalg › test", linked with a folder on this device.
+fn link_test_folder(b: &mut Bench) -> PathBuf {
+    let parent = b.root.parent().unwrap().join(format!(
+        "{}-linked",
+        b.root.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&parent);
+    std::fs::create_dir_all(&parent).unwrap();
+    add_notebook(b, "calc", "Serie 1", "linalg/test");
+    b.app.lib.scan();
+    let target = kritzl_core::notebook_locations::NotebookLocation {
+        id: format!("bench-{}", b.root.file_name().unwrap().to_string_lossy()),
+        name: "Linalg".into(),
+        parent: parent.clone(),
+        subdirectory: "00_Kritzel".into(),
+        extra: Default::default(),
+    };
+    b.app.link_folder("linalg/test".into(), target).unwrap();
+    parent
+}
+
 type Setup = fn(&mut Bench);
 
 /// The states of the start window that are looked at and checked for untranslated text.
@@ -66,6 +87,19 @@ fn scenes() -> Vec<(&'static str, Setup)> {
             b.settle();
             b.run(vec![]);
             b.click("From OneDrive …");
+        }),
+        ("start-ordner-verknuepfen", |b| {
+            b.app.open_folder_link("linalg/test".into());
+        }),
+        ("start-ordner-verknuepft", |b| {
+            b.app.cfg.settings.one_note_layout = false;
+            b.size = vec2(480.0, 800.0);
+            link_test_folder(b);
+            b.app.open_folder_link("linalg/test".into());
+        }),
+        ("start-ordner-kachel", |b| {
+            link_test_folder(b);
+            b.app.lib.browse_folder("linalg");
         }),
         ("start-notiz", |b| {
             b.settle();
@@ -427,6 +461,83 @@ fn new_and_quick_note_work_from_the_tool_row() {
     b.press(quick.1.center(), egui::PointerButton::Primary);
     b.settle();
     assert!(b.app.editor.is_some(), "quick note opens");
+}
+
+/// The link of a folder, in both views: it runs by itself, follows a renamed folder and ends with the folder.
+#[test]
+fn a_linked_folder_syncs_by_itself_and_follows_its_folder() {
+    for ribbon in [false, true] {
+        let mut b = first_start(if ribbon {
+            "start-link-ribbon"
+        } else {
+            "start-link-klassisch"
+        });
+        b.app.cfg.settings.one_note_layout = ribbon;
+        let parent = link_test_folder(&mut b);
+        let there = parent.join("00_Kritzel/Serie 1.kritzel");
+        let wait = |b: &mut Bench, done: &dyn Fn(&Bench) -> bool| {
+            for _ in 0..300 {
+                b.run(vec![]);
+                if done(b) && !b.app.folder_links.running() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the exchange did not finish");
+        };
+        wait(&mut b, &|_| there.exists());
+        b.app.folder_action(library::Action::FolderRename(
+            "linalg/test".into(),
+            "Serien".into(),
+        ));
+        assert_eq!(b.app.cfg.locations.folders[0].folder, "linalg/Serien");
+        b.app.folder_links.run_soon(false);
+        b.app.toast = None;
+        wait(&mut b, &|b| b.app.toast.is_some());
+        assert!(
+            there.exists(),
+            "a new name does not remove the notebook there"
+        );
+        // Deleting the folder keeps the notebook on both sides.
+        b.app
+            .folder_action(library::Action::FolderDelete("linalg/Serien".into()));
+        assert!(b.app.cfg.locations.folders.is_empty());
+        for _ in 0..5 {
+            b.run(vec![]);
+        }
+        assert!(there.exists() && b.data.join("calc.kritzel").exists());
+        let _ = std::fs::remove_dir_all(parent);
+    }
+}
+
+/// From the page of a folder to the sign-in and back.
+#[test]
+fn linking_a_folder_offers_the_clouds_and_unlinks_again() {
+    let mut b = first_start("start-link-dialog");
+    b.app.open_folder_link("linalg/test".into());
+    b.rest();
+    b.click("Ordner in OneDrive …");
+    b.rest();
+    b.text_at("Bei OneDrive anmelden");
+    b.click("Zurück");
+    b.rest();
+    b.click("Abbrechen");
+    b.rest();
+    assert!(!b.app.locations_ui.open);
+    let parent = link_test_folder(&mut b);
+    b.app.open_folder_link("linalg/test".into());
+    b.rest();
+    b.click("Verknüpfung lösen");
+    b.rest();
+    assert!(b.app.cfg.locations.folders.is_empty());
+    b.text_at("Ordner in OneDrive …");
+    // The ordinary dialog is about the subjects again.
+    b.click("Abbrechen");
+    b.rest();
+    b.app.locations_ui.open = true;
+    b.rest();
+    b.text_at("Fächer und Ablagen");
+    let _ = std::fs::remove_dir_all(parent);
 }
 
 /// A second subject beside the main folder.

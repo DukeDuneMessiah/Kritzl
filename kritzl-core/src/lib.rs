@@ -38,6 +38,7 @@ pub mod eraser;
 pub mod eraser_dynamics;
 pub mod file_browser;
 pub mod focus_cycle;
+pub mod folder_link;
 pub mod folder_sync;
 pub mod folders;
 pub mod formula_ink;

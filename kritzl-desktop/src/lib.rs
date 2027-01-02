@@ -58,6 +58,8 @@ mod widgets;
 #[cfg(not(target_arch = "wasm32"))]
 mod folder_cloud;
 mod folder_import;
+#[cfg(not(target_arch = "wasm32"))]
+mod folder_links;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod git_ablage;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -615,6 +617,9 @@ struct App {
     /// New PDFs in the subject folders become notebooks.
     #[cfg(not(target_arch = "wasm32"))]
     pdf_inbox: pdf_inbox::PdfInbox,
+    /// Library folders linked with a folder in the cloud or on this device.
+    #[cfg(not(target_arch = "wasm32"))]
+    folder_links: folder_links::FolderLinks,
     /// Visual check without interaction (`KRITZL_SCREENSHOT=bild.png`).
     #[cfg(not(target_arch = "wasm32"))]
     qa_screenshot: Option<qa_screenshot::Screenshot>,
@@ -825,6 +830,8 @@ impl App {
             locations_ui: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             pdf_inbox: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            folder_links: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             qa_screenshot: qa_screenshot::Screenshot::from_env(),
             lib: Library::new(),
@@ -1087,7 +1094,17 @@ impl App {
                     .locations
                     .entries
                     .iter()
+                    .chain(self.cfg.locations.folders.iter().map(|l| &l.target))
                     .any(|l| l.remote().is_some_and(|r| r.is_onedrive())),
+            );
+            self.lib.set_linked_folders(
+                self.cfg
+                    .locations
+                    .folders
+                    .iter()
+                    .filter(|l| l.library == self.cfg.locations.active)
+                    .map(|l| l.folder.clone())
+                    .collect(),
             );
             self.lib
                 .set_subjects(items, self.cfg.locations.active.clone());
@@ -2278,9 +2295,11 @@ impl eframe::App for App {
                     self.git_due = true;
                 }
                 self.start_ablage_sync(&ctx, false);
+                self.folder_links.run_soon(true);
             }
             self.poll_ablage_sync();
             self.refresh_ablage_step(&ctx);
+            self.folder_links_step(&ctx);
             #[cfg(not(target_os = "android"))]
             self.git_sync_step(&ctx);
             let sync_status = self.onedrive.status().or(self.ablage.status());
@@ -3620,6 +3639,10 @@ impl eframe::App for App {
                     self.refresh_library_location();
                     self.lib.refresh_subject_counts();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(Action::FolderLink(folder)) => self.open_folder_link(folder),
+                #[cfg(target_arch = "wasm32")]
+                Some(Action::FolderLink(_)) => {}
                 Some(Action::Locations) => {
                     #[cfg(not(target_arch = "wasm32"))]
                     {
