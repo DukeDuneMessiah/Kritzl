@@ -45,7 +45,7 @@ only for the selected pen, label below).
 - Cache per type/color/theme, nothing rebuilt per frame. Tablet: at least 48 dp; when space is short, drop the label first.
 
 ## Part C: share pen looks (F03)
-`pen_presets.rs`: `export_json` / `import_json` with a version field, field whitelist (k/c/w/name), validation, reject unknown pen
+`pen_presets.rs`: `export_json` / `import_json` with a version field, field whitelist (k/c/w/name/style/stabilizer/prediction), validation, reject unknown pen
 types, at most 16 entries. Desktop via file dialog, tablet via "save as"/system file picker. Update UniFFI.
 
 ## Part D: pen set menu at the star

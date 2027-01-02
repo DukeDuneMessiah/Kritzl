@@ -295,7 +295,7 @@ mod tests {
             search
                 .entries
                 .iter()
-                .any(|e| e.section == 2 && e.title == "Stiftvorhersage")
+                .any(|e| e.section == 2 && e.title == "Pro Stift einstellbar")
         );
         assert!(
             search
@@ -445,7 +445,9 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(search.query, "vorher", "typed text reaches the search");
         assert!(
-            shown.iter().any(|(text, _)| text == "Stiftvorhersage"),
+            shown
+                .iter()
+                .any(|(text, _)| text == "Pro Stift einstellbar"),
             "results: {:?}",
             shown.iter().map(|(t, _)| t).collect::<Vec<_>>()
         );

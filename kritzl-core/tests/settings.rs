@@ -107,6 +107,16 @@ fn pen_prediction_is_off_by_default_unless_chosen() {
     assert_eq!(old.pen_prediction_ms, 60);
 }
 #[test]
+fn smoothing_levels_map_to_percent() {
+    let mut settings = Settings::default();
+    assert_eq!(settings.smoothing_percent(), 33);
+    for (level, percent) in [(0, 0), (1, 33), (2, 67), (3, 100), (9, 100), (-1, 0)] {
+        settings.smoothing = level;
+        assert_eq!(settings.smoothing_percent(), percent, "level {level}");
+    }
+}
+
+#[test]
 fn simplified_interface_is_off_by_default_and_roundtrips() {
     let defaults = Settings::default();
     assert!(!defaults.simplified_ui);

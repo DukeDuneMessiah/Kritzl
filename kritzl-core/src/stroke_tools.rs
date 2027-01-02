@@ -53,13 +53,20 @@ impl LiveSmoother {
 /// From this angle (60° change of direction) on, a point counts as a corner and is not moved when smoothing.
 const CORNER_COS: f64 = 0.5;
 
-/// Legacy Android postSmooth: two passes per level; end points and pressure stay unchanged.
-pub fn post_smooth(points: &mut [f64], level: u8) -> Result<(), String> {
+/// Number of smoothing passes at 100 %: each pass is the legacy Android `postSmooth` step (two per old level 3).
+const SMOOTH_PASSES_MAX: f32 = 6.0;
+
+/// Smooths a solid stroke in place. `percent` is 0–100: 0 leaves every point untouched, 100 is the strongest
+/// smoothing (six passes). A value in between applies the remaining pass fractionally, so the slider is continuous
+/// without pulling corners, shrinking the stroke or moving its ends. Each pass is a 0.25/0.5/0.25 average over
+/// neighbours; pressure stays unchanged.
+pub fn post_smooth(points: &mut [f64], percent: u8) -> Result<(), String> {
     if !valid(points) {
         return Err("Ungültige Strichpunkte.".into());
     }
     let n = points.len() / 3;
-    if level == 0 || n < 5 {
+    let passes = f32::from(percent.min(100)) / 100.0 * SMOOTH_PASSES_MAX;
+    if passes <= 0.0 || n < 5 {
         return Ok(());
     }
     // Sharp direction changes (foot of h, m, n, zigzag tips) stay in place: otherwise the average over neighboring
@@ -77,17 +84,28 @@ pub fn post_smooth(points: &mut [f64], level: u8) -> Result<(), String> {
         }
     }
     let mut next = points.to_vec();
-    for _ in 0..level.min(3) * 2 {
+    let full = passes.floor() as usize;
+    let fraction = passes - full as f32;
+    let apply_pass = |from: &[f64], to: &mut [f64]| {
         for (i, &kept) in keep.iter().enumerate().take(n - 1).skip(1) {
             if kept {
                 continue;
             }
             for axis in 0..2 {
                 let j = i * 3 + axis;
-                next[j] = 0.25 * points[j - 3] + 0.5 * points[j] + 0.25 * points[j + 3];
+                to[j] = 0.25 * from[j - 3] + 0.5 * from[j] + 0.25 * from[j + 3];
             }
         }
+    };
+    for _ in 0..full {
+        apply_pass(points, &mut next);
         points.copy_from_slice(&next);
+    }
+    if fraction > 0.0 {
+        apply_pass(points, &mut next);
+        for (j, value) in points.iter_mut().enumerate() {
+            *value += (next[j] - *value) * f64::from(fraction);
+        }
     }
     Ok(())
 }
@@ -355,7 +373,7 @@ mod corner_tests {
         }
         let tip = stem[9 * 3 + 1];
         let mut smoothed = stem.clone();
-        post_smooth(&mut smoothed, 1).unwrap();
+        post_smooth(&mut smoothed, 33).unwrap();
         assert!(
             (smoothed[9 * 3 + 1] - tip).abs() < 1e-9,
             "Spitze bewegt sich"
@@ -364,9 +382,36 @@ mod corner_tests {
         let mut wave: Vec<f64> = (0..40)
             .flat_map(|i| [i as f64, if i % 2 == 0 { 0.2 } else { -0.2 }, 0.5])
             .collect();
-        post_smooth(&mut wave, 1).unwrap();
+        post_smooth(&mut wave, 33).unwrap();
         assert!(wave.as_chunks::<3>().0[5..35]
             .iter()
             .all(|p| p[1].abs() < 0.1));
+
+        // 0 leaves the points exactly as drawn; 50 and 100 smooth progressively more, still keeping the ends.
+        let raw: Vec<f64> = (0..40)
+            .flat_map(|i| {
+                let x = f64::from(i) * 1.5;
+                [x, (f64::from(i) * 0.45).sin() * 0.5, 0.7]
+            })
+            .collect();
+        let mut none = raw.clone();
+        post_smooth(&mut none, 0).unwrap();
+        assert_eq!(none, raw);
+        let spread = |p: &[f64]| {
+            p.as_chunks::<3>().0[4..36]
+                .iter()
+                .map(|q| q[1].abs())
+                .sum::<f64>()
+        };
+        let (mut half, mut full) = (raw.clone(), raw.clone());
+        post_smooth(&mut half, 50).unwrap();
+        post_smooth(&mut full, 100).unwrap();
+        assert!(spread(&half) < spread(&raw));
+        assert!(spread(&full) < spread(&half));
+        assert_eq!((full[0], full[1]), (raw[0], raw[1]));
+        assert_eq!(
+            (full[raw.len() - 3], full[raw.len() - 2]),
+            (raw[raw.len() - 3], raw[raw.len() - 2])
+        );
     }
 }

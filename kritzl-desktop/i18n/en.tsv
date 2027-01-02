@@ -3963,3 +3963,10 @@ Wie wechselst du zu einem anderen Heft?	How do you switch to another notebook?
 auf Papier	on paper
 Über der Mitte der Seite.	Above the middle of the page.
 Übungen	Exercises
+Stabilisator	Stabilizer
+Vorhersage	Prediction
+Glättet den Strich nach dem Abheben. 0 = aus, 100 = stark.	Smooths the stroke after lifting. 0 = off, 100 = strong.
+Pro Stift einstellbar	Adjustable per pen
+Glättung und Stiftvorhersage stellst du bei jedem Stift in seinen Eigenschaften ein.	You set smoothing and pen prediction for each pen in its properties.
+Stift {}: ungültige Glättung.	Pen {}: invalid smoothing.
+Stift {}: ungültige Vorhersagezeit.	Pen {}: invalid prediction time.

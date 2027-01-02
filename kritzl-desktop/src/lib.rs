@@ -2514,20 +2514,17 @@ impl eframe::App for App {
             let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
         }
-        // F7/F8: change the pen's prediction time in 10 ms steps (0 = off) until the tip lies under the pen.
+        // F7/F8: change the active pen's prediction time in 10 ms steps (0 = off) until the tip lies under the pen.
         for (key, delta) in [(egui::Key::F7, -10i32), (egui::Key::F8, 10)] {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
                 use std::sync::atomic::Ordering::Relaxed;
-                let v = (editor::PREDICT_MS.load(Relaxed) as i32 + delta).clamp(0, 80) as u32;
-                editor::PREDICT_MS.store(v, Relaxed);
-                // The setting follows the keys so it applies after a restart.
-                self.cfg.settings.pen_prediction = Some(v > 0);
-                if v > 0 {
-                    self.cfg.settings.pen_prediction_ms = v.max(10);
-                }
-                if let Err(error) = self.cfg.save() {
-                    self.toast(error);
-                }
+                let v = if let Some(ed) = &mut self.editor {
+                    ed.nudge_prediction(delta)
+                } else {
+                    let v = (editor::PREDICT_MS.load(Relaxed) as i32 + delta).clamp(0, 80) as u32;
+                    editor::PREDICT_MS.store(v, Relaxed);
+                    v
+                };
                 self.toast(format!(
                     "Adaptive Vorhersage bis {v} ms (F7 weniger, F8 mehr)"
                 ));
@@ -2644,7 +2641,6 @@ impl eframe::App for App {
             #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             self.versions_ui(ui, &th, &pen);
         } else if let Some(ed) = self.editor.as_mut() {
-            ed.smoothing = self.cfg.settings.smoothing_level();
             // "Daneben öffnen" follows the home view: cards with folders or one list (user wish 2026-12-15). The
             // folder colors are fetched once per opening, not every frame.
             ed.set_split_cards(

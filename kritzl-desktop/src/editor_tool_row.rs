@@ -215,17 +215,33 @@ impl Editor {
 
     /// Takes the chosen presets over into the tools (after reading the settings and when a preset changes).
     pub(crate) fn apply_tool_bar(&mut self) {
-        let PenSlot { w, dash } = self.tool_bar.pen();
+        let PenSlot { w, dash, .. } = self.tool_bar.pen();
         self.pen_w = w;
         self.pen_dash = dash;
+        self.pen_smooth = self.tool_bar.pen_smooth().unwrap_or(self.default_smooth);
+        self.pen_predict_ms = self
+            .tool_bar
+            .pen_predict_ms()
+            .map(kritzl_core::pen_presets::clamp_prediction_ms)
+            .unwrap_or(self.default_predict_ms);
         self.hl_w = self.tool_bar.marker();
+        self.hl_smooth = self.tool_bar.marker_smooth().unwrap_or(self.default_smooth);
+        self.hl_predict_ms = self
+            .tool_bar
+            .marker_predict_ms()
+            .map(kritzl_core::pen_presets::clamp_prediction_ms)
+            .unwrap_or(self.default_predict_ms);
         // The eraser size is not taken over here: it is also set elsewhere (width menu, settings, ribbon), and every
         // pen or marker change would have put it back to the slot value (12). Only the eraser row of the tool row
         // and loading the settings do that, through `sync_eraser_from_bar`.
         if let Some(right) = &mut self.split.editor {
             right.pen_w = self.pen_w;
             right.pen_dash = self.pen_dash;
+            right.pen_smooth = self.pen_smooth;
+            right.pen_predict_ms = self.pen_predict_ms;
             right.hl_w = self.hl_w;
+            right.hl_smooth = self.hl_smooth;
+            right.hl_predict_ms = self.hl_predict_ms;
         }
         self.tool_bar_changed = true;
     }
@@ -304,6 +320,8 @@ impl Editor {
             PenSlot {
                 w: self.width(),
                 dash: if self.hl() { 0 } else { self.pen_dash },
+                smooth: None,
+                predict_ms: None,
             }
         }
     }
@@ -1119,8 +1137,11 @@ impl Editor {
             if (w - value).abs() > 1e-9 {
                 match row {
                     Row::Pen | Row::Shape | Row::Lasso | Row::Text | Row::Laser | Row::Bucket => {
-                        let dash = self.row_ink().dash;
-                        self.set_row_ink(PenSlot { w, dash });
+                        let ink = PenSlot {
+                            w,
+                            ..self.row_ink()
+                        };
+                        self.set_row_ink(ink);
                     }
                     Row::Marker => {
                         self.tool_bar.set_marker_width(w);
@@ -1164,11 +1185,48 @@ impl Editor {
                         if on { th.acc } else { th.ink },
                     );
                     if resp.on_hover_text(crate::i18n::tx(name)).clicked() && !on {
-                        let w = self.row_ink().w;
-                        self.set_row_ink(PenSlot { w, dash: k as i64 });
+                        let ink = PenSlot {
+                            dash: k as i64,
+                            ..self.row_ink()
+                        };
+                        self.set_row_ink(ink);
                     }
                 }
             });
+        }
+        if matches!(row, Row::Pen | Row::Marker) {
+            ui.add_space(2.0);
+            let marker = row == Row::Marker;
+            let mut smooth = if marker {
+                self.hl_smooth
+            } else {
+                self.pen_smooth
+            };
+            let mut predict = if marker {
+                self.hl_predict_ms
+            } else {
+                self.pen_predict_ms
+            };
+            let (smooth_changed, predict_changed) =
+                crate::widgets::writing_aids(ui, th, &mut smooth, &mut predict, 300.0);
+            if smooth_changed || predict_changed {
+                if marker {
+                    if smooth_changed {
+                        self.tool_bar.set_marker_smooth(smooth);
+                    }
+                    if predict_changed {
+                        self.tool_bar.set_marker_predict_ms(predict);
+                    }
+                } else {
+                    if smooth_changed {
+                        self.tool_bar.set_pen_smooth(smooth);
+                    }
+                    if predict_changed {
+                        self.tool_bar.set_pen_predict_ms(predict);
+                    }
+                }
+                self.apply_tool_bar();
+            }
         }
     }
 
@@ -1608,7 +1666,7 @@ impl Editor {
                 th.surface
             },
         );
-        let PenSlot { w, dash } = self.row_ink();
+        let PenSlot { w, dash, .. } = self.row_ink();
         line_preview(
             p,
             pos2(r.left() + 10.0, cy),
@@ -2483,6 +2541,58 @@ mod tests {
     }
 
     #[test]
+    fn writing_aids_are_stored_per_tool_row_slot() {
+        let mut ed = ink_page();
+        let mut settings = kritzl_core::settings::Settings {
+            goodnotes_style: true,
+            one_note_layout: false,
+            ..Default::default()
+        };
+        ed.restore_preferences(&settings);
+        assert_eq!((ed.pen_smooth, ed.pen_predict_ms), (33, 0));
+        ed.tool_bar.set_pen_smooth(80);
+        ed.tool_bar.set_pen_predict_ms(45);
+        ed.apply_tool_bar();
+        assert_eq!((ed.pen_smooth, ed.pen_predict_ms), (80, 45));
+        ed.tool_bar.pen_slot = 2;
+        ed.apply_tool_bar();
+        assert_eq!(
+            (ed.pen_smooth, ed.pen_predict_ms),
+            (33, 0),
+            "an untouched slot follows the legacy default"
+        );
+        ed.tool_bar.set_pen_smooth(0);
+        ed.tool_bar.set_pen_predict_ms(0);
+        ed.apply_tool_bar();
+        assert_eq!((ed.pen_smooth, ed.pen_predict_ms), (0, 0));
+        ed.tool_bar.pen_slot = 1;
+        ed.apply_tool_bar();
+        assert_eq!((ed.pen_smooth, ed.pen_predict_ms), (80, 45));
+        // The marker has its own slots and keeps them apart from the pens.
+        ed.select_tool(Tool::Pen("HIGHLIGHTER"));
+        ed.tool_bar.set_marker_smooth(100);
+        ed.tool_bar.set_marker_predict_ms(20);
+        ed.apply_tool_bar();
+        assert_eq!((ed.hl_smooth, ed.hl_predict_ms), (100, 20));
+        ed.tool_bar.marker_slot = 0;
+        ed.apply_tool_bar();
+        assert_eq!((ed.hl_smooth, ed.hl_predict_ms), (33, 0));
+        // Both survive saving and reopening the settings.
+        ed.tool_bar.marker_slot = 1;
+        ed.apply_tool_bar();
+        assert!(ed.store_preferences(&mut settings).unwrap());
+        let mut reopened = ink_page();
+        reopened.restore_preferences(&settings);
+        assert_eq!(reopened.tool_bar.pen_slot, 1);
+        assert_eq!(reopened.tool_bar.pen_smooth(), Some(80));
+        assert_eq!(reopened.tool_bar.pen_predict_ms(), Some(45));
+        assert_eq!(reopened.tool_bar.marker_smooth(), Some(100));
+        assert_eq!(reopened.tool_bar.marker_predict_ms(), Some(20));
+        assert_eq!((reopened.pen_smooth, reopened.pen_predict_ms), (80, 45));
+        assert_eq!((reopened.hl_smooth, reopened.hl_predict_ms), (100, 20));
+    }
+
+    #[test]
     fn pen_color_and_preset_are_chosen_independently() {
         let mut ed = ink_page();
         ed.apply_tool_bar();
@@ -2738,7 +2848,12 @@ mod tests {
         ed.one_note_layout = true;
         let pen = ed.pen_look();
         ed.select_tool(Tool::Shape);
-        ed.set_row_ink(PenSlot { w: 7.0, dash: 2 });
+        ed.set_row_ink(PenSlot {
+            smooth: None,
+            predict_ms: None,
+            w: 7.0,
+            dash: 2,
+        });
         assert_eq!((ed.row_ink().w, ed.row_ink().dash), (7.0, 2));
         assert_eq!(ed.own_pen_look(), pen, "the settings keep the pen's look");
         ed.toggle_tool(Tool::Shape);
@@ -2748,7 +2863,12 @@ mod tests {
         ed.one_note_layout = false;
         ed.goodnotes = true;
         ed.select_tool(Tool::Shape);
-        ed.set_row_ink(PenSlot { w: 6.0, dash: 1 });
+        ed.set_row_ink(PenSlot {
+            smooth: None,
+            predict_ms: None,
+            w: 6.0,
+            dash: 1,
+        });
         ed.toggle_tool(Tool::Shape);
         assert_eq!((ed.pen_w, ed.pen_dash), (6.0, 1));
     }

@@ -2357,6 +2357,8 @@ impl Editor {
         let pen_palette = self.tool_palette(false).to_vec();
         let mut mixed = None;
         let count = self.presets.len();
+        let default_smooth = self.default_smooth;
+        let default_predict = self.default_predict_ms;
         let mut marker_pdf_text = self.marker_pdf_text;
         let mut marker_merge = self.marker_merge;
         // New Android app: while the on-screen keyboard is active for a text field inside the pen
@@ -2765,17 +2767,7 @@ impl Editor {
                             }
                         });
                     }
-                    ui.add_enabled(
-                        false,
-                        egui::Label::new(
-                            egui::RichText::new(crate::i18n::t(
-                                "Deckkraft und Druckkurve · folgen später",
-                            ))
-                            .color(th.muted)
-                            .size(11.5),
-                        ),
-                    );
-                    // Stroke preview
+                    // Stroke preview above the per-pen writing-aid sliders.
                     let (r, _) = ui.allocate_exact_size(vec2(304.0, 44.0), Sense::hover());
                     ui.painter().rect(
                         r,
@@ -2849,6 +2841,36 @@ impl Editor {
                         ui.painter()
                             .line_segment([seg[0], seg[1]], Stroke::new(w, seg_color));
                     }
+                    // Per-pen writing feel, shown as normal settings in every layout.
+                    let mut smooth = d
+                        .smooth()
+                        .unwrap_or(default_smooth)
+                        .min(kritzl_core::pen_presets::SMOOTH_MAX);
+                    let mut predict = d
+                        .prediction_ms()
+                        .unwrap_or(default_predict)
+                        .min(kritzl_core::pen_presets::PREDICT_MAX_MS);
+                    ui.add_space(2.0);
+                    let (smooth_changed, predict_changed) =
+                        crate::widgets::writing_aids(ui, th, &mut smooth, &mut predict, 304.0);
+                    if smooth_changed {
+                        d.set_smooth(smooth);
+                        changed = true;
+                    }
+                    if predict_changed {
+                        d.set_prediction_ms(predict);
+                        changed = true;
+                    }
+                    ui.add_enabled(
+                        false,
+                        egui::Label::new(
+                            egui::RichText::new(crate::i18n::t(
+                                "Deckkraft und Druckkurve · folgen später",
+                            ))
+                            .color(th.muted)
+                            .size(11.5),
+                        ),
+                    );
                     if let Some(message) = &props.message {
                         ui.label(
                             egui::RichText::new(crate::i18n::tx(message))
