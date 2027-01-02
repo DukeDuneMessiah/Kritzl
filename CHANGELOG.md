@@ -7,11 +7,13 @@ the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENT
 
 ### New
 
+- **Set smoothing and prediction for each pen.** Open the properties of a pen or highlighter in any layout to adjust the stabilizer and prediction time. F7 and F8 change the prediction time for the selected pen. Existing presets inherit your previous settings.
 - **Link a folder with OneDrive.** Any folder of your library, also one inside another, can be linked with a folder in OneDrive, in Nextcloud or on your PC. Open the menu of the folder, or on the tablet hold the folder and tap the cloud at the top. PDFs you put there become notebooks in that folder, and its notebooks sync both ways while the library is open. OneDrive needs your own application ID, like the sync of the Kritzl folder; a folder on your PC needs no sign-in.
 - **Your own handwriting for math signs.** Brackets, integrals, sums and roots you draw and hold can stay your own stroke, only smoothed, instead of becoming printed signs. Choose it under Settings or in the menu of the Math button (**Recognised math signs**).
 
 ### Improved
 
+- **Faster handwriting on Android.** Kritzl uses intermediate stylus samples and times each frame to the display. The frame timer stops when the screen is idle.
 - **Cleaner fill patterns.** The paint bucket has a clear choice of **Solid**, **Hatched** and **Crossed**. Areas and clean shapes are filled with straight, evenly spaced lines; hand-drawn shapes keep their loose look.
 - **Straight lines in math mode.** Draw and hold now straightens much shorter lines. A line right above or below writing still stays a fraction bar or underline.
 
