@@ -3,13 +3,11 @@
 What changed in each release, in plain words. The release workflow takes the section of the pushed tag as the text of
 the GitHub release, so add a section `## vX.Y.Z` here before tagging (see `AGENTS.md`, section "Releases").
 
-## Unreleased
+## v0.8.6
 
 ### New
 
-- **Link a folder with OneDrive:** any folder of your library, also one inside another, can be linked with a folder in OneDrive,
-  in Nextcloud or on your PC (menu of the folder, on the tablet the cloud in the selection bar). PDFs you put there become
-  notebooks in that folder, and its notebooks sync both ways.
+- **Link a folder with OneDrive.** Any folder of your library, also one inside another, can be linked with a folder in OneDrive, in Nextcloud or on your PC. Open the menu of the folder, or on the tablet hold the folder and tap the cloud at the top. PDFs you put there become notebooks in that folder, and its notebooks sync both ways while the library is open. OneDrive needs your own application ID, like the sync of the Kritzl folder; a folder on your PC needs no sign-in.
 - **Your own handwriting for math signs.** Brackets, integrals, sums and roots you draw and hold can stay your own stroke, only smoothed, instead of becoming printed signs. Choose it under Settings or in the menu of the Math button (**Recognised math signs**).
 
 ### Improved
