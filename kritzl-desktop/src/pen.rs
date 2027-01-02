@@ -2148,6 +2148,100 @@ mod routing_tests {
         assert!(raw.events.is_empty(), "{:?}", raw.events);
     }
 
+    /// GitHub #18: a pen touch scrolled the settings back to the top. Returns the offsets before and after the touch,
+    /// and after dragging the pen up by 20 points.
+    fn scroll_offsets_around_a_pen_touch(hover_moves_pointer: bool, hovers: bool) -> [f32; 3] {
+        let mut input = PenInput::empty();
+        input.hover_moves_pointer = hover_moves_pointer;
+        let ctx = egui::Context::default();
+        let pen = egui::TouchId(1 << 32);
+        let mut time = 0.0;
+        let mut frame = |input: &mut PenInput, events: Vec<Event>, start: Option<f32>| {
+            time += 1.0 / 60.0;
+            let mut raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(800., 800.),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            input.tablet_widgets(&mut raw, &PenFrame::default());
+            let mut offset = 0.0;
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                if let Some(y) = start {
+                    area = area.vertical_scroll_offset(y);
+                }
+                offset = crate::wheel_scroll::vertical(ui, "settings_content", area, |ui| {
+                    ui.allocate_space(egui::vec2(700., 5000.));
+                })
+                .state
+                .clamped_offset()
+                .y;
+            });
+            out.textures_delta.clear();
+            offset
+        };
+        let touch = |phase, pos| Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: pen,
+            phase,
+            pos,
+            force: Some(0.5),
+        };
+        // What egui-winit makes of a touch: the touch itself and the pointer promoted from it.
+        let down = |pos| {
+            vec![
+                touch(TouchPhase::Start, pos),
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        };
+        // An earlier tap, so that egui knows the touch screen.
+        frame(&mut input, down(pos2(400., 500.)), None);
+        frame(
+            &mut input,
+            vec![
+                touch(TouchPhase::End, pos2(400., 500.)),
+                Event::PointerButton {
+                    pos: pos2(400., 500.),
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                Event::PointerGone,
+            ],
+            None,
+        );
+        frame(&mut input, vec![], Some(400.));
+        input.tablet_near = hovers;
+        frame(&mut input, vec![], None);
+        let before = frame(&mut input, vec![], None);
+        let touched = frame(&mut input, down(pos2(400., 500.)), None);
+        let to = pos2(400., 480.);
+        let dragged = frame(
+            &mut input,
+            vec![touch(TouchPhase::Move, to), Event::PointerMoved(to)],
+            None,
+        );
+        [before, touched, dragged]
+    }
+
+    #[test]
+    fn a_pen_touch_does_not_scroll_a_list_to_the_top() {
+        let kept = [400., 400., 420.];
+        assert_eq!(scroll_offsets_around_a_pen_touch(false, true), kept);
+        // A hover that moves the pointer to the corner (up to v0.8.2) is what made the list jump.
+        assert_eq!(scroll_offsets_around_a_pen_touch(true, true)[1], 0.);
+    }
+
     #[test]
     fn stroke_samples_always_reach_egui() {
         let mut input = PenInput::empty();
