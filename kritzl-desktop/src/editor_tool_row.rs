@@ -2541,6 +2541,28 @@ mod tests {
     }
 
     #[test]
+    fn prediction_keys_persist_in_the_selected_pen_and_marker_slots() {
+        let mut settings = kritzl_core::settings::Settings {
+            goodnotes_style: true,
+            one_note_layout: false,
+            ..Default::default()
+        };
+        settings.tool_bar.set_pen_predict_ms(15);
+        let mut ed = ink_page();
+        ed.restore_preferences(&settings);
+        assert_eq!(ed.nudge_prediction(-10), 10);
+        assert_eq!(ed.nudge_prediction(-10), 0);
+        ed.select_tool(Tool::Pen("HIGHLIGHTER"));
+        assert_eq!(ed.nudge_prediction(10), 10);
+        ed.store_preferences(&mut settings).unwrap();
+        let mut reopened = ink_page();
+        reopened.restore_preferences(&settings);
+        assert_eq!(reopened.tool_bar.pen_predict_ms(), Some(0));
+        assert_eq!(reopened.tool_bar.marker_predict_ms(), Some(10));
+        assert_eq!((reopened.pen_predict_ms, reopened.hl_predict_ms), (0, 10));
+    }
+
+    #[test]
     fn writing_aids_are_stored_per_tool_row_slot() {
         let mut ed = ink_page();
         let mut settings = kritzl_core::settings::Settings {

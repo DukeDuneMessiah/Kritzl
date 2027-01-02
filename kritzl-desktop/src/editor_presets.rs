@@ -533,14 +533,23 @@ impl Editor {
     }
     /// Adjusts the active pen's prediction time in ms (F7/F8); returns the new value.
     pub(crate) fn nudge_prediction(&mut self, delta: i32) -> u32 {
+        let next =
+            pen_presets::clamp_prediction_ms(self.prediction_cap_ms().saturating_add_signed(delta));
+        if self.goodnotes {
+            if self.hl() {
+                self.tool_bar.set_marker_predict_ms(next);
+            } else {
+                self.tool_bar.set_pen_predict_ms(next);
+            }
+            self.apply_tool_bar();
+            return next;
+        }
         let active = if matches!(self.tool, Tool::Pen(_)) {
             let current = self.current_preset();
             self.presets.iter().position(|p| p.matches(&current))
         } else {
             None
         };
-        let next = (self.prediction_cap_ms() as i32 + delta)
-            .clamp(0, pen_presets::PREDICT_MAX_MS as i32) as u32;
         if self.hl() {
             self.hl_predict_ms = next;
         } else {

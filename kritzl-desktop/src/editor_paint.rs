@@ -1306,7 +1306,11 @@ impl Editor {
         else {
             return None;
         };
-        let h = f64::from(self.prediction_cap_ms());
+        let h = if crate::PREDICT_FROM_ENV.load(std::sync::atomic::Ordering::Relaxed) {
+            f64::from(super::PREDICT_MS.load(std::sync::atomic::Ordering::Relaxed))
+        } else {
+            f64::from(self.prediction_cap_ms())
+        };
         if h <= 0.0 || last.len() != 3 {
             return None;
         }
