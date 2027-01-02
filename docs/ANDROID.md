@@ -54,6 +54,20 @@ process. winit cannot run a second event loop in the same process.
   `kritzl-desktop/vendor/winit` (copy of 0.30.13) puts the `MotionEvent` tool type into the upper bits of the touch ID
   (`KRITZL_PATCH`); `pen.rs` evaluates it. Pen buttons, pressure, pen prediction via the shared UI, finger gestures,
   full-screen page overview, page flipping and "new page".
+- **Pen input and presentation:** the vendored winit forwards the batched `MotionEvent` history (stylus and hover) and
+  each event's nanosecond time to `pen.rs`, so `PenPredictor` receives every intermediate point with its real sample
+  interval instead of one point per frame at a fixed 7.5 ms. The Android surface requests `AutoNoVsync` (resolves to
+  `Mailbox` on the Mali tablet) with two images. `KritzelActivity` asks for unbuffered pointer dispatch (Android 11+)
+  and runs a Choreographer callback chain while frames are requested, stopping it after two idle vsyncs so a resting
+  tablet does not wake the Java main thread every refresh (`requestFrame()` restarts it): the patched winit releases at
+  most one redraw per display vsync (`platform::android::set_frame_requester` / `frame_granted`), and each frame is
+  drawn late in the interval with an adaptive lead from an asymmetric grant-to-present estimate, so it catches the next
+  vsync with fresh pen samples (on high-refresh displays the target clamps to an immediate grant instead of skipping a
+  frame). The Android surface also enables `retained` partial redraws and `wants_image`, keeping present synchronous on
+  `android_main`. `android_main` runs as a single ordinary thread at nice -4, the same bucket as Android's RenderThread
+  (`native_latency::boost_ui`). Opt-in frame log: `adb shell settings put global kritzl_frame_log 1` before app start;
+  details, measurements, the physical-stylus checklist and Redmi Pad 2 benchmark steps are in
+  [PERFORMANCE_RULES.md](stift-latenz/PERFORMANCE_RULES.md).
 - **Files:** notebooks live in the app's own folder (`Android/data/ch.kritzel.rust/files/Kritzel`) unless another one is
   chosen in the settings ("Choose folder …", asks for access to all files), exchange via archive or sync. Import through the system file picker (Java helper `kritzl-android/java/ch/kritzel/rust/KritzelActivity.java`);
   `pick_file` and `save_file` (via a cache file plus `commit_save` in `host::write_linked`). "Open PDF …" also accepts
@@ -81,8 +95,8 @@ process. winit cannot run a second event loop in the same process.
 - Device checks for file picker, save, clipboard and autosave.
 - Clipboard images, pasting into text fields from outside, sharing files, on-screen keyboard details, rotation, multi-window,
   "share with covers".
-- Pen path: `MotionEvent` history (intermediate points) and hover not yet connected to `PenPredictor`; objective frame time
-  measurement and frame pacing (Choreographer, possibly `SurfaceControl`). Recordings go under
+- Pen path: check the pen-to-pixel latency on the device with a physical stylus (ADB injects simulated input only);
+  objective frame pacing is in place (Choreographer, two images, opt-in `KRITZL_FRAME` log). Recordings go under
   `trainingsdaten/vergleich/android/` (local-only).
 - Sync: PDFs, folders, deletion, snippets, backup, conflict copies, automatic sync.
 - Minimum requirement Vulkan/GLES (check a GLES fallback on older tablets); IME/text fields in egui.

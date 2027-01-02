@@ -25,6 +25,9 @@ pub struct LiveMeshCache {
     tail: Arc<Mesh>,
     /// Raw points whose smoothed final position is already in `stream` (`get_smoothed_stroke`).
     fed: usize,
+    /// Reused per-frame scratch buffers for post-smoothing and provisional tail points.
+    smooth_window: Vec<f64>,
+    tail_points: Vec<kritzl_core::ink_geometry::Point>,
 }
 impl LiveMeshCache {
     pub fn clear(&mut self) {
@@ -75,7 +78,9 @@ impl LiveMeshCache {
             // Influence radius of the smoothing: passes plus the corner detection around a point.
             let margin = usize::from(smoothing.min(3)) * 2 + 4;
             let from = self.fed.saturating_sub(margin);
-            let mut window: Vec<f64> = pts[from * 3..].to_vec();
+            let mut window = std::mem::take(&mut self.smooth_window);
+            window.clear();
+            window.extend_from_slice(&pts[from * 3..]);
             let _ = kritzl_core::stroke_tools::post_smooth(&mut window, smoothing);
             let smoothed = window.as_chunks::<3>().0;
             let point_at = |style: &mut Option<kritzl_core::ink_style::StrokeStyle>, i: usize| {
@@ -98,9 +103,11 @@ impl LiveMeshCache {
             }
             self.fed = final_count;
             let mut provisional_style = self.style.clone();
-            let extra: Vec<kritzl_core::ink_geometry::Point> = (final_count..n)
-                .map(|i| point_at(&mut provisional_style, i))
-                .collect();
+            let mut extra = std::mem::take(&mut self.tail_points);
+            extra.clear();
+            for i in final_count..n {
+                extra.push(point_at(&mut provisional_style, i));
+            }
             self.seen = n;
             self.last_source = source.last().copied();
             let update = self.stream.take_update();
@@ -111,6 +118,8 @@ impl LiveMeshCache {
                     .map(|geometry| Arc::new(core_mesh(geometry, color(c, pen)))),
             );
             self.tail = Arc::new(core_mesh(self.stream.preview_tail(&extra), color(c, pen)));
+            self.smooth_window = window;
+            self.tail_points = extra;
         }
         self.chunks
             .iter()
